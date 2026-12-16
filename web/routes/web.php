@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\AccessController;
 use App\Http\Controllers\AccountsController;
+use App\Http\Controllers\ClientController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\LoginController;
 use App\Http\Controllers\MovementController;
@@ -37,6 +38,9 @@ Route::middleware('auth')->group(function () {
         Route::get('/rental/{job}/edit', [RentalController::class, 'edit'])->middleware('module:rental,edit')->name('rental.edit');
         Route::put('/rental/{job}', [RentalController::class, 'update'])->middleware('module:rental,edit')->name('rental.update');
         Route::post('/rental/{job}/remarks', [RentalController::class, 'remark'])->name('rental.remark');
+        Route::get('/rental/{job}/swap', [RentalController::class, 'swapForm'])->middleware('module:rental,edit')->name('rental.swap');
+        Route::post('/rental/{job}/swap', [RentalController::class, 'swap'])->middleware('module:rental,edit')->name('rental.swap.store');
+        Route::get('/clients/{client}', [ClientController::class, 'show'])->name('clients.show');
     });
 
     // MOB and DEMOB (module "move")
@@ -57,6 +61,7 @@ Route::middleware('auth')->group(function () {
             Route::post('/accounts/{line}/invoice', [AccountsController::class, 'invoice'])->name('accounts.invoice');
             Route::post('/accounts/{line}/payment', [AccountsController::class, 'payment'])->name('accounts.payment');
             Route::post('/accounts/{line}/cn', [AccountsController::class, 'creditNote'])->name('accounts.cn');
+            Route::post('/accounts/{line}/acknowledge', [AccountsController::class, 'acknowledge'])->name('accounts.ack');
             Route::post('/accounts/{line}/clear/{what}', [AccountsController::class, 'clear'])->whereIn('what', ['payment', 'cn'])->name('accounts.clear');
         });
     });

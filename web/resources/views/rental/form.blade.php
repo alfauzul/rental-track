@@ -13,24 +13,38 @@
       <x-flash />
 
       <h2>Client and machine</h2>
-      <label class="field">Client
-        <input name="client_name" list="clients" value="{{ old('client_name', $job->client->name ?? '') }}" required autocomplete="off" placeholder="Start typing the client name">
-        <small class="hint">Pick from the list. A name that is not on the list is added as a new client.</small>
-      </label>
-      <datalist id="clients">@foreach ($clients as $c)<option value="{{ $c }}">@endforeach</datalist>
+      @if ($job->exists)
+        {{-- Fixed once the job is made: both drive the billing. A machine changes only by a swap after a breakdown. --}}
+        <div class="fixed-grid">
+          <a class="fixed-card" href="{{ route('clients.show', $job->client_id) }}">
+            <small>Client</small><strong>{{ $job->client->name ?? '–' }}</strong><span class="muted">See all jobs with this client ›</span>
+          </a>
+          <div class="fixed-card">
+            <small>Machine</small><strong>{{ $job->machine?->label() ?? '–' }}</strong>
+            @if ($canSwap ?? false)<a class="link" href="{{ route('rental.swap', $job) }}">Machine broke down? Swap machine ›</a>
+            @else<span class="muted">The machine changes only by a swap after a breakdown.</span>@endif
+          </div>
+        </div>
+      @else
+        <label class="field">Client
+          <input name="client_name" list="clients" value="{{ old('client_name') }}" required autocomplete="off" placeholder="Start typing the client name">
+          <small class="hint">Pick from the list. A name that is not on the list is added as a new client.</small>
+        </label>
+        <datalist id="clients">@foreach ($clients as $c)<option value="{{ $c }}">@endforeach</datalist>
 
-      <label class="field">Machine
-        <select name="machine_id" required>
-          <option value="">Choose a machine</option>
-          @foreach ($machines as $m)
-            @php $over = $m->serviceDue?->overdue && (int) $m->id !== (int) $job->machine_id; @endphp
-            <option value="{{ $m->id }}" @selected((int) $v('machine_id') === $m->id) @disabled($over)>
-              {{ $m->label() }}{{ $m->ownership === 'cross_rent' ? ' (cross rent)' : '' }}{{ $over ? ' – service overdue, cannot book' : '' }}
-            </option>
-          @endforeach
-        </select>
-        <small class="hint">Machines overdue for service are greyed out until they are serviced.</small>
-      </label>
+        <label class="field">Machine
+          <select name="machine_id" required>
+            <option value="">Choose a machine</option>
+            @foreach ($machines as $m)
+              @php $over = $m->serviceDue?->overdue; @endphp
+              <option value="{{ $m->id }}" @selected((int) $v('machine_id') === $m->id) @disabled($over)>
+                {{ $m->label() }}{{ $m->ownership === 'cross_rent' ? ' (cross rent)' : '' }}{{ $over ? ' – service overdue, cannot book' : '' }}
+              </option>
+            @endforeach
+          </select>
+          <small class="hint">Machines overdue for service are greyed out until they are serviced.</small>
+        </label>
+      @endif
 
       <h2>Period and rate</h2>
       <div class="field-grid">
@@ -61,7 +75,12 @@
         <label class="field">Site PIC<input name="site_pic_name" value="{{ $v('site_pic_name') }}"></label>
         <label class="field">Site PIC phone<input type="tel" name="site_pic_phone" value="{{ $v('site_pic_phone') }}"></label>
       </div>
-      <label class="field">Site address<textarea name="site_address" rows="2">{{ $v('site_address') }}</textarea></label>
+      <label class="field">Site address<textarea name="site_address" rows="2" id="site_address">{{ $v('site_address') }}</textarea></label>
+      <label class="field">Google Maps link
+        <input type="url" name="site_map_url" value="{{ $v('site_map_url') }}" placeholder="https://maps.app.goo.gl/..." inputmode="url" autocomplete="off">
+        <small class="hint">In Google Maps, drop a pin on the site, tap Share, then Copy link, and paste it here.
+          <a href="https://www.google.com/maps" target="_blank" rel="noopener" class="link" onclick="const a=document.getElementById('site_address').value.trim(); if (a) this.href='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(a);">Open Google Maps ›</a></small>
+      </label>
       <label class="field">Notes<textarea name="remarks" rows="2">{{ $v('remarks') }}</textarea></label>
 
       <div class="form-actions">

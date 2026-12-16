@@ -174,12 +174,14 @@ CREATE TABLE rental_jobs (
   site_name        VARCHAR(255),
   site_address     TEXT,
   address_line1    VARCHAR(255), address_line2 VARCHAR(255), city VARCHAR(255), postcode VARCHAR(255), state VARCHAR(255),
+  site_map_url     VARCHAR(500),             -- Google Maps link for the site (Glide "Location Link")
   site_lat         DOUBLE,
   site_lng         DOUBLE,
   site_pic_name    VARCHAR(255),
   site_pic_phone   VARCHAR(255),
   remarks          TEXT,
   mmhe_project     VARCHAR(255),
+  replaced_job_id  BIGINT UNSIGNED,          -- machine swap: the job (broken-down machine) this job replaces
   last_alert_date  DATE,                    -- last billing line created (was "Recent Alert Invoice")
   created_by       VARCHAR(255),
   created_at       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -273,6 +275,10 @@ CREATE TABLE invoice_lines (
   cn_no             VARCHAR(255),
   cn_date           DATE,
   remarks           TEXT,
+  flag_note         TEXT,                    -- e.g. machine swapped: invoice may need amending; shown until accounts acknowledge
+  flag_at           DATETIME,
+  flag_ack_at       DATETIME,
+  flag_ack_by       VARCHAR(255),
   glide_row_id      VARCHAR(64) UNIQUE,
   deleted_at        DATETIME,
   deleted_by        VARCHAR(255),

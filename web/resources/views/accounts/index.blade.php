@@ -26,15 +26,19 @@
       <x-icon name="search" :size="18" color="var(--muted)" />
       <input type="search" name="q" value="{{ $q }}" aria-label="Search invoices" placeholder="Unit, client, invoice or CN no.">
     </form>
+    @if ($flagCount && ! $flagged)
+      <a class="notice flag-banner" href="{{ route('accounts', ['flagged' => 1]) }}"><strong>{{ $flagCount }} {{ Str::plural('invoice', $flagCount) }} to check</strong> after a machine swap. Tap to see {{ $flagCount === 1 ? 'it' : 'them' }} ›</a>
+    @endif
     <nav class="seg-tabs" aria-label="Invoice lists">
+      @if ($flagged)<a href="{{ route('accounts', ['flagged' => 1]) }}" class="on flag-tab">To check <b>{{ $flagCount }}</b></a>@endif
       @foreach (InvoiceLine::STAGES as $key => $label)
-        <a href="{{ route('accounts', ['tab' => $key, 'q' => $q ?: null]) }}" @class(['on' => $tab === $key])>{{ $label }}@isset($counts[$key]) <b>{{ $counts[$key]->n }}</b>@endisset</a>
+        <a href="{{ route('accounts', ['tab' => $key, 'q' => $q ?: null]) }}" @class(['on' => ! $flagged && $tab === $key])>{{ $label }}@isset($counts[$key]) <b>{{ $counts[$key]->n }}</b>@endisset</a>
       @endforeach
     </nav>
     <x-flash />
-    @isset($counts[$tab])
+    @if (! $flagged && isset($counts[$tab]))
       <p class="muted" style="margin:0">Total RM {{ number_format((float) $counts[$tab]->total, 2) }}</p>
-    @endisset
+    @endif
     <div class="job-list">
       @forelse ($lines as $l)
         @php
@@ -45,7 +49,7 @@
             default => $l->payment_due_date ? 'Pay by '.\App\Models\RentalJob::day($l->payment_due_date) : 'No payment term',
           };
         @endphp
-        <a href="{{ route('accounts.show', $l->id) }}" @class(['job-card', 'card', 'due' => $late || $tab === 'payment_overdue'])>
+        <a href="{{ route('accounts.show', $l->id) }}" @class(['job-card', 'card', 'due' => $late || $tab === 'payment_overdue', 'flagged' => $l->needsAttention()])>
           <div class="job-top">
             <strong>{{ $l->machine_unit_id ?: '–' }}</strong>
             <span class="muted">{{ $l->invoice_no ?: ($l->job ? $l->job->number() : '') }}</span>
@@ -57,6 +61,7 @@
           </div>
           <div class="chips">
             <span @class(['chip', 'orange' => $late || $tab === 'payment_overdue', 'green' => $tab === 'payment_received'])>{{ $when }}</span>
+            @if ($l->needsAttention())<span class="chip red">Machine swapped · check</span>@endif
             @if (! $l->invoiced && $l->invoice_no)<span class="chip">Not issued · {{ $l->invoice_no }}</span>@endif
             @if ($l->cn_issued)<span class="chip grey">CN RM {{ number_format((float) $l->cn_amount, 2) }}</span>@endif
           </div>

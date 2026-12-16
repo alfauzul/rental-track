@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class RentalJob extends Model
 {
@@ -45,6 +46,32 @@ class RentalJob extends Model
     public function remarksLog(): HasMany
     {
         return $this->hasMany(JobRemark::class, 'job_id')->whereNull('deleted_at')->latest('created_at');
+    }
+
+    /** Machine swap: the job of the broken-down machine that this job continues. */
+    public function replacedJob(): BelongsTo
+    {
+        return $this->belongsTo(RentalJob::class, 'replaced_job_id');
+    }
+
+    /** Machine swap: the job that continues this rental on the replacement machine. */
+    public function replacement(): HasOne
+    {
+        return $this->hasOne(RentalJob::class, 'replaced_job_id')->whereNull('deleted_at');
+    }
+
+    /** Link to the site on Google Maps: the saved link, else the coordinates, else a search for the address. */
+    public function mapUrl(): ?string
+    {
+        if ($this->site_map_url) {
+            return $this->site_map_url;
+        }
+        if ($this->site_lat && $this->site_lng) {
+            return 'https://www.google.com/maps/search/?api=1&query='.$this->site_lat.','.$this->site_lng;
+        }
+        $where = trim(($this->site_address ?: $this->site_name) ?? '');
+
+        return $where !== '' ? 'https://www.google.com/maps/search/?api=1&query='.rawurlencode($where) : null;
     }
 
     public function invoiceLines(): HasMany

@@ -19,7 +19,7 @@ class InvoiceLine extends Model
     {
         return [
             'due_date' => 'date', 'period_start' => 'date', 'period_end' => 'date', 'invoice_date' => 'date', 'payment_date' => 'date',
-            'cn_date' => 'date', 'invoice_first_at' => 'datetime', 'invoice_updated_at' => 'datetime', 'payment_updated_at' => 'datetime', 'payment_due_date' => 'date', 'invoiced' => 'boolean', 'payment_received' => 'boolean', 'cn_issued' => 'boolean',
+            'cn_date' => 'date', 'invoice_first_at' => 'datetime', 'flag_at' => 'datetime', 'flag_ack_at' => 'datetime', 'invoice_updated_at' => 'datetime', 'payment_updated_at' => 'datetime', 'payment_due_date' => 'date', 'invoiced' => 'boolean', 'payment_received' => 'boolean', 'cn_issued' => 'boolean',
         ];
     }
 
@@ -49,6 +49,12 @@ class InvoiceLine extends Model
     public function amount(): float
     {
         return (float) ($this->invoiced ? $this->invoiced_amount : $this->amount_to_invoice);
+    }
+
+    /** Flagged for accounts (e.g. machine swapped) and not yet acknowledged. */
+    public function needsAttention(): bool
+    {
+        return $this->flag_note && ! $this->flag_ack_at;
     }
 
     public function stageClass(): string

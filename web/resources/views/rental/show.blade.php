@@ -8,11 +8,21 @@
 
 @section('content')
   <x-page-header :title="($job->machine->unit_id ?? 'Rental job')" :sub="$job->number().' · '.$phaseLabel" :back="route('rental')">
-    @can('module', ['rental', 'edit'])<a href="{{ route('rental.edit', $job) }}" class="btn white">Edit</a>@endcan
+    @can('module', ['rental', 'edit'])
+      @if ($canSwap)<a href="{{ route('rental.swap', $job) }}" class="btn white ghostish">Swap machine</a>@endif
+      <a href="{{ route('rental.edit', $job) }}" class="btn white">Edit</a>
+    @endcan
   </x-page-header>
 
   <div class="section lift">
     <x-flash />
+    @if ($job->replacement)
+      <p class="notice">Machine swapped on {{ $job->end_date->format('j M Y') }} after a breakdown. The rental continues as
+        <a class="link" href="{{ route('rental.show', $job->replacement) }}">{{ $job->replacement->number() }} ({{ $job->replacement->machine->unit_id ?? '–' }})</a>.</p>
+    @endif
+    @if ($job->replacedJob)
+      <p class="notice">Replacement machine. This rental continues <a class="link" href="{{ route('rental.show', $job->replacedJob) }}">{{ $job->replacedJob->number() }} ({{ $job->replacedJob->machine->unit_id ?? '–' }})</a> after a breakdown.</p>
+    @endif
     @if ($due?->overdue && in_array($phase, ['on_rent', 'upcoming'], true))
       <p class="notice warn">Service overdue: the last quarterly PM was {{ $due->last_pm_date?->format('j M Y') ?? 'not recorded' }}, due {{ $due->next_pm_due->format('j M Y') }}.@if ($due->hours_since_pm !== null) {{ number_format($due->hours_since_pm, 0) }} hours since.@endif</p>
     @endif
@@ -21,7 +31,7 @@
       <div class="panel">
         <h2>Job</h2>
         <dl class="facts">
-          <dt>Client</dt><dd>{{ $job->client->name ?? '–' }}</dd>
+          <dt>Client</dt><dd>@if ($job->client)<a class="link" href="{{ route('clients.show', $job->client) }}">{{ $job->client->name }}</a>@else – @endif</dd>
           <dt>Machine</dt><dd>{{ $job->machine?->label() ?? '–' }}</dd>
           <dt>Rental period</dt><dd>{{ $job->start_date->format('j M Y') }} – {{ $job->end_date->format('j M Y') }} <span class="muted">({{ $job->start_date->diffInDays($job->end_date) + 1 }} days)</span></dd>
           <dt>Rate</dt><dd>{{ $job->rateText() }}</dd>
@@ -31,7 +41,10 @@
         </dl>
       </div>
       <div class="panel">
-        <h2>Site</h2>
+        <div class="row" style="border-top:0;padding:0">
+          <h2>Site</h2>
+          @if ($job->mapUrl())<a class="btn ghost small" href="{{ $job->mapUrl() }}" target="_blank" rel="noopener"><x-icon name="pin" :size="16" color="currentColor" />&nbsp;Google Maps</a>@endif
+        </div>
         <dl class="facts">
           <dt>Site</dt><dd>{{ $job->site_name ?? '–' }}</dd>
           @if ($job->site_address)<dt>Address</dt><dd class="pre">{{ $job->site_address }}</dd>@endif
@@ -76,7 +89,7 @@
             </div>
             <div class="right">
               <strong>RM {{ number_format($l->amount(), 2) }}</strong>
-              <small><span class="chip {{ $l->stageClass() }}">{{ \App\Models\InvoiceLine::STAGES[$l->stage] ?? $l->stage }}</span></small>
+              <small>@if ($l->needsAttention())<span class="chip red">Check</span> @endif<span class="chip {{ $l->stageClass() }}">{{ \App\Models\InvoiceLine::STAGES[$l->stage] ?? $l->stage }}</span></small>
             </div>
           </a>
         @empty

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Billing\Billing;
+use App\Models\BillingLine;
 use App\Models\Client;
 use App\Models\JobRemark;
 use App\Models\Machine;
@@ -10,6 +11,7 @@ use App\Models\MachineServiceDue;
 use App\Models\Movement;
 use App\Models\RentalJob;
 use App\Support\Access;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -52,10 +54,12 @@ class RentalController extends Controller
     public function show(Request $request, RentalJob $job)
     {
         abort_if($job->deleted_at, 404);
-        $job->load(['machine.serviceDue', 'client', 'movements.driver', 'movements.vehicle', 'remarksLog']);
+        $job->load(['machine.serviceDue', 'client', 'movements.driver', 'movements.vehicle', 'remarksLog', 'replacedJob.machine', 'replacement.machine']);
         $lines = Access::allows($request->user(), 'accounts') ? $job->invoiceLines()->get() : null;
 
-        return view('rental.show', compact('job', 'lines'));
+        $canSwap = $this->canSwap($job);
+
+        return view('rental.show', compact('job', 'lines', 'canSwap'));
     }
 
     public function create()
@@ -67,7 +71,7 @@ class RentalController extends Controller
     {
         abort_if($job->deleted_at, 404);
 
-        return view('rental.form', ['job' => $job->load('client', 'machine'), ...$this->formLists()]);
+        return view('rental.form', ['job' => $job->load('client', 'machine'), 'canSwap' => $this->canSwap($job), ...$this->formLists()]);
     }
 
     public function store(Request $request)
@@ -94,9 +98,12 @@ class RentalController extends Controller
 
     private function save(Request $request, RentalJob $job)
     {
+        // Client and machine are set when the job is made. Afterwards the client stays, and the machine
+        // only changes through a machine swap (breakdown), because both drive the billing.
+        $creating = ! $job->exists;
         $data = $request->validate([
-            'client_name' => ['required', 'string', 'max:255'],
-            'machine_id' => ['required', 'integer', Rule::exists('machines', 'id')],
+            'client_name' => [Rule::requiredIf($creating), 'nullable', 'string', 'max:255'],
+            'machine_id' => [Rule::requiredIf($creating), 'nullable', 'integer', Rule::exists('machines', 'id')],
             'status' => ['required', Rule::in(array_keys(RentalJob::STATUSES))],
             'start_date' => ['required', 'date'],
             'end_date' => ['required', 'date', 'after_or_equal:start_date'],
@@ -108,11 +115,16 @@ class RentalController extends Controller
             'transport_charge' => ['nullable', 'numeric', 'min:0', 'max:9999999'],
             'site_name' => ['nullable', 'string', 'max:255'],
             'site_address' => ['nullable', 'string', 'max:2000'],
+            'site_map_url' => ['nullable', 'url:http,https', 'max:500'],
             'site_pic_name' => ['nullable', 'string', 'max:255'],
             'site_pic_phone' => ['nullable', 'string', 'max:255'],
             'sales_pic' => ['nullable', 'string', 'max:255'],
             'remarks' => ['nullable', 'string', 'max:5000'],
-        ], ['end_date.after_or_equal' => 'The end date cannot be before the start date.']);
+        ], ['end_date.after_or_equal' => 'The end date cannot be before the start date.', 'site_map_url.url' => 'The map link must be a web link (https://...).']);
+        if (! $creating) {
+            $data['machine_id'] = $job->machine_id;
+            unset($data['client_name']);
+        }
 
         $machineChanged = (int) $job->machine_id !== (int) $data['machine_id'];
         if ($machineChanged && $data['status'] !== 'cancelled') {
@@ -130,10 +142,12 @@ class RentalController extends Controller
             }
         }
 
-        $client = Client::live()->where('name', trim($data['client_name']))->first()
-            ?? Client::create(['name' => trim($data['client_name']), 'sales_pic' => $data['sales_pic'] ?? null]);
-        unset($data['client_name']);
-        $data['client_id'] = $client->id;
+        if ($creating) {
+            $client = Client::live()->where('name', trim($data['client_name']))->first()
+                ?? Client::create(['name' => trim($data['client_name']), 'sales_pic' => $data['sales_pic'] ?? null]);
+            unset($data['client_name']);
+            $data['client_id'] = $client->id;
+        }
         $data['mob_date'] ??= $data['start_date'];
         $data['demob_date'] ??= $data['end_date'];
         $data['transport_charge'] ??= 0;
@@ -153,6 +167,92 @@ class RentalController extends Controller
         }
 
         return redirect()->route('rental.show', $job)->with('status', $job->wasRecentlyCreated ? 'Rental job created.' : 'Rental job saved.');
+    }
+
+    public const SWAP_WARNING = 'This action will end the rental of the current machine until today, and set a new rental for the '
+        .'replacement machine, with start date is the same as the swap date, and the end date follows the end date of the current rental job.';
+
+    /** Machine swap after a breakdown: step 1 is the warning to acknowledge, step 2 picks the replacement. */
+    public function swapForm(Request $request, RentalJob $job)
+    {
+        abort_if($job->deleted_at || ! $this->canSwap($job), 404);
+        $job->load('machine', 'client');
+        $date = today()->max($job->start_date)->min($job->end_date);
+
+        return view('rental.swap', [
+            'job' => $job, 'date' => $date, 'acknowledged' => $request->boolean('ack'),
+            'machines' => $request->boolean('ack') ? $this->readyMachines($job, $date) : collect(),
+        ]);
+    }
+
+    public function swap(Request $request, RentalJob $job)
+    {
+        abort_if($job->deleted_at || ! $this->canSwap($job), 404);
+        $data = $request->validate([
+            'swap_date' => ['required', 'date', 'after_or_equal:'.$job->start_date->toDateString(), 'before_or_equal:'.$job->end_date->toDateString()],
+            'machine_id' => ['required', 'integer'],
+            'reason' => ['nullable', 'string', 'max:500'],
+        ], [
+            'machine_id.required' => 'Pick the replacement machine.',
+            'swap_date.after_or_equal' => 'The swap date must be within the rental period.',
+            'swap_date.before_or_equal' => 'The swap date must be within the rental period.',
+        ]);
+        $date = CarbonImmutable::parse($data['swap_date']);
+        $new = $this->readyMachines($job, $date)->firstWhere('id', (int) $data['machine_id']);
+        if (! $new) {
+            throw ValidationException::withMessages(['machine_id' => 'That machine is not rental-ready for these dates. Pick another from the list.']);
+        }
+
+        $old = $job->machine;
+        $by = $request->user()->name;
+        $note = 'Machine ID '.($old->unit_id ?? '?').' is swapped with machine ID '.$new->unit_id.' due to breakdown'
+            .' (from '.$date->format('j M Y').').'.(! empty($data['reason']) ? ' '.$data['reason'] : '');
+
+        $replacement = DB::transaction(function () use ($job, $new, $date, $by, $note) {
+            $originalEnd = $job->end_date->toDateString();
+            $originalDemob = $job->demob_date?->toDateString();
+
+            $replacement = $job->replicate(['glide_row_id', 'last_alert_date', 'created_at', 'updated_at', 'deleted_at', 'deleted_by', 'mob_date', 'demob_date']);
+            $replacement->fill([
+                'machine_id' => $new->id, 'start_date' => $date->toDateString(), 'end_date' => $originalEnd,
+                'mob_date' => $date->toDateString(), 'demob_date' => max($originalDemob ?? $originalEnd, $date->toDateString()),
+                'replaced_job_id' => $job->id, 'created_by' => $by, 'updated_by' => $by,
+            ])->save();
+
+            $job->update(['end_date' => $date->toDateString(), 'demob_date' => $date->toDateString(), 'updated_by' => $by]);
+            $this->syncMovements($job);
+            $this->syncMovements($replacement);
+
+            // Invoices already issued for the broken-down machine from the swap date on may need amending.
+            BillingLine::where('job_id', $job->id)->whereNull('deleted_at')->where('invoiced', true)
+                ->where(fn ($q) => $q->where('period_end', '>=', $date->toDateString())->orWhere('due_date', '>=', $date->toDateString()))
+                ->update(['flag_note' => $note, 'flag_at' => now(), 'flag_ack_at' => null, 'flag_ack_by' => null]);
+
+            Billing::sync($job->fresh(['machine', 'client']));
+            Billing::sync($replacement->fresh(['machine', 'client']));
+            JobRemark::create(['job_id' => $job->id, 'author' => $by, 'created_at' => now(), 'body' => $note.' Continues as '.$replacement->number().'.']);
+            JobRemark::create(['job_id' => $replacement->id, 'author' => $by, 'created_at' => now(), 'body' => $note.' Replaces '.$job->number().'.']);
+
+            return $replacement;
+        });
+
+        return redirect()->route('rental.show', $replacement)->with('status', 'Machine swapped. '.$new->unit_id.' now continues this rental; '.$job->number().' ends on '.$date->format('j M Y').'.');
+    }
+
+    private function canSwap(RentalJob $job): bool
+    {
+        return $job->status === 'confirmed' && $job->end_date->gte(today()->subDays(31));
+    }
+
+    /** Rental-ready machines for the rest of the job: in the fleet, not overdue for service, free from the swap date to the end date. */
+    private function readyMachines(RentalJob $job, \DateTimeInterface $from)
+    {
+        $busy = RentalJob::live()->where('status', 'confirmed')->where('id', '!=', $job->id)
+            ->where('start_date', '<=', $job->end_date->toDateString())->where('end_date', '>=', $from->format('Y-m-d'))
+            ->pluck('machine_id');
+
+        return Machine::rentable()->with('serviceDue')->where('id', '!=', $job->machine_id)->whereNotIn('id', $busy)
+            ->orderBy('unit_id')->get()->reject(fn ($m) => $m->serviceDue?->overdue)->values();
     }
 
     /** Keep the planned MOB and DEMOB in step with the job. Done ones are history and stay as they are. */

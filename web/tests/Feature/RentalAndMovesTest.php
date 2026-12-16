@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\BillingLine;
 use App\Models\Client;
 use App\Models\Driver;
 use App\Models\Machine;
@@ -95,7 +96,7 @@ class RentalAndMovesTest extends TestCase
         $job = RentalJob::create(['machine_id' => $m->id, 'client_id' => Client::create(['name' => 'X CO'])->id, 'status' => 'confirmed',
             'start_date' => today()->subDays(5), 'end_date' => today()->addDays(20), 'rental_type' => 'monthly', 'rate' => 1000]);
         DB::statement('SET @skip_overdue_check = 0');
-        $this->actingAs($this->person('sales'))->get('/rental?q='.$m->unit_id)->assertSee('job-card card due', false)->assertSee('Service due');
+        $this->actingAs($this->person('sales'))->get('/rental?q='.$m->unit_id)->assertSee('class="due"', false)->assertSee('Service due');
         $this->actingAs($this->person('sales'))->get("/rental/{$job->id}")->assertSee('Service overdue');
     }
 
@@ -180,5 +181,69 @@ class RentalAndMovesTest extends TestCase
         $mob->update(['status' => 'done', 'done_at' => now()->subDays(30), 'hourmeter' => 160]);
         $this->actingAs($log)->post("/moves/{$mob->id}/undo")->assertSessionHas('error');
         $this->assertSame('done', $mob->fresh()->status, 'old history is not undone');
+    }
+
+    public function test_client_and_machine_stay_fixed_on_edit_and_client_page_lists_jobs(): void
+    {
+        $sales = $this->person('sales');
+        $m = $this->machine('FX');
+        $other = $this->machine('OT');
+        $this->actingAs($sales)->post('/rental', $this->jobInput($m, ['site_map_url' => 'https://maps.app.goo.gl/abc123']));
+        $job = RentalJob::latest('id')->first();
+        $this->actingAs($sales)->get("/rental/{$job->id}/edit")->assertOk()->assertSee('See all jobs with this client')->assertDontSee('name="client_name"', false);
+
+        $this->actingAs($sales)->put("/rental/{$job->id}", $this->jobInput($other, ['client_name' => 'SOMEONE ELSE', 'rate' => '3000']));
+        $job->refresh();
+        $this->assertSame($m->id, $job->machine_id, 'machine not changed by edit');
+        $this->assertSame('ACME TEST SDN BHD', $job->client->name, 'client not changed by edit');
+        $this->assertSame('3000.00', $job->rate);
+
+        $this->actingAs($sales)->get("/rental/{$job->id}")->assertSee('https://maps.app.goo.gl/abc123')->assertSee(route('clients.show', $job->client_id));
+        $this->actingAs($sales)->get("/clients/{$job->client_id}")->assertOk()->assertSee($m->unit_id)->assertSee($job->number());
+        $this->actingAs($sales)->from('/rental/new')->post('/rental', $this->jobInput($m, ['site_map_url' => 'not a link']))->assertSessionHasErrors('site_map_url');
+    }
+
+    public function test_machine_swap_after_breakdown(): void
+    {
+        $sales = $this->person('sales');
+        $broken = $this->machine('BR');
+        $spare = $this->machine('SP');
+        $overdue = $this->machine('OD', now()->subMonths(5)->toDateString());
+        $this->actingAs($sales)->post('/rental', $this->jobInput($broken, ['start_date' => today()->subDays(10)->toDateString(), 'end_date' => today()->addDays(20)->toDateString()]));
+        $job = RentalJob::latest('id')->first();
+        // Accounts already invoiced the current month.
+        $line = BillingLine::where('job_id', $job->id)->firstOrFail();
+        $line->update(['invoiced' => true, 'invoice_no' => 'TIV-SWAP', 'invoiced_amount' => 2800]);
+
+        $this->actingAs($sales)->get("/rental/{$job->id}/swap")->assertOk()->assertSee('This action will end the rental of the current machine until today')->assertSee('Acknowledge');
+        $this->actingAs($sales)->get("/rental/{$job->id}/swap?ack=1")->assertOk()->assertSee($spare->unit_id)->assertDontSee($overdue->unit_id)->assertDontSee('<option value="'.$broken->id.'"', false);
+        $this->actingAs($this->person('logistics'))->get("/rental/{$job->id}/swap")->assertForbidden();
+        $this->actingAs($sales)->from("/rental/{$job->id}/swap?ack=1")->post("/rental/{$job->id}/swap", ['swap_date' => today()->toDateString(), 'machine_id' => $overdue->id])
+            ->assertSessionHasErrors('machine_id');
+
+        $this->actingAs($sales)->post("/rental/{$job->id}/swap", ['swap_date' => today()->toDateString(), 'machine_id' => $spare->id, 'reason' => 'hydraulic leak']);
+        $new = RentalJob::where('replaced_job_id', $job->id)->firstOrFail();
+        $job->refresh();
+        $this->assertSame(today()->toDateString(), $job->end_date->toDateString());
+        $this->assertSame($spare->id, $new->machine_id);
+        $this->assertSame(today()->toDateString(), $new->start_date->toDateString());
+        $this->assertSame(today()->addDays(20)->toDateString(), $new->end_date->toDateString());
+        $this->assertSame([$job->client_id, '2800.00', 'Site A'], [$new->client_id, $new->rate, $new->site_name]);
+        $this->assertSame(today()->toDateString(), $job->movements()->where('kind', 'demob')->first()->planned_date->toDateString());
+        $this->assertSame(today()->toDateString(), $new->movements()->where('kind', 'mob')->first()->planned_date->toDateString());
+
+        $line->refresh();
+        $this->assertStringContainsString("Machine ID {$broken->unit_id} is swapped with machine ID {$spare->unit_id} due to breakdown", $line->flag_note);
+        $acc = $this->person('accounts');
+        $this->actingAs($acc)->get('/accounts')->assertSee('1 invoice to check');
+        $this->actingAs($acc)->get('/accounts?flagged=1')->assertSee('TIV-SWAP')->assertSee('Machine swapped');
+        $this->actingAs($acc)->get("/accounts/{$line->id}")->assertSee('Acknowledge');
+        $this->actingAs($sales)->post("/accounts/{$line->id}/acknowledge")->assertForbidden();
+        $this->actingAs($acc)->post("/accounts/{$line->id}/acknowledge");
+        $this->assertNotNull($line->fresh()->flag_ack_at);
+        $this->actingAs($acc)->get('/accounts')->assertDontSee('to check');
+
+        $this->actingAs($sales)->get("/rental/{$job->id}")->assertSee('The rental continues as')->assertSee($new->number());
+        $this->actingAs($sales)->get("/rental/{$new->id}")->assertSee('Replacement machine');
     }
 }

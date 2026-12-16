@@ -303,6 +303,7 @@ class Importer:
                 payment_term_days=int(num(r.get("Payment Term, Days")) or 0) or None,
                 transport=transport(r.get("Transport")), transport_charge=num(r.get("Transportation Charges")),
                 site_name=s(r.get("Site Location")), site_address=s(r.get("Full Site Address")),
+                site_map_url=s(r.get("Location Link")),
                 address_line1=s(r.get("Address Line 1")), address_line2=s(r.get("Address Line 2")),
                 city=s(r.get("City")), postcode=s(r.get("Postcode")), state=s(r.get("State")),
                 site_pic_name=s(r.get("Site PIC Name")), site_pic_phone=s(r.get("Site PIC Phone")),

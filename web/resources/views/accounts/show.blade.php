@@ -11,6 +11,18 @@
   <x-page-header :title="$l->machine_unit_id ?: 'Billing line'" :sub="($l->client_name ?: '').' · '.(InvoiceLine::STAGES[$l->stage] ?? $l->stage)" :back="route('accounts', ['tab' => $l->stage])" />
   <div class="section lift">
     <x-flash />
+    @if ($l->flag_note)
+      @if ($l->needsAttention())
+        <div class="notice flag-banner flag-row">
+          <span><strong>Check this invoice.</strong> {{ $l->flag_note }} It may need amending.</span>
+          @can('module', ['accounts', 'edit'])
+            <form method="post" action="{{ route('accounts.ack', $l->id) }}" class="inline">@csrf<button class="btn small" type="submit">Acknowledge</button></form>
+          @endcan
+        </div>
+      @else
+        <p class="notice">{{ $l->flag_note }} Acknowledged by {{ $l->flag_ack_by }} on {{ $l->flag_ack_at->format('j M Y') }}.</p>
+      @endif
+    @endif
     <div class="grid-2">
       <div class="panel">
         <h2>Billing</h2>

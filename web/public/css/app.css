@@ -251,3 +251,54 @@ dialog.sheet::backdrop { background: rgba(10, 20, 40, 0.45); }
 dialog.sheet h2 { margin: 0; font-size: 18px; }
 .seg.yes-no { align-self: flex-start; }
 .seg.yes-no label { padding: 0 14px; font-size: 13px; }
+/* rental table */
+.table-wrap { background: var(--card); border-radius: 16px; box-shadow: var(--shadow); overflow: hidden; }
+table.jobs { width: 100%; border-collapse: collapse; font-size: 14px; }
+table.jobs th { text-align: left; font-size: 12px; font-weight: 600; color: var(--muted); padding: 10px 12px; border-bottom: 1px solid var(--line); background: var(--card); }
+table.jobs td { padding: 10px 12px; border-bottom: 1px solid var(--line-soft); vertical-align: middle; }
+table.jobs tbody tr:last-child td { border-bottom: 0; }
+table.jobs tbody tr[data-href] { cursor: pointer; }
+table.jobs tbody tr[data-href]:hover td { background: var(--brand-tint); }
+table.jobs tr.due td:first-child { box-shadow: inset 4px 0 0 #f08c00; }
+table.jobs td a { color: inherit; }
+table.jobs td small { display: block; color: var(--muted); font-size: 12px; }
+table.jobs .num { text-align: right; }
+table.jobs .nowrap { white-space: nowrap; }
+table.jobs .clip-cell { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+table.jobs .chips-cell { white-space: nowrap; text-align: right; }
+table.jobs .chips-cell .chip { margin-left: 4px; }
+table.jobs .empty { text-align: center; padding: 24px; }
+@media (max-width: 760px) {
+  table.jobs .wide { display: none; }
+  table.jobs td, table.jobs th { padding: 10px 8px; }
+  table.jobs .client { font-size: 13px; }
+  table.jobs .chips-cell .chip { display: block; margin: 2px 0 0; width: max-content; margin-left: auto; }
+}
+/* fixed client / machine on edit */
+.fixed-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+.fixed-card { display: flex; flex-direction: column; gap: 3px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--field); color: var(--ink); }
+.fixed-card small { color: var(--muted); font-size: 12px; font-weight: 600; }
+a.fixed-card:hover { border-color: var(--brand); }
+.btn.white.ghostish { background: transparent; color: #fff; border: 1px solid rgba(255, 255, 255, 0.7); }
+/* client page */
+.stat-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.panel.stat { padding: 12px 14px; gap: 2px; }
+.panel.stat small { color: var(--muted); font-size: 12px; }
+.panel.stat strong { font-size: 18px; }
+/* accounts flags */
+.chip.red { background: #fde8e8; color: #b42318; }
+[data-theme="dark"] .chip.red { background: #3a1717; color: #f7a3a3; }
+.job-card.flagged { border-left-color: #d92d20; background: linear-gradient(0deg, rgba(217, 45, 32, 0.05), rgba(217, 45, 32, 0.05)), var(--card); }
+.notice.flag-banner { background: #fde8e8; color: #7a1a12; display: block; }
+[data-theme="dark"] .notice.flag-banner { background: #3a1717; color: #f7c3c3; }
+.notice.flag-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.seg-tabs a.flag-tab.on { background: #d92d20; border-color: #d92d20; }
+table.jobs .narrow-chips { display: none; }
+.table-wrap { overflow-x: auto; }
+@media (max-width: 760px) {
+  table.jobs .narrow-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+  table.jobs .narrow-chips .chip { height: 20px; font-size: 11px; padding: 0 7px; }
+}
+@media (min-width: 761px) and (max-width: 1300px) { table.jobs .clip-cell { max-width: 160px; } }
+table.jobs .narrow-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+table.jobs .narrow-chips .chip { height: 20px; font-size: 11px; padding: 0 7px; }

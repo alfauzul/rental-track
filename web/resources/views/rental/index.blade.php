@@ -16,13 +16,7 @@
       @endforeach
     </nav>
     <x-flash />
-    <div class="job-list">
-      @forelse ($jobs as $job)
-        @include('rental._card')
-      @empty
-        <p class="muted empty">No jobs here{{ $q ? ' for "'.$q.'"' : '' }}.</p>
-      @endforelse
-    </div>
+    @include('rental._table', ['empty' => 'No jobs here'.($q ? ' for "'.$q.'"' : '').'.'])
     @if ($jobs->hasPages())
       <nav class="pager">
         @if ($jobs->previousPageUrl())<a class="btn ghost" href="{{ $jobs->previousPageUrl() }}">‹ Previous</a>@endif

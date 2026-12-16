@@ -18,7 +18,9 @@ class AccountsController extends Controller
         $tab = array_key_exists($request->query('tab'), InvoiceLine::STAGES) ? $request->query('tab') : 'to_be_invoiced';
         $q = trim((string) $request->query('q'));
 
-        $lines = InvoiceLine::with('job')->atStage($tab)
+        $flagged = $request->boolean('flagged');
+        $lines = InvoiceLine::with('job')
+            ->when($flagged, fn ($w) => $w->whereNotNull('flag_note')->whereNull('flag_ack_at')->orderByDesc('flag_at'), fn ($w) => $w->atStage($tab))
             ->when($q !== '', fn ($w) => $w->where(fn ($w) => $w->where('machine_unit_id', 'like', "%$q%")
                 ->orWhere('client_name', 'like', "%$q%")->orWhere('invoice_no', 'like', "%$q%")->orWhere('cn_no', 'like', "%$q%")))
             ->when($tab === 'to_be_invoiced', fn ($w) => $w->orderBy('due_date')->orderBy('id'))
@@ -32,7 +34,9 @@ class AccountsController extends Controller
                 ->selectRaw('COUNT(*) n, COALESCE(SUM(CASE WHEN invoiced THEN invoiced_amount ELSE amount_to_invoice END), 0) total')->first();
         }
 
-        return view('accounts.index', compact('tab', 'q', 'lines', 'counts'));
+        $flagCount = InvoiceLine::whereNotNull('flag_note')->whereNull('flag_ack_at')->count();
+
+        return view('accounts.index', compact('tab', 'q', 'lines', 'counts', 'flagged', 'flagCount'));
     }
 
     public function show(int $line)
@@ -114,6 +118,15 @@ class AccountsController extends Controller
         $line->update($data + ['cn_issued' => true, 'updated_by' => $request->user()->name]);
 
         return back()->with('status', 'Credit note '.$data['cn_no'].' recorded.');
+    }
+
+    /** Accounts have seen a flagged line (e.g. machine swapped) and dealt with it: the highlight goes. */
+    public function acknowledge(Request $request, BillingLine $line)
+    {
+        abort_if(! $line->flag_note, 404);
+        $line->update(['flag_ack_at' => now(), 'flag_ack_by' => $request->user()->name]);
+
+        return back()->with('status', 'Acknowledged.');
     }
 
     /** Takes back a step recorded by mistake: the payment or the credit note. (An invoice is taken back with Invoiced? No.) */
