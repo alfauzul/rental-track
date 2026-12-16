@@ -39,7 +39,7 @@ class LoginController extends Controller
             RateLimiter::hit($key, 60);
 
             return back()->withInput($request->only('email'))
-                ->with('error', 'Wrong email or password. If you have no password yet, or forgot it, ask an admin to set one.');
+                ->with('error', 'Wrong email or password. First time here, or forgot it? Tap "Forgot your password?" below.');
         }
 
         RateLimiter::clear($key);

@@ -17,11 +17,18 @@ CREATE TABLE staff (
   supervisor    VARCHAR(255),
   active        BOOLEAN NOT NULL DEFAULT TRUE,
   signature_url TEXT,
-  password      VARCHAR(255),                -- bcrypt hash; NULL until an admin sets a first password
-  must_change_password BOOLEAN NOT NULL DEFAULT TRUE,  -- set when an admin sets or resets a password
+  password      VARCHAR(255),                -- bcrypt hash; NULL until the person sets one by "Forgot your password?"
+  must_change_password BOOLEAN NOT NULL DEFAULT FALSE, -- TRUE after an admin gives a temporary password
   last_login_at DATETIME,
   glide_row_id  VARCHAR(64) UNIQUE,
   created_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- "Forgot your password?" links: one row per email, token stored hashed, valid 60 minutes.
+CREATE TABLE password_reset_tokens (
+  email      VARCHAR(190) PRIMARY KEY,
+  token      VARCHAR(255) NOT NULL,
+  created_at DATETIME
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE role_defaults (

@@ -5,10 +5,12 @@ namespace App\Models;
 use App\Support\Access;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
+use Illuminate\Notifications\Notifiable;
 
 /**
  * A person who can sign in with their email and password.
- * An admin sets a first (temporary) password; the person must change it at first sign-in.
+ * First sign-in: "Forgot your password?" emails a link to set one. An admin can also give a
+ * temporary password, which the person must change at first sign-in.
  *
  * @property int $id
  * @property string $name
@@ -18,6 +20,8 @@ use Illuminate\Foundation\Auth\User as Authenticatable;
  */
 class Staff extends Authenticatable
 {
+    use Notifiable;
+
     protected $table = 'staff';
 
     public $timestamps = false;

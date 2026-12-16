@@ -34,8 +34,7 @@ In File Manager, copy `rentaltrack/.env.example` to `rentaltrack/.env` and fill 
 | `APP_KEY` | Generated once (ask Claude, or run `php artisan key:generate --show` on a PC) |
 | `APP_URL` | `https://www.boom-lift.com.my/rental` |
 | `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD` | From step 2 |
-| `ADMIN_SETUP_KEY` | A long random phrase, used once in step 6, then deleted |
-| `MAIL_HOST`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM_ADDRESS` | Needed from Phase 3 (invoice summary emails): a mailbox created in this cPanel, such as `rentaltrack@boom-lift.com.my` (**Email Accounts > Connect Devices** shows the SMTP host and port). Turn on **Email Deliverability** (SPF and DKIM) for the domain so the emails do not land in spam. |
+| `MAIL_HOST`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM_ADDRESS` | Needed for sign-in ("Forgot your password?" emails) and later the invoice summary: a mailbox created in this cPanel, such as `rentaltrack@boom-lift.com.my` (**Email Accounts > Connect Devices** shows the SMTP host and port). Turn on **Email Deliverability** (SPF and DKIM) for the domain so the emails do not land in spam. |
 
 Make sure `rentaltrack/storage` and `rentaltrack/bootstrap/cache` are writable (permission 755 is normal on cPanel).
 
@@ -51,11 +50,15 @@ This sends the daily invoice summary to accounts and the service-due alerts once
 
 ## 6. First sign-in
 
-1. Open https://www.boom-lift.com.my/rental/setup. Enter the `ADMIN_SETUP_KEY`, an admin's email from the staff list, and the password you want.
-2. Sign in at https://www.boom-lift.com.my/rental with that email and password.
-3. Delete the `ADMIN_SETUP_KEY` line from `.env`. (The setup page also closes by itself once an admin has a password.)
-4. For each person: **Profile > Manage team access > the person > Create temporary password**. The app shows a 10-character password once; pass it on in person or by WhatsApp. At first sign-in they must choose their own (at least 8 characters, letters and numbers).
-5. Forgotten passwords: an admin presses **Reset password** on that person's page. Their old password stops working and any open sign-ins end.
+Everyone, admins included, signs in the first time the same way:
+
+1. Open https://www.boom-lift.com.my/rental and tap **Forgot your password?**
+2. Enter your work email. If it is on the staff list (and the person is active), the app emails a "Set my password" link. The page shows the same message either way, so it does not reveal who is on the list.
+3. The link works once, for 60 minutes. Choose a password (at least 8 characters, letters and numbers), then sign in.
+
+A forgotten password works the same way. Before telling staff, send yourself one link to check the email arrives and is not in spam.
+
+Backup for anyone who cannot get the email: an admin opens **Profile > Manage team access > the person > Create temporary password**. The app shows it once; pass it on in person. The person must choose their own password at first sign-in.
 
 ## Updating later
 

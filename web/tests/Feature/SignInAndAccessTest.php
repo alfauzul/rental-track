@@ -3,9 +3,11 @@
 namespace Tests\Feature;
 
 use App\Models\Staff;
+use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Notification;
 use Tests\TestCase;
 
 class SignInAndAccessTest extends TestCase
@@ -87,30 +89,63 @@ class SignInAndAccessTest extends TestCase
         $p->refresh();
         $this->assertTrue($p->must_change_password);
         $this->assertTrue(Hash::check($temp, $p->password));
-        $this->actingAs($admin)->get("/team/{$p->id}")->assertSee('Reset password');
+        $this->actingAs($admin)->get("/team/{$p->id}")->assertSee('Reset to a temporary password');
 
         $this->actingAs($admin)->from("/team/{$admin->id}")->post("/team/{$admin->id}/password")->assertSessionHas('error');
         $sales = $this->person('sales', ['must_change_password' => false]);
         $this->actingAs($sales)->post("/team/{$p->id}/password")->assertForbidden();
     }
 
-    public function test_setup_page_sets_first_admin_password_only_once(): void
+    public function test_first_sign_in_by_forgot_password_link(): void
     {
-        DB::table('staff')->where('role', 'admin')->update(['password' => null]);
-        $admin = $this->person('admin');
-        $this->get('/setup')->assertNotFound(); // no key configured
-        config(['app.admin_setup_key' => 'k3y-for-test']);
-        $this->get('/setup')->assertOk();
-        $this->from('/setup')->post('/setup', ['key' => 'bad', 'email' => $admin->email, 'password' => 'Admin1234', 'password_confirmation' => 'Admin1234'])
-            ->assertSessionHasErrors('key');
-        $sales = $this->person('sales');
-        $this->from('/setup')->post('/setup', ['key' => 'k3y-for-test', 'email' => $sales->email, 'password' => 'Admin1234', 'password_confirmation' => 'Admin1234'])
-            ->assertSessionHasErrors('email');
-        $this->post('/setup', ['key' => 'k3y-for-test', 'email' => $admin->email, 'password' => 'Admin1234', 'password_confirmation' => 'Admin1234'])
-            ->assertRedirect('/login');
-        $this->assertFalse($admin->fresh()->must_change_password);
-        $this->get('/setup')->assertNotFound();
-        $this->post('/login', ['email' => $admin->email, 'password' => 'Admin1234'])->assertRedirect('/');
+        Notification::fake();
+        $me = $this->person('sales'); // on the staff list, no password yet
+        $this->get('/login')->assertSee('Forgot your password?');
+        $this->get('/forgot-password')->assertOk();
+
+        $this->from('/forgot-password')->post('/forgot-password', ['email' => strtoupper($me->email)])
+            ->assertRedirect('/forgot-password')->assertSessionHas('status');
+
+        $token = null;
+        Notification::assertSentTo($me, ResetPassword::class, function (ResetPassword $n) use (&$token, $me) {
+            $token = $n->token;
+            $mail = $n->toMail($me);
+            $this->assertSame('Set your Rental Track password', $mail->subject);
+            $this->assertStringContainsString('/reset-password/'.$token, $mail->actionUrl);
+
+            return true;
+        });
+        $this->assertNotSame($token, DB::table('password_reset_tokens')->where('email', $me->email)->value('token'), 'token stored hashed');
+
+        $this->get('/reset-password/'.$token.'?email='.urlencode($me->email))->assertOk()->assertSee('Set your password');
+        $this->from('/reset-password/'.$token)->post('/reset-password', ['token' => $token, 'email' => $me->email, 'password' => 'abc', 'password_confirmation' => 'abc'])
+            ->assertSessionHasErrors('password');
+        $this->post('/reset-password', ['token' => $token, 'email' => $me->email, 'password' => 'MyPass2026', 'password_confirmation' => 'MyPass2026'])
+            ->assertRedirect('/login')->assertSessionHas('status');
+
+        // The link works once.
+        $this->from('/reset-password/'.$token)->post('/reset-password', ['token' => $token, 'email' => $me->email, 'password' => 'Other2026x', 'password_confirmation' => 'Other2026x'])
+            ->assertSessionHas('error');
+
+        $this->post('/login', ['email' => $me->email, 'password' => 'MyPass2026'])->assertRedirect('/');
+        $this->assertAuthenticatedAs($me);
+    }
+
+    public function test_forgot_password_sends_nothing_to_unknown_or_inactive_emails_and_says_the_same(): void
+    {
+        Notification::fake();
+        $off = $this->person('sales', ['active' => false]);
+        $this->from('/forgot-password')->post('/forgot-password', ['email' => 'stranger@example.com'])->assertSessionHas('status');
+        $this->from('/forgot-password')->post('/forgot-password', ['email' => $off->email])->assertSessionHas('status');
+        Notification::assertNothingSent();
+    }
+
+    public function test_bad_reset_token_is_refused(): void
+    {
+        $me = $this->person('sales', ['password' => 'Keep12345']);
+        $this->from('/reset-password/x')->post('/reset-password', ['token' => 'made-up', 'email' => $me->email, 'password' => 'NewPass123', 'password_confirmation' => 'NewPass123'])
+            ->assertSessionHas('error');
+        $this->post('/login', ['email' => $me->email, 'password' => 'Keep12345'])->assertRedirect('/');
     }
 
     public function test_home_shows_fleet_and_today(): void
