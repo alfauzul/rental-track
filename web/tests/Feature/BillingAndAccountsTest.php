@@ -1,0 +1,150 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Billing\Billing;
+use App\Billing\DailySummary;
+use App\Models\BillingLine;
+use App\Models\Machine;
+use App\Models\RentalJob;
+use App\Models\Staff;
+use Carbon\CarbonImmutable;
+use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Mail\Mailable;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
+use Tests\TestCase;
+
+class BillingAndAccountsTest extends TestCase
+{
+    use DatabaseTransactions;
+
+    private function person(string $role): Staff
+    {
+        return Staff::forceCreate(['name' => 'T '.$role, 'email' => $role.uniqid().'@equip-inc.com', 'role' => $role, 'active' => true, 'must_change_password' => false]);
+    }
+
+    private function job(array $attrs): RentalJob
+    {
+        $m = Machine::forceCreate(['unit_id' => 'BT'.uniqid(), 'model' => 'GS-1930', 'machine_type' => 'scissor_lift', 'in_fleet' => true]);
+
+        return RentalJob::forceCreate($attrs + ['machine_id' => $m->id, 'status' => 'confirmed', 'rental_type' => 'monthly', 'rate' => 3000]);
+    }
+
+    private function amounts(string $type, float $rate, string $start, string $end): array
+    {
+        $j = new RentalJob(['rental_type' => $type, 'rate' => $rate, 'start_date' => $start, 'end_date' => $end]);
+
+        return array_map(fn ($p) => [$p['start']->toDateString(), $p['end']->toDateString(), $p['amount']], Billing::periods($j));
+    }
+
+    public function test_billing_rules_with_the_old_bugs_fixed(): void
+    {
+        // Weekly 16-22 Dec is a full week: RM550, not RM471.43 as the old script gave.
+        $this->assertSame([['2026-12-16', '2026-12-22', 550.0]], $this->amounts('weekly', 550, '2026-12-16', '2026-12-22'));
+        // Last short week: 2 days = 550 x 2 / 7.
+        $this->assertSame([['2026-12-16', '2026-12-22', 550.0], ['2026-12-23', '2026-12-24', 157.14]], $this->amounts('weekly', 550, '2026-12-16', '2026-12-24'));
+        // Monthly on the start date each month; a full month is the full rate, the rest is days / 30.
+        $this->assertSame([
+            ['2026-11-18', '2026-12-17', 1550.0], ['2026-12-18', '2027-01-17', 1550.0], ['2027-01-18', '2027-01-27', 516.67],
+        ], $this->amounts('monthly', 1550, '2026-11-18', '2027-01-27'));
+        // 31 Jan start: February bills on the 28th, then back to the 31st.
+        $this->assertSame(['2026-01-31', '2026-02-28', '2026-03-31'], array_column($this->amounts('monthly', 1000, '2026-01-31', '2026-04-29'), 0));
+        // Daily: one line for the whole rental.
+        $this->assertSame([['2026-12-16', '2026-12-18', 1650.0]], $this->amounts('daily', 550, '2026-12-16', '2026-12-18'));
+    }
+
+    public function test_lines_are_made_in_advance_and_follow_job_changes_until_invoiced(): void
+    {
+        $job = $this->job(['start_date' => '2027-03-01', 'end_date' => '2027-05-15']);
+        $this->assertSame(0, Billing::sync($job, CarbonImmutable::parse('2027-02-28')), 'nothing before the period starts');
+        $this->assertSame(1, Billing::sync($job, CarbonImmutable::parse('2027-03-01')));
+        $this->assertSame(0, Billing::sync($job, CarbonImmutable::parse('2027-03-01')), 'running twice adds nothing');
+        $this->assertSame(1, Billing::sync($job, CarbonImmutable::parse('2027-04-02')));
+        Billing::sync($job, CarbonImmutable::parse('2027-05-01'));
+        $lines = BillingLine::where('job_id', $job->id)->whereNull('deleted_at')->orderBy('period_start')->get();
+        $this->assertSame(['3000.00', '3000.00', '1500.00'], $lines->pluck('amount_to_invoice')->all()); // 1-15 May = 15/30
+
+        // First line invoiced; then the job is cut short to 10 Apr.
+        $lines[0]->update(['invoiced' => true, 'invoice_no' => 'TIV-1', 'invoiced_amount' => 3000]);
+        $job->update(['end_date' => '2027-04-10']);
+        Billing::sync($job->fresh(), CarbonImmutable::parse('2027-05-02'));
+        $live = BillingLine::where('job_id', $job->id)->whereNull('deleted_at')->orderBy('period_start')->get();
+        $this->assertSame(['3000.00', '1000.00'], $live->pluck('amount_to_invoice')->all(), 'April line now 10 days, May line removed');
+        $this->assertSame('TIV-1', $live[0]->invoice_no, 'invoiced line untouched');
+
+        $job->update(['status' => 'cancelled']);
+        Billing::sync($job->fresh(), CarbonImmutable::parse('2027-05-02'));
+        $this->assertSame(['TIV-1'], BillingLine::where('job_id', $job->id)->whereNull('deleted_at')->pluck('invoice_no')->all());
+    }
+
+    public function test_daily_job_extended_after_invoicing_bills_the_extra_days(): void
+    {
+        $job = $this->job(['rental_type' => 'daily', 'rate' => 500, 'start_date' => '2027-03-01', 'end_date' => '2027-03-03']);
+        Billing::sync($job, CarbonImmutable::parse('2027-03-01'));
+        BillingLine::where('job_id', $job->id)->update(['invoiced' => true, 'invoice_no' => 'TIV-2', 'invoiced_amount' => 1500]);
+        $job->update(['end_date' => '2027-03-05']);
+        Billing::sync($job->fresh(), CarbonImmutable::parse('2027-03-04'));
+        $lines = BillingLine::where('job_id', $job->id)->whereNull('deleted_at')->orderBy('period_start')->get();
+        $this->assertSame([['2027-03-01', '1500.00'], ['2027-03-04', '1000.00']], $lines->map(fn ($l) => [$l->period_start->toDateString(), $l->amount_to_invoice])->all());
+    }
+
+    public function test_imported_jobs_are_billed_only_after_glide_and_the_switch_over_day(): void
+    {
+        config(['billing.start_date' => '2027-03-10']);
+        $job = $this->job(['rental_type' => 'weekly', 'rate' => 700, 'start_date' => '2027-03-01', 'end_date' => '2027-03-28', 'glide_row_id' => 'g'.uniqid(), 'last_alert_date' => '2027-03-08']);
+        Billing::sync($job, CarbonImmutable::parse('2027-03-30'));
+        $this->assertSame(['2027-03-15', '2027-03-22'], BillingLine::where('job_id', $job->id)->orderBy('period_start')->pluck('period_start')->map->toDateString()->all());
+    }
+
+    public function test_accounts_record_invoice_payment_and_credit_note(): void
+    {
+        $job = $this->job(['start_date' => today()->toDateString(), 'end_date' => today()->addMonths(2)->toDateString()]);
+        Billing::sync($job);
+        $line = BillingLine::where('job_id', $job->id)->firstOrFail();
+        $acc = $this->person('accounts');
+
+        $this->actingAs($acc)->get('/accounts')->assertOk()->assertSee($job->machine->unit_id)->assertSee('Due today');
+        $this->actingAs($acc)->get("/accounts/{$line->id}")->assertOk()->assertSee('Record invoice');
+
+        $this->actingAs($acc)->from("/accounts/{$line->id}")->post("/accounts/{$line->id}/invoice", [])->assertSessionHasErrors(['invoice_no', 'invoiced_amount']);
+        $this->actingAs($acc)->from("/accounts/{$line->id}")->post("/accounts/{$line->id}/invoice", [
+            'invoice_no' => 'TIV1226/099', 'invoice_date' => today()->subDays(40)->toDateString(), 'invoiced_amount' => '3000', 'payment_term_days' => '30',
+        ])->assertRedirect("/accounts/{$line->id}");
+        $this->actingAs($acc)->get('/accounts?tab=payment_overdue')->assertSee('TIV1226/099');
+
+        $this->actingAs($acc)->post("/accounts/{$line->id}/cn", ['cn_no' => 'CN-1', 'cn_date' => today()->toDateString(), 'cn_amount' => '200']);
+        $this->actingAs($acc)->post("/accounts/{$line->id}/payment", ['payment_date' => today()->toDateString()]);
+        $this->actingAs($acc)->get('/accounts?tab=payment_received')->assertSee('TIV1226/099')->assertSee('CN RM 200.00');
+        $this->assertEquals(2800, DB::table('invoice_status')->where('id', $line->id)->value('net_amount'));
+
+        $this->actingAs($acc)->post("/accounts/{$line->id}/clear/invoice")->assertSessionHas('error'); // payment first
+        $this->actingAs($acc)->post("/accounts/{$line->id}/clear/payment");
+        $this->actingAs($acc)->post("/accounts/{$line->id}/clear/invoice");
+        $this->assertFalse($line->fresh()->invoiced);
+
+        $sales = $this->person('sales'); // view only on accounts
+        $this->actingAs($sales)->get("/accounts/{$line->id}")->assertOk()->assertDontSee('Record invoice');
+        $this->actingAs($sales)->post("/accounts/{$line->id}/invoice", ['invoice_no' => 'X'])->assertForbidden();
+        $this->actingAs($this->person('logistics'))->get('/accounts')->assertForbidden();
+    }
+
+    public function test_job_page_billing_follows_a_new_job_and_summary_email_goes_to_accounts(): void
+    {
+        Mail::fake();
+        config(['billing.summary_to' => 'accounts@equip-inc.com']);
+        $sales = $this->person('sales');
+        $m = Machine::forceCreate(['unit_id' => 'BE'.uniqid(), 'model' => 'GS-1930', 'machine_type' => 'scissor_lift', 'in_fleet' => true]);
+        $this->actingAs($sales)->post('/rental', [
+            'client_name' => 'ACME BILLING SDN BHD', 'machine_id' => $m->id, 'status' => 'confirmed', 'start_date' => today()->toDateString(),
+            'end_date' => today()->addDays(9)->toDateString(), 'rental_type' => 'weekly', 'rate' => '700', 'transport' => 'delivery',
+        ]);
+        $job = RentalJob::where('machine_id', $m->id)->firstOrFail();
+        $this->assertSame(['700.00'], BillingLine::where('job_id', $job->id)->pluck('amount_to_invoice')->all());
+        $this->actingAs($sales)->get("/rental/{$job->id}")->assertSee('RM 700.00')->assertSee('To invoice');
+
+        $this->assertSame(['accounts@equip-inc.com'], DailySummary::recipients());
+        $this->artisan('billing:daily')->assertSuccessful();
+        Mail::assertSent(Mailable::class, fn ($mail) => $mail->hasTo('accounts@equip-inc.com'));
+    }
+}

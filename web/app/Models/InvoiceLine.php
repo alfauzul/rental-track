@@ -2,17 +2,61 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-/** Billing lines with their stage, from the invoice_status view (read-only here; accounts screens come in Phase 3). */
+/** Billing lines with their stage and net amount, from the invoice_status view (read-only; write through BillingLine). */
 class InvoiceLine extends Model
 {
     protected $table = 'invoice_status';
+
+    public const STAGES = ['to_be_invoiced' => 'To invoice', 'pending_payment' => 'Awaiting payment', 'payment_overdue' => 'Payment overdue', 'payment_received' => 'Paid'];
 
     public $timestamps = false;
 
     protected function casts(): array
     {
-        return ['due_date' => 'date', 'period_start' => 'date', 'period_end' => 'date', 'invoice_date' => 'date', 'invoiced' => 'boolean', 'payment_received' => 'boolean'];
+        return [
+            'due_date' => 'date', 'period_start' => 'date', 'period_end' => 'date', 'invoice_date' => 'date', 'payment_date' => 'date',
+            'cn_date' => 'date', 'payment_due_date' => 'date', 'invoiced' => 'boolean', 'payment_received' => 'boolean', 'cn_issued' => 'boolean',
+        ];
+    }
+
+    public function job(): BelongsTo
+    {
+        return $this->belongsTo(RentalJob::class, 'job_id');
+    }
+
+    /**
+     * Lines at one stage. Written on the base columns rather than `stage = ?`: the view's text
+     * collation depends on how the server created it, and comparing it can fail.
+     */
+    public function scopeAtStage(Builder $q, string $stage): void
+    {
+        match ($stage) {
+            // Glide added a negative line whenever a job was cut short; those are adjustments, not invoices to issue.
+            'to_be_invoiced' => $q->where('invoiced', false)->where(fn ($w) => $w->whereNull('amount_to_invoice')->orWhere('amount_to_invoice', '>', 0)),
+            'payment_received' => $q->where('invoiced', true)->where('payment_received', true),
+            'payment_overdue' => $q->where('invoiced', true)->where('payment_received', false)->whereRaw('payment_due_date < CURRENT_DATE'),
+            'pending_payment' => $q->where('invoiced', true)->where('payment_received', false)
+                ->where(fn ($w) => $w->whereNull('payment_due_date')->orWhereRaw('payment_due_date >= CURRENT_DATE')),
+            default => $q->whereRaw('1 = 0'),
+        };
+    }
+
+    /** What the line is worth now: the invoiced amount once invoiced, else the amount the rules give. */
+    public function amount(): float
+    {
+        return (float) ($this->invoiced ? $this->invoiced_amount : $this->amount_to_invoice);
+    }
+
+    public function stageClass(): string
+    {
+        return match ($this->stage) {
+            'to_be_invoiced', 'payment_overdue' => 'orange',
+            'payment_received' => 'green',
+            default => '',
+        };
     }
 }

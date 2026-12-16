@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Billing\Billing;
 use App\Models\Client;
 use App\Models\JobRemark;
 use App\Models\Machine;
@@ -142,6 +143,7 @@ class RentalController extends Controller
             DB::transaction(function () use ($job, $data) {
                 $job->fill($data)->save();
                 $this->syncMovements($job);
+                Billing::sync($job->fresh(['machine', 'client']));
             });
         } catch (QueryException $e) {
             if (str_contains($e->getMessage(), 'overdue for service')) {

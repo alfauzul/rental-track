@@ -1,0 +1,117 @@
+@extends('layouts.app', ['title' => 'Billing line'])
+@php
+  use App\Models\InvoiceLine;
+  $job = $l->job;
+  $canEdit = Gate::allows('module', ['accounts', 'edit']);
+  $d = fn ($v) => $v?->format('j M Y') ?? '–';
+  $rm = fn ($v) => $v === null ? '–' : 'RM '.number_format((float) $v, 2);
+@endphp
+
+@section('content')
+  <x-page-header :title="$l->machine_unit_id ?: 'Billing line'" :sub="($l->client_name ?: '').' · '.(InvoiceLine::STAGES[$l->stage] ?? $l->stage)" :back="route('accounts', ['tab' => $l->stage])" />
+  <div class="section lift">
+    <x-flash />
+    <div class="grid-2">
+      <div class="panel">
+        <h2>Billing</h2>
+        <dl class="facts">
+          <dt>Period</dt><dd>{{ $d($l->period_start) }} – {{ $d($l->period_end) }}</dd>
+          <dt>Due to invoice</dt><dd>{{ $d($l->due_date) }}</dd>
+          <dt>Rate</dt><dd>{{ $rm($l->rate) }} / {{ \App\Models\RentalJob::PER[$l->rental_type] ?? '–' }}</dd>
+          <dt>To invoice</dt><dd><strong>{{ $rm($l->amount_to_invoice) }}</strong></dd>
+          <dt>Stage</dt><dd><span class="chip {{ $l->stageClass() }}">{{ InvoiceLine::STAGES[$l->stage] ?? $l->stage }}</span></dd>
+          @if ($l->cn_issued)<dt>Net</dt><dd>{{ $rm($l->net_amount) }}</dd>@endif
+          @if ($job)<dt>Job</dt><dd><a href="{{ route('rental.show', $job) }}" class="link">{{ $job->number() }}</a> · {{ \App\Models\RentalJob::day($job->start_date) }} – {{ $d($job->end_date) }}</dd>@endif
+          @if ($l->remarks)<dt>Remarks</dt><dd>{{ $l->remarks }}</dd>@endif
+        </dl>
+        @unless ($l->glide_row_id)<p class="muted" style="margin:0;font-size:13px">Made by the app's billing rules. Until it is invoiced it follows changes to the job.</p>@endunless
+      </div>
+
+      <div class="panel">
+        <h2>Invoice</h2>
+        @if ($l->invoiced)
+          <dl class="facts">
+            <dt>Invoice no.</dt><dd><strong>{{ $l->invoice_no ?: '–' }}</strong></dd>
+            <dt>Date</dt><dd>{{ $d($l->invoice_date) }}</dd>
+            <dt>Amount</dt><dd>{{ $rm($l->invoiced_amount) }}</dd>
+            <dt>Payment term</dt><dd>{{ $l->payment_term_days !== null ? $l->payment_term_days.' days' : '–' }}</dd>
+            <dt>Pay by</dt><dd>{{ $d($l->payment_due_date) }}</dd>
+            <dt>By</dt><dd>{{ $l->invoiced_by ?: '–' }}</dd>
+          </dl>
+        @endif
+        @if ($canEdit)
+          <form method="post" action="{{ route('accounts.invoice', $l->id) }}" class="form" novalidate>
+            @csrf
+            <div class="field-grid">
+              <label class="field">Invoice no.<input name="invoice_no" value="{{ old('invoice_no', $l->invoice_no) }}" required autocomplete="off" placeholder="e.g. TIV1226/001"></label>
+              <label class="field">Invoice date<input type="date" name="invoice_date" value="{{ old('invoice_date', ($l->invoice_date ?? today())->format('Y-m-d')) }}" required></label>
+              <label class="field">Amount (RM)<input type="number" step="0.01" min="0" name="invoiced_amount" value="{{ old('invoiced_amount', $l->invoiced_amount ?? $l->amount_to_invoice) }}" required></label>
+              <label class="field">Payment term (days)<input type="number" min="0" max="365" name="payment_term_days" value="{{ old('payment_term_days', $l->payment_term_days ?? $job?->client?->payment_term_days ?? 30) }}"></label>
+            </div>
+            <div class="form-actions plain">
+              @if ($l->invoiced && ! $l->payment_received)<button class="btn ghost" formaction="{{ route('accounts.clear', [$l->id, 'invoice']) }}" onclick="return confirm('Clear this invoice? The line goes back to To invoice.')">Clear invoice</button>@endif
+              <button class="btn" type="submit">{{ $l->invoiced ? 'Save invoice' : 'Record invoice' }}</button>
+            </div>
+          </form>
+        @elseif (! $l->invoiced)
+          <p class="muted">Not invoiced yet.</p>
+        @endif
+      </div>
+
+      @if ($l->invoiced)
+        <div class="panel">
+          <h2>Payment</h2>
+          @if ($l->payment_received)
+            <dl class="facts">
+              <dt>Received</dt><dd><strong>{{ $d($l->payment_date) }}</strong></dd>
+              <dt>By</dt><dd>{{ $l->payment_received_by ?: '–' }}</dd>
+              @if ($l->payment_remarks)<dt>Remarks</dt><dd>{{ $l->payment_remarks }}</dd>@endif
+            </dl>
+          @endif
+          @if ($canEdit)
+            <form method="post" action="{{ route('accounts.payment', $l->id) }}" class="form" novalidate>
+              @csrf
+              <div class="field-grid">
+                <label class="field">Payment date<input type="date" name="payment_date" value="{{ old('payment_date', ($l->payment_date ?? today())->format('Y-m-d')) }}" required></label>
+                <label class="field">Remarks<input name="payment_remarks" value="{{ old('payment_remarks', $l->payment_remarks) }}" autocomplete="off" placeholder="Optional"></label>
+              </div>
+              <div class="form-actions plain">
+                @if ($l->payment_received)<button class="btn ghost" formaction="{{ route('accounts.clear', [$l->id, 'payment']) }}" onclick="return confirm('Clear this payment?')">Clear payment</button>@endif
+                <button class="btn" type="submit">{{ $l->payment_received ? 'Save payment' : 'Record payment' }}</button>
+              </div>
+            </form>
+          @elseif (! $l->payment_received)
+            <p class="muted">No payment recorded.</p>
+          @endif
+        </div>
+
+        <div class="panel">
+          <h2>Credit note</h2>
+          @if ($l->cn_issued)
+            <dl class="facts">
+              <dt>CN no.</dt><dd><strong>{{ $l->cn_no ?: '–' }}</strong></dd>
+              <dt>Date</dt><dd>{{ $d($l->cn_date) }}</dd>
+              <dt>Amount</dt><dd>{{ $rm($l->cn_amount) }}</dd>
+            </dl>
+          @endif
+          @if ($canEdit)
+            <form method="post" action="{{ route('accounts.cn', $l->id) }}" class="form" novalidate>
+              @csrf
+              <div class="field-grid">
+                <label class="field">CN no.<input name="cn_no" value="{{ old('cn_no', $l->cn_no) }}" required autocomplete="off"></label>
+                <label class="field">CN date<input type="date" name="cn_date" value="{{ old('cn_date', ($l->cn_date ?? today())->format('Y-m-d')) }}" required></label>
+                <label class="field">Amount (RM)<input type="number" step="0.01" min="0" name="cn_amount" value="{{ old('cn_amount', $l->cn_amount) }}" required></label>
+              </div>
+              <div class="form-actions plain">
+                @if ($l->cn_issued)<button class="btn ghost" formaction="{{ route('accounts.clear', [$l->id, 'cn']) }}" onclick="return confirm('Clear this credit note?')">Clear CN</button>@endif
+                <button class="btn" type="submit">{{ $l->cn_issued ? 'Save credit note' : 'Record credit note' }}</button>
+              </div>
+            </form>
+          @elseif (! $l->cn_issued)
+            <p class="muted">No credit note.</p>
+          @endif
+        </div>
+      @endif
+    </div>
+  </div>
+@endsection

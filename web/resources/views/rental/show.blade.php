@@ -4,7 +4,6 @@
   $due = $job->machine?->serviceDue;
   $phase = $job->phase();
   $phaseLabel = ['on_rent' => 'On rent', 'upcoming' => 'Upcoming', 'ended' => 'Ended', 'tentative' => 'Tentative', 'cancelled' => 'Cancelled'][$phase];
-  $stage = ['to_be_invoiced' => 'To invoice', 'pending_payment' => 'Awaiting payment', 'payment_overdue' => 'Payment overdue', 'payment_received' => 'Paid'];
 @endphp
 
 @section('content')
@@ -70,16 +69,16 @@
       <div class="panel">
         <h2>Billing</h2>
         @forelse ($lines as $l)
-          <div class="row">
+          <a class="row" href="{{ route('accounts.show', $l->id) }}">
             <div>
               <strong>{{ $l->due_date->format('j M Y') }}</strong>
               <small>{{ $l->period_start?->format('j M') }}@if ($l->period_end) – {{ $l->period_end->format('j M') }}@endif @if ($l->invoice_no) · {{ $l->invoice_no }}@endif</small>
             </div>
             <div class="right">
-              <strong>RM {{ number_format((float) ($l->invoiced_amount ?? $l->amount_to_invoice), 2) }}</strong>
-              <small><span @class(['chip', 'orange' => in_array($l->stage, ['to_be_invoiced', 'payment_overdue'], true), 'green' => $l->stage === 'payment_received'])>{{ $stage[$l->stage] ?? $l->stage }}</span></small>
+              <strong>RM {{ number_format($l->amount(), 2) }}</strong>
+              <small><span class="chip {{ $l->stageClass() }}">{{ \App\Models\InvoiceLine::STAGES[$l->stage] ?? $l->stage }}</span></small>
             </div>
-          </div>
+          </a>
         @empty
           <p class="muted">No billing lines yet.</p>
         @endforelse

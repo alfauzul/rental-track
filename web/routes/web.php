@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\AccessController;
+use App\Http\Controllers\AccountsController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\LoginController;
 use App\Http\Controllers\MovementController;
@@ -46,7 +47,19 @@ Route::middleware('auth')->group(function () {
         Route::post('/moves/{movement}/undo', [MovementController::class, 'undo'])->middleware('module:move,edit')->name('moves.undo');
     });
 
-    // Phase 3 and 4 screens; Glide stays in use for these until they are built.
+    // Accounts: invoices and payments (module "accounts")
+    Route::middleware('module:accounts')->group(function () {
+        Route::get('/accounts', [AccountsController::class, 'index'])->name('accounts');
+        Route::get('/accounts/{line}', [AccountsController::class, 'show'])->whereNumber('line')->name('accounts.show');
+        Route::middleware('module:accounts,edit')->group(function () {
+            Route::post('/accounts/{line}/invoice', [AccountsController::class, 'invoice'])->name('accounts.invoice');
+            Route::post('/accounts/{line}/payment', [AccountsController::class, 'payment'])->name('accounts.payment');
+            Route::post('/accounts/{line}/cn', [AccountsController::class, 'creditNote'])->name('accounts.cn');
+            Route::post('/accounts/{line}/clear/{what}', [AccountsController::class, 'clear'])->whereIn('what', ['payment', 'cn', 'invoice'])->name('accounts.clear');
+        });
+    });
+
+    // Phase 4 screens; Glide stays in use for these until they are built.
     Route::get('/service', fn () => app(HomeController::class)->soon('Service'))->name('service');
     Route::get('/soon', fn () => app(HomeController::class)->soon())->name('soon');
 

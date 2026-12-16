@@ -2,12 +2,17 @@
 
 namespace App\Http\Controllers;
 
+use App\Billing\Billing;
+use App\Support\Access;
 use Illuminate\Support\Facades\DB;
 
 class HomeController extends Controller
 {
     public function home()
     {
+        if (auth()->user() && Access::allows(auth()->user(), 'accounts')) {
+            Billing::syncAllOncePerDay();
+        }
         $fleet = DB::table('fleet_summary')->first();
         $today = DB::table('today_counts')->first();
 

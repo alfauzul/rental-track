@@ -40,13 +40,24 @@ Make sure `rentaltrack/storage` and `rentaltrack/bootstrap/cache` are writable (
 
 ## 5. Scheduled jobs (from Phase 3)
 
-**Advanced > Cron Jobs**, every 5 minutes:
+One task, every morning at 8:00 AM (Malaysia time). It makes the day's billing lines, then emails
+"Invoice Summary for Today" to accounts.
+
+Plesk: **Websites & Domains > Scheduled Tasks > Add Task**
+- Task type: **Run a PHP script**
+- Script path: `/home/boom-lift.com.my/rentaltrack/artisan`, arguments: `billing:daily`
+- PHP version: 8.2
+- Run: Daily, at 08:00 (check the panel's time zone)
+- Notify: on errors only
+
+Command form (cPanel cron, or if the panel asks for a command):
 
 ```
-/usr/local/bin/php /home/CPANELUSER/rentaltrack/artisan schedule:run >> /dev/null 2>&1
+php /home/boom-lift.com.my/rentaltrack/artisan billing:daily
 ```
 
-This sends the daily invoice summary to accounts and the service-due alerts once those are built.
+If the task has not run yet, opening Home or Invoices as an accounts person makes the day's lines anyway;
+only the email needs the task.
 
 ## 6. First sign-in
 

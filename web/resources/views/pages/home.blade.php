@@ -3,7 +3,7 @@
   $pct = fn ($n, $total) => $total ? round($n / $total * 100).'%' : '';
   $favourites = [
     ['Rental', 'rental', route('rental')], ['MOB', 'mob', route('mob')], ['DEMOB', 'demob', route('demob')],
-    ['Service Call', 'call', route('service')], ['Invoice', 'invoice', route('soon')], ['Schedule', 'cal', route('soon')],
+    ['Service Call', 'call', route('service')], ['Invoice', 'invoice', route('accounts')], ['Schedule', 'cal', route('soon')],
     ['Service', 'service', route('service')], ['More', 'more', route('services')],
   ];
 @endphp
@@ -22,7 +22,7 @@
     <h2>Today for you</h2>
     <div class="today">
       @can('module', ['accounts'])
-        <a href="{{ route('soon') }}" class="warn"><strong>{{ $today->invoices_due }}</strong><span>Invoices due today</span></a>
+        <a href="{{ route('accounts') }}" class="warn"><strong>{{ $today->invoices_due }}</strong><span>Invoices due today</span></a>
       @endcan
       <a href="{{ route('mob') }}"><strong>{{ $today->mobs_today }}</strong><span>Mobs today</span></a>
       <a href="{{ route('demob') }}"><strong>{{ $today->demobs_today }}</strong><span>Demobs today</span></a>

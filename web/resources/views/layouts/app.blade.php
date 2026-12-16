@@ -16,6 +16,9 @@
         @foreach ($side as [$route, $label, $icon])
           <a href="{{ route($route) }}" @class(['on' => request()->routeIs($route)])><x-icon :name="$icon" :size="20" color="currentColor" />{{ $label }}</a>
         @endforeach
+        @can('module', ['accounts'])
+          <a href="{{ route('accounts') }}" @class(['on' => request()->routeIs('accounts*')])><x-icon name="invoice" :size="20" color="currentColor" />Invoices</a>
+        @endcan
         @can('admin')
           <a href="{{ route('team') }}" @class(['on' => request()->routeIs('team*')])><x-icon name="team" :size="20" color="currentColor" />Team access</a>
         @endcan
