@@ -140,6 +140,15 @@ class SignInAndAccessTest extends TestCase
         Notification::assertNothingSent();
     }
 
+    public function test_mail_server_failure_shows_a_message_not_an_error_page(): void
+    {
+        config(['mail.default' => 'smtp', 'mail.mailers.smtp.scheme' => 'smtp', 'mail.mailers.smtp.host' => '127.0.0.1', 'mail.mailers.smtp.port' => 1]);
+        $me = $this->person('sales');
+        $this->from('/forgot-password')->post('/forgot-password', ['email' => $me->email])
+            ->assertRedirect('/forgot-password')->assertSessionHas('error', fn ($m) => str_contains($m, 'could not be sent'));
+        $this->assertSame(0, DB::table('password_reset_tokens')->where('email', $me->email)->count());
+    }
+
     public function test_bad_reset_token_is_refused(): void
     {
         $me = $this->person('sales', ['password' => 'Keep12345']);

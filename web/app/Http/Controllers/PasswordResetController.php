@@ -27,7 +27,16 @@ class PasswordResetController extends Controller
     {
         $request->validate(['email' => ['required', 'email']]);
         $email = Str::lower(trim($request->input('email')));
-        $status = Password::sendResetLink(['email' => $email, 'active' => 1]);
+        try {
+            $status = Password::sendResetLink(['email' => $email, 'active' => 1]);
+        } catch (\Throwable $e) {
+            report($e); // written to storage/logs/laravel.log for the admin
+            if ($staff = Staff::where('email', $email)->first()) {
+                Password::deleteToken($staff);
+            }
+
+            return back()->withInput()->with('error', 'The email could not be sent right now. Please try again later, or ask an admin for a temporary password.');
+        }
 
         if ($status === Password::RESET_THROTTLED) {
             return back()->withInput()->with('error', 'A link was just sent. Wait a minute before asking again.');
