@@ -1,10 +1,16 @@
 #!/usr/bin/env bash
-# Build rental-track-cpanel.zip: the Laravel app with its PHP libraries included,
-# ready to upload through cPanel File Manager (shared hosting has no Composer or SSH).
-# Needs PHP 8.3+, Composer and zip on the machine that runs it.
+# Build rental-track-cpanel.zip for Exabytes shared cPanel hosting (no SSH, no Composer there).
+#
+# The zip holds two folders, to extract in the cPanel home folder:
+#   rentaltrack/          the app code, settings (.env) and PHP libraries: kept outside the website
+#   public_html/rental/   the web entry point, served at https://www.boom-lift.com.my/rental
+#
+# Usage: scripts/deploy/build-cpanel-zip.sh [output.zip] [web-folder-name]
+# Needs PHP 8.2+, Composer, rsync and zip on the machine that runs it.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/../.." && pwd)"
 out="${1:-$here/rental-track-cpanel.zip}"
+sub="${2:-rental}"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
@@ -15,6 +21,14 @@ rsync -a --exclude vendor --exclude .env --exclude 'storage/logs/*' --exclude 's
 # Packages fetched from source carry their own git history; it is not needed on the server.
 find "$work/rentaltrack/vendor" -name .git -type d -prune -exec rm -rf {} +
 cp "$here/database/schema.sql" "$work/rentaltrack/schema.sql"
+
+# Web entry point in public_html/<sub>, pointing back to ~/rentaltrack (two folders up).
+mkdir -p "$work/public_html"
+mv "$work/rentaltrack/public" "$work/public_html/$sub"
+sed -i.bak "s#__DIR__.'/../#__DIR__.'/../../rentaltrack/#g" "$work/public_html/$sub/index.php"
+rm "$work/public_html/$sub/index.php.bak"
+grep -q "rentaltrack/vendor/autoload.php" "$work/public_html/$sub/index.php"
+
 rm -f "$out"
-(cd "$work" && zip -qr "$out" rentaltrack)
+(cd "$work" && zip -qr "$out" rentaltrack public_html)
 echo "Built $out"

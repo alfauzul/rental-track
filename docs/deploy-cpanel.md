@@ -4,7 +4,7 @@ Shared cPanel hosting has no SSH or Composer, so the app is uploaded as a ready-
 
 ## 1. PHP version
 
-**Software > Select PHP Version**: choose **PHP 8.3** (or newer). Make sure these extensions are ticked: `pdo_mysql`, `mbstring`, `openssl`, `fileinfo`, `tokenizer`, `xml`, `ctype`, `curl`, `intl`, `zip`.
+**Software > Select PHP Version**: keep **PHP 8.2** (the server has 8.2.6; the app is built for 8.2 or newer). Make sure these extensions are ticked: `pdo_mysql`, `mbstring`, `openssl`, `fileinfo`, `tokenizer`, `xml`, `ctype`, `curl`, `intl`, `zip`.
 
 ## 2. Database
 
@@ -16,10 +16,13 @@ If phpMyAdmin refuses the two `CREATE TRIGGER` statements because of a SUPER pri
 
 ## 3. Upload the app
 
-1. Build the zip on a PC with PHP 8.3 and Composer: `scripts/deploy/build-cpanel-zip.sh` (it makes `rental-track-cpanel.zip`, about 27 MB).
-2. **Files > File Manager**: upload the zip to your home folder (not `public_html`) and extract it. You get `~/rentaltrack`.
-3. **Domains**: create a subdomain such as `rental.equip-inc.com` and set its **document root** to `rentaltrack/public`. This keeps the app's code and `.env` outside the web folder.
-4. Turn on **SSL/TLS Status > Run AutoSSL** for the subdomain.
+The app is served at **https://www.boom-lift.com.my/rental**. The existing website in `public_html` is not touched: the app only adds a `rental` folder inside it.
+
+1. Build the zip on a PC with PHP 8.2+ and Composer: `scripts/deploy/build-cpanel-zip.sh` (it makes `rental-track-cpanel.zip`, about 26 MB).
+2. **Files > File Manager**: open your home folder (the one that holds `public_html`, not `public_html` itself), upload the zip there and extract it. You get:
+   - `rentaltrack/`: the app code, settings and libraries. It sits outside the website, so nobody can download it.
+   - `public_html/rental/`: the small web entry point (`index.php`, `.htaccess`, `css`). Its `index.php` loads the app from `../../rentaltrack`.
+3. The site already has SSL, so nothing else is needed for https.
 
 ## 4. Settings file
 
@@ -29,9 +32,9 @@ In File Manager, copy `rentaltrack/.env.example` to `rentaltrack/.env` and fill 
 | --- | --- |
 | `APP_ENV` / `APP_DEBUG` | `production` / `false` |
 | `APP_KEY` | Generated once (ask Claude, or run `php artisan key:generate --show` on a PC) |
-| `APP_URL` | `https://rental.equip-inc.com` |
+| `APP_URL` | `https://www.boom-lift.com.my/rental` |
 | `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD` | From step 2 |
-| `MAIL_HOST`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM_ADDRESS` | A cPanel mailbox such as `rentaltrack@equip-inc.com` (**Email Accounts > Connect Devices** shows the SMTP host and port) |
+| `MAIL_HOST`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM_ADDRESS` | A mailbox created in this cPanel, such as `rentaltrack@boom-lift.com.my` (**Email Accounts > Connect Devices** shows the SMTP host and port). Turn on **Email Deliverability** (SPF and DKIM) for the domain so the emails do not land in spam. |
 
 Make sure `rentaltrack/storage` and `rentaltrack/bootstrap/cache` are writable (permission 755 is normal on cPanel).
 
@@ -47,8 +50,8 @@ This sends the daily invoice summary to accounts and the service-due alerts once
 
 ## 6. First sign-in
 
-Open the subdomain, enter an admin's email from the staff list, and use the emailed link. Admins then set everyone's access under **Profile > Manage team access**.
+Open https://www.boom-lift.com.my/rental, enter an admin's email from the staff list, and use the emailed link. Admins then set everyone's access under **Profile > Manage team access**.
 
 ## Updating later
 
-Build a new zip, upload it, and extract it over `~/rentaltrack` (your `.env` and `storage` are kept). If a release changes the database, it comes with a small `.sql` file to run in phpMyAdmin.
+Build a new zip, upload it, and extract it in the same home folder over the old files (your `.env` and `storage` are kept). If a release changes the database, it comes with a small `.sql` file to run in phpMyAdmin.
