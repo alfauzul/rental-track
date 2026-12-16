@@ -220,4 +220,49 @@ class SignInAndAccessTest extends TestCase
             $this->actingAs($admin)->get($url)->assertOk();
         }
     }
+
+    public function test_admin_adds_edits_and_removes_people(): void
+    {
+        $admin = $this->person('admin');
+        $this->actingAs($admin)->get('/team/new')->assertOk()->assertSee('Add person');
+        $this->actingAs($admin)->post('/team', ['name' => 'New Tech', 'email' => ' New.Tech@Equip-Inc.com ', 'role' => 'service', 'active' => '1'])
+            ->assertRedirect();
+        $p = Staff::where('email', 'new.tech@equip-inc.com')->firstOrFail();
+        $this->assertSame('service', $p->role);
+        $this->assertTrue($p->active);
+        $this->actingAs($admin)->from('/team/new')->post('/team', ['name' => 'Dup', 'email' => 'new.tech@equip-inc.com', 'role' => 'sales'])
+            ->assertSessionHasErrors('email');
+
+        $this->actingAs($admin)->put("/team/{$p->id}", ['name' => 'New Tech 2', 'email' => 'new.tech@equip-inc.com', 'phone' => '012', 'active' => '1'])
+            ->assertRedirect("/team/{$p->id}");
+        $this->assertSame('New Tech 2', $p->fresh()->name);
+
+        $this->actingAs($admin)->delete("/team/{$p->id}")->assertRedirect('/team');
+        $this->assertNull(Staff::find($p->id));
+        $this->actingAs($admin)->from("/team/{$admin->id}")->delete("/team/{$admin->id}")->assertSessionHas('error');
+        $this->assertNotNull($admin->fresh());
+
+        $sales = $this->person('sales');
+        $this->actingAs($sales)->post('/team', ['name' => 'X', 'email' => 'x@equip-inc.com', 'role' => 'admin'])->assertForbidden();
+        $this->actingAs($sales)->delete("/team/{$admin->id}")->assertForbidden();
+    }
+
+    public function test_inactive_person_is_signed_out_and_cannot_sign_in(): void
+    {
+        $admin = $this->person('admin');
+        $p = $this->person('sales', ['password' => 'Secret123']);
+        $this->actingAs($admin)->put("/team/{$p->id}", ['name' => $p->name, 'email' => $p->email]) // Active unticked
+            ->assertSessionHas('status');
+        $this->assertFalse($p->fresh()->active);
+        $this->actingAs($admin)->get('/team?show=inactive')->assertSee($p->name);
+
+        $this->actingAs($p->fresh())->get('/')->assertRedirect('/login');
+        $this->assertGuest();
+        $this->from('/login')->post('/login', ['email' => $p->email, 'password' => 'Secret123'])->assertSessionHas('error');
+        $this->assertGuest();
+
+        $this->actingAs($admin)->from("/team/{$admin->id}/edit")->put("/team/{$admin->id}", ['name' => $admin->name, 'email' => $admin->email])
+            ->assertSessionHas('error');
+        $this->assertTrue($admin->fresh()->active);
+    }
 }

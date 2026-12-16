@@ -27,6 +27,8 @@
             @if ($m->isLate())<span class="chip orange">Late, planned {{ \App\Models\RentalJob::day($m->planned_date) }}</span>@endif
             @if ($m->status === 'planned')
               @can('module', ['move', 'edit'])<a class="btn small" href="{{ route('moves.edit', $m) }}">Mark done</a>@endcan
+            @elseif ($m->canUndo())
+              @can('module', ['move', 'edit'])<form method="post" action="{{ route('moves.undo', $m) }}" class="inline" onsubmit="return confirm('Undo this {{ \App\Models\Movement::KINDS[$m->kind] }}? It goes back to planned.')">@csrf<button class="btn ghost small" type="submit">Undo</button></form>@endcan
             @endif
           </div>
         </div>

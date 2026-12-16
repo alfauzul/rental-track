@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Driver;
+use App\Models\JobRemark;
 use App\Models\Movement;
 use App\Models\RentalJob;
 use App\Models\Vehicle;
@@ -77,6 +78,46 @@ class MovementController extends Controller
         });
 
         return redirect()->route($movement->kind, ['tab' => 'done'])
-            ->with('status', Movement::KINDS[$movement->kind].' for '.$movement->machine?->unit_id.' marked done.');
+            ->with('status', Movement::KINDS[$movement->kind].' for '.$movement->machine?->unit_id.' marked done.')
+            ->with('undo', $movement->id);
+    }
+
+    /**
+     * Undo a MOB/DEMOB marked done by mistake: it goes back to planned, the job date goes back
+     * to the planned date, and the machine hourmeter is put back if this reading had set it.
+     * A remark on the job records who undid it.
+     */
+    public function undo(Request $request, Movement $movement)
+    {
+        abort_if($movement->deleted_at || $movement->status !== 'done', 404);
+        if (! $movement->canUndo()) {
+            return back()->with('error', 'Only MOB/DEMOB done in the last '.Movement::UNDO_DAYS.' days can be undone.');
+        }
+        $label = Movement::KINDS[$movement->kind] ?? strtoupper($movement->kind);
+
+        DB::transaction(function () use ($movement, $request, $label) {
+            $was = $movement->done_at?->format('j M Y').($movement->hourmeter !== null ? ', '.number_format($movement->hourmeter, 1).' h' : '');
+            $machine = $movement->machine;
+            if ($machine && $movement->hourmeter !== null && (float) $machine->current_hourmeter == (float) $movement->hourmeter) {
+                // The highest other reading on record: other MOB/DEMOB done, or a service report.
+                $previous = collect([
+                    Movement::live()->where('machine_id', $machine->id)->where('status', 'done')->where('id', '!=', $movement->id)->max('hourmeter'),
+                    DB::table('inspection_reports')->where('machine_id', $machine->id)->max('hourmeter'),
+                ])->filter(fn ($v) => $v !== null)->max();
+                if ($previous !== null) {
+                    $machine->update(['current_hourmeter' => $previous]);
+                }
+            }
+            if ($movement->job && in_array($movement->kind, ['mob', 'demob'], true)) {
+                $movement->job->update([$movement->kind.'_date' => $movement->planned_date, 'updated_by' => $request->user()->name]);
+                JobRemark::create([
+                    'job_id' => $movement->job_id, 'author' => $request->user()->name, 'created_at' => now(),
+                    'body' => "{$label} done ({$was}) was undone.",
+                ]);
+            }
+            $movement->update(['status' => 'planned', 'done_at' => null, 'done_by' => null, 'hourmeter' => null]);
+        });
+
+        return back()->with('status', $label.' for '.$movement->machine?->unit_id.' is back to planned.');
     }
 }

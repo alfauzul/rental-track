@@ -49,4 +49,12 @@ class Movement extends Model
     {
         return $this->status === 'planned' && $this->planned_date && $this->planned_date->lt(today());
     }
+
+    /** Undo is for mistakes noticed soon after: done within the last UNDO_DAYS days. Older ones are history. */
+    public const UNDO_DAYS = 7;
+
+    public function canUndo(): bool
+    {
+        return $this->status === 'done' && $this->done_at && $this->done_at->gte(now()->subDays(self::UNDO_DAYS));
+    }
 }

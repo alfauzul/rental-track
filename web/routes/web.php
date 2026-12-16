@@ -43,6 +43,7 @@ Route::middleware('auth')->group(function () {
         Route::get('/demob', [MovementController::class, 'index'])->defaults('kind', 'demob')->name('demob');
         Route::get('/moves/{movement}/done', [MovementController::class, 'edit'])->middleware('module:move,edit')->name('moves.edit');
         Route::put('/moves/{movement}', [MovementController::class, 'update'])->middleware('module:move,edit')->name('moves.update');
+        Route::post('/moves/{movement}/undo', [MovementController::class, 'undo'])->middleware('module:move,edit')->name('moves.undo');
     });
 
     // Phase 3 and 4 screens; Glide stays in use for these until they are built.
@@ -51,7 +52,12 @@ Route::middleware('auth')->group(function () {
 
     Route::middleware('can:admin')->group(function () {
         Route::get('/team', [AccessController::class, 'team'])->name('team');
-        Route::get('/team/{staff}', [AccessController::class, 'member'])->name('team.show');
+        Route::get('/team/new', [AccessController::class, 'create'])->name('team.create');
+        Route::post('/team', [AccessController::class, 'store'])->name('team.store');
+        Route::get('/team/{staff}', [AccessController::class, 'member'])->whereNumber('staff')->name('team.show');
+        Route::get('/team/{staff}/edit', [AccessController::class, 'edit'])->name('team.edit');
+        Route::put('/team/{staff}', [AccessController::class, 'update'])->name('team.update');
+        Route::delete('/team/{staff}', [AccessController::class, 'destroy'])->name('team.destroy');
         Route::post('/team/{staff}/access', [AccessController::class, 'save'])->name('team.access');
         Route::post('/team/{staff}/password', [AccessController::class, 'resetPassword'])->name('team.password');
     });

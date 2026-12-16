@@ -153,4 +153,32 @@ class RentalAndMovesTest extends TestCase
         $this->actingAs($sales)->post("/rental/{$job->id}/remarks", ['body' => 'Client wants early demob'])->assertRedirect("/rental/{$job->id}");
         $this->actingAs($sales)->get("/rental/{$job->id}")->assertSee('Client wants early demob');
     }
+
+    public function test_mob_marked_done_by_mistake_can_be_undone(): void
+    {
+        $sales = $this->person('sales');
+        $m = $this->machine('UN', now()->subMonth()->toDateString()); // service report at 90 h
+        $this->actingAs($sales)->post('/rental', $this->jobInput($m, ['start_date' => today()->toDateString()]));
+        $mob = Movement::where('machine_id', $m->id)->where('kind', 'mob')->first();
+        $log = $this->person('logistics');
+        $this->actingAs($log)->put("/moves/{$mob->id}", ['done_at' => today()->addDay()->format('Y-m-d\TH:i'), 'hourmeter' => '150', 'transport' => 'self_collect'])
+            ->assertSessionHas('undo', $mob->id);
+        $this->actingAs($log)->get('/mob?tab=done')->assertSee('Undo');
+
+        $this->actingAs($sales)->post("/moves/{$mob->id}/undo")->assertForbidden();
+        $this->actingAs($log)->from('/mob?tab=done')->post("/moves/{$mob->id}/undo")->assertRedirect('/mob?tab=done')->assertSessionHas('status');
+
+        $mob->refresh();
+        $this->assertSame('planned', $mob->status);
+        $this->assertNull($mob->done_at);
+        $this->assertNull($mob->hourmeter);
+        $this->assertSame(today()->toDateString(), $mob->job->fresh()->mob_date->toDateString());
+        $this->assertEquals(90, $m->fresh()->current_hourmeter, 'hourmeter put back to the last reading on record');
+        $this->assertStringContainsString('was undone', $mob->job->remarksLog()->latest('id')->first()->body);
+        $this->actingAs($log)->post("/moves/{$mob->id}/undo")->assertNotFound(); // already planned
+
+        $mob->update(['status' => 'done', 'done_at' => now()->subDays(30), 'hourmeter' => 160]);
+        $this->actingAs($log)->post("/moves/{$mob->id}/undo")->assertSessionHas('error');
+        $this->assertSame('done', $mob->fresh()->status, 'old history is not undone');
+    }
 }

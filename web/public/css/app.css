@@ -227,3 +227,16 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; }
   .field-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .form-actions { bottom: 0; }
 }
+
+/* undo buttons */
+form.inline { display: inline; margin: 0; }
+.notice.flash-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+/* team management */
+.check { display: flex; gap: 10px; align-items: flex-start; font-size: 15px; }
+.check input { width: 20px; height: 20px; margin-top: 2px; accent-color: var(--brand); }
+.btn.danger { background: var(--card); color: var(--error-ink); border: 1px solid var(--error-ink); }
+.seg-tabs a.on { box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85); }
+.seg-tabs { padding: 3px; margin: -3px; }
+.list a > .who { min-width: 0; display: flex; flex-direction: column; padding: 8px 0; }
+.clip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.list a > span:last-child { flex-shrink: 0; white-space: nowrap; margin-left: 10px; font-size: 13px; }

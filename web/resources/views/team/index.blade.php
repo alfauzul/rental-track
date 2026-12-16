@@ -2,17 +2,24 @@
 @php use App\Support\Access; @endphp
 
 @section('content')
-  <header class="header" style="padding-bottom:24px">
-    <div class="header-row"><strong style="font-size:20px">Team access</strong><a href="{{ route('profile') }}" class="avatar" aria-label="Back">‹</a></div>
-  </header>
-  <div class="section">
+  <x-page-header title="Team access" :back="route('profile')" :sub="$counts['active'].' active · '.$counts['inactive'].' inactive'">
+    <a class="btn white small" href="{{ route('team.create') }}">+ Add person</a>
+  </x-page-header>
+  <div class="section lift">
+    <nav class="seg-tabs" aria-label="Team lists">
+      <a href="{{ route('team') }}" @class(['on' => $show === 'active'])>Active <b>{{ $counts['active'] }}</b></a>
+      <a href="{{ route('team', ['show' => 'inactive']) }}" @class(['on' => $show === 'inactive'])>Inactive <b>{{ $counts['inactive'] }}</b></a>
+    </nav>
+    <x-flash />
     <div class="panel list" style="padding:4px 16px">
-      @foreach ($people as $p)
+      @forelse ($people as $p)
         <a href="{{ route('team.show', $p) }}">
-          <span>{{ $p->name }}<br><span class="muted">{{ $p->email }}</span></span>
-          <span class="muted">{{ $p->active ? Access::ROLES[$p->role] : 'Not active' }}{{ $p->active && ! $p->password ? ' · no password' : '' }} ›</span>
+          <span class="who"><span class="clip">{{ $p->name }}</span><span class="muted clip">{{ $p->email ?: 'No email' }}{{ $p->active && ! $p->password ? ' · no password yet' : '' }}</span></span>
+          <span class="muted">{{ Access::ROLES[$p->role] ?? $p->role }} ›</span>
         </a>
-      @endforeach
+      @empty
+        <p class="muted empty">Nobody here.</p>
+      @endforelse
     </div>
   </div>
 @endsection

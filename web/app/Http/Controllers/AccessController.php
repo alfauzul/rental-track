@@ -5,6 +5,8 @@ namespace App\Http\Controllers;
 use App\Models\Staff;
 use App\Support\Access;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
 class AccessController extends Controller
@@ -22,9 +24,75 @@ class AccessController extends Controller
         ]);
     }
 
-    public function team()
+    public function team(Request $request)
     {
-        return view('team.index', ['people' => Staff::orderByDesc('active')->orderBy('name')->get()]);
+        $show = $request->query('show') === 'inactive' ? 'inactive' : 'active';
+
+        return view('team.index', [
+            'show' => $show,
+            'people' => Staff::where('active', $show === 'active')->orderBy('name')->get(),
+            'counts' => ['active' => Staff::where('active', true)->count(), 'inactive' => Staff::where('active', false)->count()],
+        ]);
+    }
+
+    public function create()
+    {
+        return view('team.form', ['person' => new Staff(['role' => 'view_only', 'active' => true])]);
+    }
+
+    public function store(Request $request)
+    {
+        $data = $this->details($request, null);
+        $staff = Staff::forceCreate($data + ['role' => $request->validate(['role' => ['required', Rule::in(array_keys(Access::ROLES))]])['role']]);
+
+        return redirect()->route('team.show', $staff)->with('status', $staff->name.' added. They set their password with "Forgot your password?" on the sign-in page.');
+    }
+
+    public function edit(Staff $staff)
+    {
+        return view('team.form', ['person' => $staff]);
+    }
+
+    public function update(Request $request, Staff $staff)
+    {
+        $data = $this->details($request, $staff);
+        if ($staff->is($request->user()) && ! $data['active']) {
+            return back()->withInput()->with('error', 'You cannot set yourself to inactive. Ask another admin.');
+        }
+        $emailChanged = $staff->email !== $data['email'];
+        $staff->forceFill($data)->save();
+        if ($emailChanged || ! $data['active']) {
+            DB::table('password_reset_tokens')->where('email', $staff->getOriginal('email'))->delete();
+        }
+
+        return redirect()->route('team.show', $staff)->with('status', $data['active'] ? 'Details saved.' : $staff->name.' is now inactive and cannot sign in.');
+    }
+
+    /** Removes the person from the team list. History keeps their name (it is stored as text on each record). */
+    public function destroy(Request $request, Staff $staff)
+    {
+        if ($staff->is($request->user())) {
+            return back()->with('error', 'You cannot remove yourself.');
+        }
+        DB::table('password_reset_tokens')->where('email', $staff->email)->delete();
+        $name = $staff->name;
+        $staff->delete();
+
+        return redirect()->route('team')->with('status', $name.' removed.');
+    }
+
+    /** @return array{name: string, email: string, phone: ?string, supervisor: ?string, active: bool} */
+    private function details(Request $request, ?Staff $staff): array
+    {
+        $request->merge(['email' => Str::lower(trim((string) $request->input('email')))]);
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:255'],
+            'email' => ['required', 'email', 'max:190', Rule::unique('staff', 'email')->ignore($staff?->id)],
+            'phone' => ['nullable', 'string', 'max:50'],
+            'supervisor' => ['nullable', 'string', 'max:255'],
+        ], ['email.unique' => 'Someone on the team already uses this email.']);
+
+        return $data + ['active' => $request->boolean('active')];
     }
 
     public function member(Staff $staff)
