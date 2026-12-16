@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\RequireModule;
 use App\Http\Middleware\RequirePasswordChange;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -16,6 +17,7 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->redirectGuestsTo('/login');
         $middleware->redirectUsersTo('/');
+        $middleware->alias(['module' => RequireModule::class]);
         // Signs a person out everywhere once their password changes (own change or admin reset).
         $middleware->web(append: [
             AuthenticateSession::class,

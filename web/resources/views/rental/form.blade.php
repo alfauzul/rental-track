@@ -1,0 +1,73 @@
+@extends('layouts.app', ['title' => $job->exists ? 'Edit job' : 'New rental job'])
+@php
+  use App\Models\RentalJob;
+  $v = fn ($field, $default = null) => old($field, $job->{$field} instanceof \DateTimeInterface ? $job->{$field}->format('Y-m-d') : ($job->{$field} ?? $default));
+@endphp
+
+@section('content')
+  <x-page-header :title="$job->exists ? 'Edit '.$job->number() : 'New rental job'" :back="$job->exists ? route('rental.show', $job) : route('rental')" />
+  <div class="section lift">
+    <form method="post" action="{{ $job->exists ? route('rental.update', $job) : route('rental.store') }}" class="panel form" novalidate>
+      @csrf
+      @if ($job->exists) @method('PUT') @endif
+      <x-flash />
+
+      <h2>Client and machine</h2>
+      <label class="field">Client
+        <input name="client_name" list="clients" value="{{ old('client_name', $job->client->name ?? '') }}" required autocomplete="off" placeholder="Start typing the client name">
+        <small class="hint">Pick from the list. A name that is not on the list is added as a new client.</small>
+      </label>
+      <datalist id="clients">@foreach ($clients as $c)<option value="{{ $c }}">@endforeach</datalist>
+
+      <label class="field">Machine
+        <select name="machine_id" required>
+          <option value="">Choose a machine</option>
+          @foreach ($machines as $m)
+            @php $over = $m->serviceDue?->overdue && (int) $m->id !== (int) $job->machine_id; @endphp
+            <option value="{{ $m->id }}" @selected((int) $v('machine_id') === $m->id) @disabled($over)>
+              {{ $m->label() }}{{ $m->ownership === 'cross_rent' ? ' (cross rent)' : '' }}{{ $over ? ' – service overdue, cannot book' : '' }}
+            </option>
+          @endforeach
+        </select>
+        <small class="hint">Machines overdue for service are greyed out until they are serviced.</small>
+      </label>
+
+      <h2>Period and rate</h2>
+      <div class="field-grid">
+        <label class="field">Start date<input type="date" name="start_date" value="{{ $v('start_date') }}" required></label>
+        <label class="field">End date<input type="date" name="end_date" value="{{ $v('end_date') }}" required></label>
+        <label class="field">MOB date<input type="date" name="mob_date" value="{{ $v('mob_date') }}"><small class="hint">Blank = start date</small></label>
+        <label class="field">DEMOB date<input type="date" name="demob_date" value="{{ $v('demob_date') }}"><small class="hint">Blank = end date</small></label>
+        <label class="field">Rental type
+          <select name="rental_type" required>@foreach (RentalJob::TYPES as $k => $l)<option value="{{ $k }}" @selected($v('rental_type') === $k)>{{ $l }}</option>@endforeach</select>
+        </label>
+        <label class="field">Rate (RM)<input type="number" name="rate" step="0.01" min="0" inputmode="decimal" value="{{ $v('rate') }}" required></label>
+        <label class="field">Transport
+          <select name="transport">@foreach (RentalJob::TRANSPORT as $k => $l)<option value="{{ $k }}" @selected($v('transport') === $k)>{{ $l }}</option>@endforeach</select>
+        </label>
+        <label class="field">Transport charge (RM)<input type="number" name="transport_charge" step="0.01" min="0" inputmode="decimal" value="{{ $v('transport_charge') }}"></label>
+        <label class="field">Status
+          <select name="status">@foreach (RentalJob::STATUSES as $k => $l)<option value="{{ $k }}" @selected($v('status') === $k)>{{ $l }}</option>@endforeach</select>
+        </label>
+        <label class="field">Sales PIC
+          <input name="sales_pic" list="sales" value="{{ $v('sales_pic', auth()->user()->role === 'sales' ? auth()->user()->name : null) }}">
+          <datalist id="sales">@foreach ($salesPics as $s)<option value="{{ $s }}">@endforeach</datalist>
+        </label>
+      </div>
+
+      <h2>Site</h2>
+      <div class="field-grid">
+        <label class="field">Site name<input name="site_name" value="{{ $v('site_name') }}"></label>
+        <label class="field">Site PIC<input name="site_pic_name" value="{{ $v('site_pic_name') }}"></label>
+        <label class="field">Site PIC phone<input type="tel" name="site_pic_phone" value="{{ $v('site_pic_phone') }}"></label>
+      </div>
+      <label class="field">Site address<textarea name="site_address" rows="2">{{ $v('site_address') }}</textarea></label>
+      <label class="field">Notes<textarea name="remarks" rows="2">{{ $v('remarks') }}</textarea></label>
+
+      <div class="form-actions">
+        <a class="btn ghost" href="{{ $job->exists ? route('rental.show', $job) : route('rental') }}">Cancel</a>
+        <button class="btn" type="submit">{{ $job->exists ? 'Save changes' : 'Create job' }}</button>
+      </div>
+    </form>
+  </div>
+@endsection

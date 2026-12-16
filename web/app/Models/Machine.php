@@ -1,0 +1,36 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasOne;
+
+class Machine extends Model
+{
+    public $timestamps = false;
+
+    protected $guarded = ['id'];
+
+    protected function casts(): array
+    {
+        return ['hidden' => 'boolean', 'in_fleet' => 'boolean', 'current_hourmeter' => 'float'];
+    }
+
+    /** Last quarterly PM, next due date and whether it is overdue (view machine_service_due). */
+    public function serviceDue(): HasOne
+    {
+        return $this->hasOne(MachineServiceDue::class, 'machine_id');
+    }
+
+    /** Machines that can be put on a rental job: own fleet still in use, and cross-rent units. */
+    public function scopeRentable(Builder $q): Builder
+    {
+        return $q->where('hidden', false)->where(fn ($w) => $w->where('in_fleet', true)->orWhere('ownership', 'cross_rent'));
+    }
+
+    public function label(): string
+    {
+        return trim($this->unit_id.($this->model ? ' · '.$this->model : ''));
+    }
+}

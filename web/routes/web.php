@@ -3,7 +3,9 @@
 use App\Http\Controllers\AccessController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\LoginController;
+use App\Http\Controllers\MovementController;
 use App\Http\Controllers\PasswordResetController;
+use App\Http\Controllers\RentalController;
 use Illuminate\Support\Facades\Route;
 
 Route::middleware('guest')->group(function () {
@@ -24,10 +26,26 @@ Route::middleware('auth')->group(function () {
     Route::get('/services', [HomeController::class, 'services'])->name('services');
     Route::get('/profile', [AccessController::class, 'profile'])->name('profile');
 
-    // Phase 2 to 4 screens; Glide stays in use for these until they are built.
-    Route::get('/rental', fn () => app(HomeController::class)->soon('Rental'))->name('rental');
-    Route::get('/mob', fn () => app(HomeController::class)->soon('MOB'))->name('mob');
-    Route::get('/demob', fn () => app(HomeController::class)->soon('DEMOB'))->name('demob');
+    // Rental jobs (module "rental")
+    Route::middleware('module:rental')->group(function () {
+        Route::get('/rental', [RentalController::class, 'index'])->name('rental');
+        Route::get('/rental/new', [RentalController::class, 'create'])->middleware('module:rental,edit')->name('rental.create');
+        Route::post('/rental', [RentalController::class, 'store'])->middleware('module:rental,edit')->name('rental.store');
+        Route::get('/rental/{job}', [RentalController::class, 'show'])->whereNumber('job')->name('rental.show');
+        Route::get('/rental/{job}/edit', [RentalController::class, 'edit'])->middleware('module:rental,edit')->name('rental.edit');
+        Route::put('/rental/{job}', [RentalController::class, 'update'])->middleware('module:rental,edit')->name('rental.update');
+        Route::post('/rental/{job}/remarks', [RentalController::class, 'remark'])->name('rental.remark');
+    });
+
+    // MOB and DEMOB (module "move")
+    Route::middleware('module:move')->group(function () {
+        Route::get('/mob', [MovementController::class, 'index'])->defaults('kind', 'mob')->name('mob');
+        Route::get('/demob', [MovementController::class, 'index'])->defaults('kind', 'demob')->name('demob');
+        Route::get('/moves/{movement}/done', [MovementController::class, 'edit'])->middleware('module:move,edit')->name('moves.edit');
+        Route::put('/moves/{movement}', [MovementController::class, 'update'])->middleware('module:move,edit')->name('moves.update');
+    });
+
+    // Phase 3 and 4 screens; Glide stays in use for these until they are built.
     Route::get('/service', fn () => app(HomeController::class)->soon('Service'))->name('service');
     Route::get('/soon', fn () => app(HomeController::class)->soon())->name('soon');
 
