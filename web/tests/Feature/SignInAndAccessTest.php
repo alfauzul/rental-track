@@ -236,6 +236,11 @@ class SignInAndAccessTest extends TestCase
         $this->actingAs($admin)->put("/team/{$p->id}", ['name' => 'New Tech 2', 'email' => 'new.tech@equip-inc.com', 'phone' => '012', 'active' => '1'])
             ->assertRedirect("/team/{$p->id}");
         $this->assertSame('New Tech 2', $p->fresh()->name);
+        $this->actingAs($admin)->put("/team/{$p->id}", ['name' => 'New Tech 2', 'email' => 'new.tech@equip-inc.com', 'supervisor' => $admin->name, 'active' => '1']);
+        $this->assertSame($admin->name, $p->fresh()->supervisor);
+        $this->actingAs($admin)->from("/team/{$p->id}/edit")->put("/team/{$p->id}", ['name' => 'New Tech 2', 'email' => 'new.tech@equip-inc.com', 'supervisor' => 'Nobody Here', 'active' => '1'])
+            ->assertSessionHasErrors('supervisor');
+        $this->actingAs($admin)->get("/team/{$p->id}/edit")->assertSee('<option value="'.e($admin->name).'"', false);
 
         $this->actingAs($admin)->delete("/team/{$p->id}")->assertRedirect('/team');
         $this->assertNull(Staff::find($p->id));

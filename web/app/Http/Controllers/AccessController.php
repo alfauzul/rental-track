@@ -37,7 +37,7 @@ class AccessController extends Controller
 
     public function create()
     {
-        return view('team.form', ['person' => new Staff(['role' => 'view_only', 'active' => true])]);
+        return view('team.form', ['person' => new Staff(['role' => 'view_only', 'active' => true]), 'supervisors' => $this->supervisors(null)]);
     }
 
     public function store(Request $request)
@@ -50,7 +50,7 @@ class AccessController extends Controller
 
     public function edit(Staff $staff)
     {
-        return view('team.form', ['person' => $staff]);
+        return view('team.form', ['person' => $staff, 'supervisors' => $this->supervisors($staff)]);
     }
 
     public function update(Request $request, Staff $staff)
@@ -81,6 +81,18 @@ class AccessController extends Controller
         return redirect()->route('team')->with('status', $name.' removed.');
     }
 
+    /** Active people to pick as supervisor, plus the person's current supervisor if no longer active. */
+    private function supervisors(?Staff $staff): array
+    {
+        $names = Staff::where('active', true)->when($staff, fn ($q) => $q->where('id', '!=', $staff->id))
+            ->orderBy('name')->pluck('name')->unique()->values()->all();
+        if ($staff?->supervisor && ! in_array($staff->supervisor, $names, true)) {
+            $names[] = $staff->supervisor;
+        }
+
+        return $names;
+    }
+
     /** @return array{name: string, email: string, phone: ?string, supervisor: ?string, active: bool} */
     private function details(Request $request, ?Staff $staff): array
     {
@@ -89,8 +101,8 @@ class AccessController extends Controller
             'name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'email', 'max:190', Rule::unique('staff', 'email')->ignore($staff?->id)],
             'phone' => ['nullable', 'string', 'max:50'],
-            'supervisor' => ['nullable', 'string', 'max:255'],
-        ], ['email.unique' => 'Someone on the team already uses this email.']);
+            'supervisor' => ['nullable', 'string', 'max:255', Rule::in($this->supervisors($staff))],
+        ], ['email.unique' => 'Someone on the team already uses this email.', 'supervisor.in' => 'Pick the supervisor from the list of active staff.']);
 
         return $data + ['active' => $request->boolean('active')];
     }

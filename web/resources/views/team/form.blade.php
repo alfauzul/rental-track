@@ -13,7 +13,12 @@
         <label class="field">Email<input type="email" name="email" value="{{ old('email', $person->email) }}" required autocomplete="off">
           <small class="hint">They sign in with this email.</small></label>
         <label class="field">Phone<input name="phone" value="{{ old('phone', $person->phone) }}" autocomplete="off"></label>
-        <label class="field">Supervisor<input name="supervisor" value="{{ old('supervisor', $person->supervisor) }}" autocomplete="off"></label>
+        <label class="field">Supervisor
+          <select name="supervisor">
+            <option value="">None</option>
+            @foreach ($supervisors as $name)<option value="{{ $name }}" @selected(old('supervisor', $person->supervisor) === $name)>{{ $name }}</option>@endforeach
+          </select>
+        </label>
         @unless ($person->exists)
           <label class="field">Role
             <select name="role">@foreach (Access::ROLES as $key => $label)<option value="{{ $key }}" @selected(old('role', $person->role) === $key)>{{ $label }}</option>@endforeach</select>

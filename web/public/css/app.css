@@ -221,6 +221,7 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; }
   .section.lift { margin-top: -48px; }
   .page-head { padding-bottom: 72px; }
   .page-head .header-row { display: flex; }
+  .page-head .header-actions { display: flex; }  /* page buttons (New job, Add person, Edit) stay visible on desktop */
   .grid-2 { grid-template-columns: 1fr 1fr; }
   .job-list { grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
   .form { max-width: 820px; }
