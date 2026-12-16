@@ -11,6 +11,7 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")/../.." && pwd)"
 out="${1:-$here/rental-track-cpanel.zip}"
 sub="${2:-rental}"
+webroot="${WEB_ROOT:-public_html}"   # Plesk hosting calls it httpdocs: WEB_ROOT=httpdocs
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
@@ -23,12 +24,12 @@ find "$work/rentaltrack/vendor" -name .git -type d -prune -exec rm -rf {} +
 cp "$here/database/schema.sql" "$work/rentaltrack/schema.sql"
 
 # Web entry point in public_html/<sub>, pointing back to ~/rentaltrack (two folders up).
-mkdir -p "$work/public_html"
-mv "$work/rentaltrack/public" "$work/public_html/$sub"
-sed -i.bak "s#__DIR__.'/../#__DIR__.'/../../rentaltrack/#g" "$work/public_html/$sub/index.php"
-rm "$work/public_html/$sub/index.php.bak"
-grep -q "rentaltrack/vendor/autoload.php" "$work/public_html/$sub/index.php"
+mkdir -p "$work/$webroot"
+mv "$work/rentaltrack/public" "$work/$webroot/$sub"
+sed -i.bak "s#__DIR__.'/../#__DIR__.'/../../rentaltrack/#g" "$work/$webroot/$sub/index.php"
+rm "$work/$webroot/$sub/index.php.bak"
+grep -q "rentaltrack/vendor/autoload.php" "$work/$webroot/$sub/index.php"
 
 rm -f "$out"
-(cd "$work" && zip -qr "$out" rentaltrack public_html)
+(cd "$work" && zip -qr "$out" rentaltrack "$webroot")
 echo "Built $out"
