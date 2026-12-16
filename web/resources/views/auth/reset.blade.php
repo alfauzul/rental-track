@@ -2,12 +2,13 @@
 
 @section('body')
   <header class="header" style="padding-bottom:40px">
-    <div class="brand"><small>EQUIP-INC</small><strong>Set your password</strong></div>
+    <div class="header-row"><x-brand /><x-theme-toggle class="round" /></div>
   </header>
   <div class="section">
     <form method="post" action="{{ route('password.store') }}" class="panel">
       @csrf
       <input type="hidden" name="token" value="{{ $token }}">
+      <h2 style="margin:0">Set your password</h2>
       @if (session('error'))<p class="notice error">{{ session('error') }}</p>@endif
       @if ($errors->any())<p class="notice error">{{ $errors->first() }}</p>@endif
       <label class="field">Work email

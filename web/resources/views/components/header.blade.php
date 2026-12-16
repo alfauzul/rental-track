@@ -1,8 +1,12 @@
 @props(['search' => true])
 <header class="header">
   <div class="header-row">
-    <a href="{{ route('home') }}" class="brand"><small>EQUIP-INC</small><strong>Rental Track</strong></a>
-    <a href="{{ route('profile') }}" class="avatar" aria-label="My profile">{{ auth()->user()->initials() }}</a>
+    <x-brand :href="route('home')" />
+    <strong class="desk-title">Hi, {{ strtok(auth()->user()->name, ' ') }}</strong>
+    <div class="header-actions">
+      <x-theme-toggle class="round" />
+      <a href="{{ route('profile') }}" class="avatar" aria-label="My profile">{{ auth()->user()->initials() }}</a>
+    </div>
   </div>
   @if ($search)
     <form class="search" action="{{ route('soon') }}" role="search">

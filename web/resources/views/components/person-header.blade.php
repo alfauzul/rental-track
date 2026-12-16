@@ -8,7 +8,7 @@
     <span class="avatar avatar-lg">{{ $person->initials() }}</span>
     <div>
       <strong style="font-size:18px">{{ $person->name }}</strong>
-      <div style="font-size:13px;color:#d6e4fa">{{ $person->email }}</div>
+      <div style="font-size:13px;color:var(--header-sub)">{{ $person->email }}</div>
     </div>
   </div>
 </header>

@@ -1,10 +1,50 @@
 @extends('layouts.base')
 
-@section('body')
-  @yield('content')
-  <nav class="tabs" aria-label="Main">
-    @foreach ([['rental', 'Rental', 'rental'], ['mob', 'MOB', 'mob'], ['demob', 'DEMOB', 'demob'], ['service', 'Service', 'service']] as [$route, $label, $icon])
-      <a href="{{ route($route) }}" @class(['on' => request()->routeIs($route)])><x-icon :name="$icon" :size="24" />{{ $label }}</a>
-    @endforeach
-  </nav>
+@php
+  $side = [
+    ['home', 'Home', 'home'], ['rental', 'Rental', 'rental'], ['mob', 'MOB', 'mob'], ['demob', 'DEMOB', 'demob'],
+    ['service', 'Service', 'service'], ['services', 'All services', 'more'],
+  ];
+@endphp
+
+@section('frame')
+  <div class="app">
+    {{-- Desktop: side menu --}}
+    <aside class="side" aria-label="Menu">
+      <x-brand :href="route('home')" />
+      <nav class="side-nav">
+        @foreach ($side as [$route, $label, $icon])
+          <a href="{{ route($route) }}" @class(['on' => request()->routeIs($route)])><x-icon :name="$icon" :size="20" color="currentColor" />{{ $label }}</a>
+        @endforeach
+        @can('admin')
+          <a href="{{ route('team') }}" @class(['on' => request()->routeIs('team*')])><x-icon name="team" :size="20" color="currentColor" />Team access</a>
+        @endcan
+        <a href="{{ route('profile') }}" @class(['on' => request()->routeIs('profile', 'password.*')])><x-icon name="user" :size="20" color="currentColor" />Profile</a>
+      </nav>
+      <div class="side-foot">
+        <x-theme-toggle :label="true" class="side-link" />
+        <form method="post" action="{{ route('logout') }}">
+          @csrf
+          <button type="submit" class="side-link"><x-icon name="logout" :size="20" color="currentColor" />Sign out</button>
+        </form>
+        <div class="side-user">
+          <span class="avatar small">{{ auth()->user()->initials() }}</span>
+          <span>{{ auth()->user()->name }}<small>{{ \App\Support\Access::ROLES[auth()->user()->role] ?? '' }}</small></span>
+        </div>
+      </div>
+    </aside>
+
+    <main class="shell">
+      @yield('content')
+    </main>
+
+    {{-- Phone: bottom bar with Home raised in the middle --}}
+    <nav class="tabs" aria-label="Main">
+      <a href="{{ route('rental') }}" @class(['on' => request()->routeIs('rental')])><x-icon name="rental" :size="24" color="currentColor" />Rental</a>
+      <a href="{{ route('mob') }}" @class(['on' => request()->routeIs('mob')])><x-icon name="mob" :size="24" color="currentColor" />MOB</a>
+      <a href="{{ route('home') }}" @class(['home-btn', 'on' => request()->routeIs('home')]) aria-label="Home"><span><x-icon name="home" :size="28" color="#fff" /></span>Home</a>
+      <a href="{{ route('demob') }}" @class(['on' => request()->routeIs('demob')])><x-icon name="demob" :size="24" color="currentColor" />DEMOB</a>
+      <a href="{{ route('service') }}" @class(['on' => request()->routeIs('service')])><x-icon name="service" :size="24" color="currentColor" />Service</a>
+    </nav>
+  </div>
 @endsection

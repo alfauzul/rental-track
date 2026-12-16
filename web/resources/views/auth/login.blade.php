@@ -2,7 +2,7 @@
 
 @section('body')
   <header class="header" style="padding-bottom:40px">
-    <div class="brand"><small>EQUIP-INC</small><strong>Rental Track</strong></div>
+    <div class="header-row"><x-brand /><x-theme-toggle class="round" /></div>
   </header>
   <div class="section">
     <form method="post" action="{{ route('login.attempt') }}" class="panel">
@@ -18,7 +18,7 @@
         <input type="password" name="password" autocomplete="current-password" required>
       </label>
       <button class="btn" type="submit">Sign in</button>
-      <a href="{{ route('password.request') }}" style="color:var(--brand);font-weight:600;text-align:center;padding:8px">Forgot your password?</a>
+      <a href="{{ route('password.request') }}" class="link">Forgot your password?</a>
       <p class="muted" style="margin:0;text-align:center">First time here? Tap "Forgot your password?" to set one.</p>
     </form>
   </div>
