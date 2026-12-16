@@ -1,0 +1,9 @@
+node_modules/
+.next/
+.env
+.env.*
+!.env.example
+*.xlsx
+*.csv
+__pycache__/
+import_report.md
