@@ -2,7 +2,7 @@
 @php
   $groups = [
     'Operations' => [['Rental', 'rental', 'rental'], ['Add New Job', 'add', null], ['MOB', 'mob', 'mob'], ['DEMOB', 'demob', 'demob'], ['Schedule', 'cal', null], ['Location Transfer', 'transfer', null]],
-    'Service' => [['Service', 'service', 'service'], ['Service Call', 'call', null], ['PM', 'pm', null], ['PMA', 'pma', null]],
+    'Service' => [['Service', 'service', 'service'], ['Service Call', 'call', null], ['PM', 'pm', null], ['PDI', 'pdi', null], ['RI', 'ri', null], ['PMA', 'pma', null]],
     'Accounts' => [['Invoice', 'invoice', null], ['Credit Note', 'cn', null], ['Back Charge', 'back', null], ['Rental Rate', 'rate', null]],
     'Master data' => [['Fleet', 'fleet', null], ['Client', 'client', null], ['Driver', 'driver', null], ['Vehicle', 'vehicle', null]],
     'MMHE' => [['MMHE', 'ship', null], ['Machine E-Pass', 'pass', null]],
