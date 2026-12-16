@@ -1,2 +1,2 @@
 openpyxl>=3.1
-psycopg[binary]>=3.1
+pymysql>=1.1

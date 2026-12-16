@@ -1,0 +1,512 @@
+-- Rental Track: MySQL schema (Phase 1)
+-- Works on MySQL 8.0+ and MariaDB 10.6+ (the versions Exabytes servers offer).
+-- Replaces the Glide "Rental Track" and "Service Application" apps.
+-- Every imported row keeps its Glide row id in glide_row_id for tracing.
+-- Glide's Delete / Delete By / Delete Date become deleted_at / deleted_by (soft delete).
+-- Access rules (role + per-module none/view/edit) are enforced by the app, using role_defaults and staff_access.
+
+SET NAMES utf8mb4;
+
+-- ---------------------------------------------------------------- people, sign-in and access
+CREATE TABLE staff (
+  id            BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  name          VARCHAR(255) NOT NULL,
+  email         VARCHAR(190) UNIQUE,
+  phone         VARCHAR(255),
+  role          ENUM('admin','sales','accounts','logistics','service','view_only') NOT NULL DEFAULT 'view_only',
+  supervisor    VARCHAR(255),
+  active        BOOLEAN NOT NULL DEFAULT TRUE,
+  signature_url TEXT,
+  last_login_at DATETIME,
+  glide_row_id  VARCHAR(64) UNIQUE,
+  created_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Email sign-in links: only a hash of the token is stored; each link works once and expires.
+CREATE TABLE login_tokens (
+  token_hash  CHAR(64) PRIMARY KEY,
+  staff_id    BIGINT UNSIGNED NOT NULL,
+  expires_at  DATETIME NOT NULL,
+  used_at     DATETIME,
+  FOREIGN KEY (staff_id) REFERENCES staff (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE role_defaults (
+  role   ENUM('admin','sales','accounts','logistics','service','view_only') NOT NULL,
+  module ENUM('rental','move','service','accounts','back_charge','master','reports') NOT NULL,
+  level  ENUM('none','view','edit') NOT NULL,
+  PRIMARY KEY (role, module)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Per-person overrides; a module with no row here uses the role default.
+CREATE TABLE staff_access (
+  staff_id BIGINT UNSIGNED NOT NULL,
+  module   ENUM('rental','move','service','accounts','back_charge','master','reports') NOT NULL,
+  level    ENUM('none','view','edit') NOT NULL,
+  PRIMARY KEY (staff_id, module),
+  FOREIGN KEY (staff_id) REFERENCES staff (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+INSERT INTO role_defaults (role, module, level) VALUES
+  ('admin','rental','edit'),('admin','move','edit'),('admin','service','edit'),('admin','accounts','edit'),('admin','back_charge','edit'),('admin','master','edit'),('admin','reports','edit'),
+  ('sales','rental','edit'),('sales','move','view'),('sales','service','view'),('sales','accounts','view'),('sales','back_charge','edit'),('sales','master','view'),('sales','reports','view'),
+  ('accounts','rental','view'),('accounts','move','view'),('accounts','service','view'),('accounts','accounts','edit'),('accounts','back_charge','edit'),('accounts','master','view'),('accounts','reports','view'),
+  ('logistics','rental','view'),('logistics','move','edit'),('logistics','service','view'),('logistics','accounts','none'),('logistics','back_charge','none'),('logistics','master','view'),('logistics','reports','none'),
+  ('service','rental','view'),('service','move','view'),('service','service','edit'),('service','accounts','none'),('service','back_charge','view'),('service','master','view'),('service','reports','none'),
+  ('view_only','rental','view'),('view_only','move','view'),('view_only','service','view'),('view_only','accounts','none'),('view_only','back_charge','none'),('view_only','master','none'),('view_only','reports','none');
+
+-- Effective access: override if set, else the role default.
+CREATE VIEW staff_effective_access AS
+SELECT s.id AS staff_id, d.module, COALESCE(a.level, d.level) AS level
+FROM staff s
+JOIN role_defaults d ON d.role = s.role
+LEFT JOIN staff_access a ON a.staff_id = s.id AND a.module = d.module;
+
+-- ---------------------------------------------------------------- master data
+CREATE TABLE depots (
+  id   BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(80) NOT NULL UNIQUE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+INSERT INTO depots (name) VALUES ('Bukit Kemuning'), ('i-Parc');
+
+CREATE TABLE clients (
+  id            BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  name          VARCHAR(255) NOT NULL,
+  customer_type VARCHAR(255),
+  pic_name      VARCHAR(255),
+  phone         VARCHAR(255),
+  email         VARCHAR(255),
+  address_line1 VARCHAR(255),
+  address_line2 VARCHAR(255),
+  city          VARCHAR(255),
+  postcode      VARCHAR(255),
+  state         VARCHAR(255),
+  full_address  TEXT,
+  sales_pic     VARCHAR(255),
+  notes         TEXT,
+  payment_term_days INT,
+  glide_row_id  VARCHAR(64) UNIQUE,
+  deleted_at    DATETIME,
+  deleted_by    VARCHAR(255),
+  KEY (name)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE machines (
+  id               BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  unit_id          VARCHAR(190) NOT NULL UNIQUE,      -- e.g. EB48-45E
+  model            VARCHAR(255),                      -- e.g. Z-45/25J DC
+  serial_no        VARCHAR(255),
+  machine_type     ENUM('boom_lift','scissor_lift','other') NOT NULL DEFAULT 'other',
+  boom_type        VARCHAR(255),                      -- IC / DC
+  ownership        ENUM('own_fleet','cross_rent') NOT NULL DEFAULT 'own_fleet',
+  depot_id         BIGINT UNSIGNED,
+  engine_model     VARCHAR(255),
+  manufacture_year SMALLINT,
+  own_date         DATE,
+  pma_no           VARCHAR(255),
+  pma_expiry       DATE,
+  pma_certificate_url TEXT,
+  pma_renewal_status  VARCHAR(255),
+  pma_renewal_submitted DATE,
+  mmhe_epass       VARCHAR(255),
+  operator_manual_url TEXT,
+  parts_manual_url    TEXT,
+  service_manual_url  TEXT,
+  hidden           BOOLEAN NOT NULL DEFAULT FALSE,
+  in_fleet         BOOLEAN NOT NULL DEFAULT TRUE,    -- counted in fleet totals (Glide "Average Active")
+  current_hourmeter DECIMAL(10,1),                   -- latest reading from any report or movement
+  glide_row_id     VARCHAR(64) UNIQUE,
+  created_at       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (depot_id) REFERENCES depots (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE rate_card (
+  id            BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  model         VARCHAR(255) NOT NULL,
+  machine_type  ENUM('boom_lift','scissor_lift','other'),
+  ownership     ENUM('own_fleet','cross_rent') NOT NULL DEFAULT 'own_fleet',
+  monthly_rate  DECIMAL(12,2), monthly_cross_rent DECIMAL(12,2),
+  weekly_rate   DECIMAL(12,2), weekly_cross_rent  DECIMAL(12,2),
+  daily_rate    DECIMAL(12,2), daily_cross_rent   DECIMAL(12,2)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE drivers (
+  id           BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  name         VARCHAR(255) NOT NULL,
+  ic_number    VARCHAR(255),
+  phone        VARCHAR(255),
+  plate_no     VARCHAR(255),
+  company      VARCHAR(255),
+  notes        TEXT,
+  glide_row_id VARCHAR(64) UNIQUE,
+  deleted_at   DATETIME
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE vehicles (
+  id           BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  plate_no     VARCHAR(255) NOT NULL,
+  vehicle_type VARCHAR(255),
+  tonne        DECIMAL(6,1),
+  dimension    VARCHAR(255),
+  image_urls   JSON,
+  glide_row_id VARCHAR(64) UNIQUE,
+  deleted_at   DATETIME
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------------------------------------------------------------- rental jobs
+CREATE TABLE rental_jobs (
+  id               BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  machine_id       BIGINT UNSIGNED,
+  client_id        BIGINT UNSIGNED,
+  sales_pic        VARCHAR(255),
+  status           ENUM('tentative','confirmed','cancelled') NOT NULL DEFAULT 'tentative',
+  start_date       DATE NOT NULL,
+  end_date         DATE NOT NULL,
+  mob_date         DATE,
+  demob_date       DATE,
+  rental_type      ENUM('daily','weekly','monthly') NOT NULL,
+  rate             DECIMAL(12,2) NOT NULL,
+  billing_anchor   ENUM('start_date','month_end') NOT NULL DEFAULT 'start_date',
+  batch_daily_billing BOOLEAN NOT NULL DEFAULT FALSE,   -- one invoice line per job instead of per day
+  payment_term_days INT,
+  transport        ENUM('delivery','self_collect'),
+  transport_charge DECIMAL(12,2) DEFAULT 0,
+  site_name        VARCHAR(255),
+  site_address     TEXT,
+  address_line1    VARCHAR(255), address_line2 VARCHAR(255), city VARCHAR(255), postcode VARCHAR(255), state VARCHAR(255),
+  site_lat         DOUBLE,
+  site_lng         DOUBLE,
+  site_pic_name    VARCHAR(255),
+  site_pic_phone   VARCHAR(255),
+  remarks          TEXT,
+  mmhe_project     VARCHAR(255),
+  last_alert_date  DATE,                    -- last billing line created (was "Recent Alert Invoice")
+  created_by       VARCHAR(255),
+  created_at       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_by       VARCHAR(255),
+  updated_at       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  glide_row_id     VARCHAR(64) UNIQUE,
+  deleted_at       DATETIME,
+  deleted_by       VARCHAR(255),
+  KEY (machine_id, start_date),
+  KEY (client_id),
+  FOREIGN KEY (machine_id) REFERENCES machines (id),
+  FOREIGN KEY (client_id) REFERENCES clients (id),
+  CHECK (end_date >= start_date)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE job_remarks (
+  id         BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  job_id     BIGINT UNSIGNED NOT NULL,
+  author     VARCHAR(255),
+  body       TEXT NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  deleted_at DATETIME,
+  FOREIGN KEY (job_id) REFERENCES rental_jobs (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE movements (
+  id            BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  job_id        BIGINT UNSIGNED,
+  machine_id    BIGINT UNSIGNED,
+  kind          ENUM('mob','demob','location_transfer') NOT NULL,
+  status        ENUM('planned','done','cancelled') NOT NULL DEFAULT 'planned',
+  planned_date  DATE,
+  done_at       DATETIME,
+  done_by       VARCHAR(255),
+  transport     ENUM('delivery','self_collect'),
+  driver_id     BIGINT UNSIGNED,
+  vehicle_id    BIGINT UNSIGNED,
+  pickup_time   VARCHAR(255),
+  from_location VARCHAR(255),
+  to_location   VARCHAR(255),
+  hourmeter     DECIMAL(10,1),
+  glide_row_id  VARCHAR(64),
+  deleted_at    DATETIME,
+  KEY (planned_date),
+  FOREIGN KEY (job_id) REFERENCES rental_jobs (id) ON DELETE CASCADE,
+  FOREIGN KEY (machine_id) REFERENCES machines (id),
+  FOREIGN KEY (driver_id) REFERENCES drivers (id),
+  FOREIGN KEY (vehicle_id) REFERENCES vehicles (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE mmhe_paperwork (
+  id            BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  job_id        BIGINT UNSIGNED,
+  project_name  VARCHAR(255),
+  running_no    VARCHAR(255),
+  issue_note    BOOLEAN, issue_note_no VARCHAR(255),
+  soc_wdr_submitted BOOLEAN, soc_wdr_approved BOOLEAN, soc_wdr_no VARCHAR(255),
+  so_issued     BOOLEAN, so_no VARCHAR(255),
+  cpc_submitted BOOLEAN,
+  glide_row_id  VARCHAR(64) UNIQUE,
+  FOREIGN KEY (job_id) REFERENCES rental_jobs (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------------------------------------------------------------- accounts
+CREATE TABLE invoice_lines (
+  id                BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  job_id            BIGINT UNSIGNED,
+  machine_unit_id   VARCHAR(190),            -- kept as text: some historic lines have no job
+  client_name       VARCHAR(255),
+  period_start      DATE,
+  period_end        DATE,
+  due_date          DATE NOT NULL,          -- "Invoice Due Date"
+  rental_type       ENUM('daily','weekly','monthly'),
+  rate              DECIMAL(12,2),
+  amount_to_invoice DECIMAL(12,2),          -- calculated by the billing rules
+  invoiced          BOOLEAN NOT NULL DEFAULT FALSE,
+  invoice_no        VARCHAR(255),
+  invoice_date      DATE,
+  invoiced_amount   DECIMAL(12,2),
+  invoiced_by       VARCHAR(255),
+  payment_term_days INT,
+  payment_received  BOOLEAN NOT NULL DEFAULT FALSE,
+  payment_date      DATE,
+  payment_received_by VARCHAR(255),
+  payment_remarks   TEXT,
+  cn_issued         BOOLEAN NOT NULL DEFAULT FALSE,
+  cn_amount         DECIMAL(12,2),
+  cn_no             VARCHAR(255),
+  cn_date           DATE,
+  remarks           TEXT,
+  glide_row_id      VARCHAR(64) UNIQUE,
+  deleted_at        DATETIME,
+  deleted_by        VARCHAR(255),
+  updated_by        VARCHAR(255),
+  updated_at        DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  KEY (due_date),
+  KEY (job_id),
+  FOREIGN KEY (job_id) REFERENCES rental_jobs (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Net amount and stage, as the four Invoice lists show them.
+CREATE VIEW invoice_status AS
+SELECT l.*,
+  COALESCE(l.invoiced_amount, 0) - COALESCE(l.cn_amount, 0) AS net_amount,
+  DATE_ADD(l.invoice_date, INTERVAL COALESCE(l.payment_term_days, 0) DAY) AS payment_due_date,
+  CASE
+    WHEN NOT l.invoiced THEN 'to_be_invoiced'
+    WHEN l.payment_received THEN 'payment_received'
+    WHEN DATE_ADD(l.invoice_date, INTERVAL COALESCE(l.payment_term_days, 0) DAY) < CURRENT_DATE THEN 'payment_overdue'
+    ELSE 'pending_payment'
+  END AS stage
+FROM invoice_lines l
+WHERE l.deleted_at IS NULL;
+
+CREATE TABLE back_charges (
+  id              BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  job_id          BIGINT UNSIGNED,
+  service_call_id BIGINT UNSIGNED,
+  client_name     VARCHAR(255),
+  machine_unit_id VARCHAR(190),
+  sales_remarks   TEXT,
+  issued          BOOLEAN NOT NULL DEFAULT FALSE,
+  amount          DECIMAL(12,2),
+  invoice_no      VARCHAR(255),
+  invoice_date    DATE,
+  issued_by       VARCHAR(255),
+  created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  glide_row_id    VARCHAR(64) UNIQUE,
+  deleted_at      DATETIME,
+  FOREIGN KEY (job_id) REFERENCES rental_jobs (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------------------------------------------------------------- service
+CREATE TABLE service_calls (
+  id              BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  job_id          BIGINT UNSIGNED,
+  machine_id      BIGINT UNSIGNED,
+  reported_at     DATETIME,
+  reported_by     VARCHAR(255),
+  issue           TEXT,
+  category        VARCHAR(255),
+  engine_category VARCHAR(255),
+  machine_hours   DECIMAL(10,1),
+  assigned_to     VARCHAR(255),
+  attended_at     DATETIME,
+  attended_by     VARCHAR(255),
+  closed          BOOLEAN NOT NULL DEFAULT FALSE,
+  closed_at       DATETIME,
+  closed_by       VARCHAR(255),
+  service_remarks TEXT,
+  service_report_no VARCHAR(60),
+  chargeable      BOOLEAN,
+  amount_to_charge DECIMAL(12,2),
+  remarks_to_accounts TEXT,
+  closed_by_sales BOOLEAN,
+  photo_before_url TEXT,
+  photo_after_url  TEXT,
+  in_house        BOOLEAN NOT NULL DEFAULT FALSE,
+  glide_row_id    VARCHAR(64) UNIQUE,
+  deleted_at      DATETIME,
+  FOREIGN KEY (job_id) REFERENCES rental_jobs (id),
+  FOREIGN KEY (machine_id) REFERENCES machines (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE service_tasks (               -- workshop to-do and findings (was "Status Service")
+  id          BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  job_id      BIGINT UNSIGNED,
+  machine_id  BIGINT UNSIGNED,
+  item        TEXT NOT NULL,
+  description TEXT,
+  done        BOOLEAN NOT NULL DEFAULT FALSE,
+  added_by    VARCHAR(255), added_at DATETIME,
+  done_by     VARCHAR(255), done_at  DATETIME,
+  target_date DATE,
+  deleted_at  DATETIME,
+  FOREIGN KEY (job_id) REFERENCES rental_jobs (id),
+  FOREIGN KEY (machine_id) REFERENCES machines (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- One row per inspection report (PM-B-xxxx boom, PM-S-xxxx scissor).
+CREATE TABLE inspection_reports (
+  id              BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  report_no       VARCHAR(20) NOT NULL UNIQUE,
+  machine_id      BIGINT UNSIGNED,
+  job_id          BIGINT UNSIGNED,
+  machine_type    ENUM('boom_lift','scissor_lift','other') NOT NULL,
+  kind            ENUM('pm','pdi','receiving','others') NOT NULL DEFAULT 'pm',
+  inspection_type VARCHAR(255),             -- e.g. First Quarterly / Every 250 Hours
+  report_date     DATETIME NOT NULL,
+  hourmeter       DECIMAL(10,1),
+  customer        VARCHAR(255),
+  site_location   VARCHAR(255),
+  boom_type       VARCHAR(255),
+  category        VARCHAR(255),             -- Claimable / Non-Claimable
+  mob_demob       VARCHAR(255),
+  general_checks  JSON,                    -- pre-delivery and general YES/NO items
+  remarks         TEXT,
+  inspected_by_email VARCHAR(255),
+  inspected_by_name  VARCHAR(255),
+  inspected_signature_url TEXT,
+  checked_by_name    VARCHAR(255),
+  checked_signature_url TEXT,
+  pdf_url         TEXT,
+  glide_row_id    VARCHAR(64),
+  deleted_at      DATETIME,
+  KEY (machine_id, report_date),
+  FOREIGN KEY (machine_id) REFERENCES machines (id),
+  FOREIGN KEY (job_id) REFERENCES rental_jobs (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE checklist_answers (
+  id        BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  report_id BIGINT UNSIGNED NOT NULL,
+  section   VARCHAR(30) NOT NULL,          -- pre_operational / function_test / service_maintenance
+  item      VARCHAR(600) NOT NULL,         -- checklist question text (some are long)
+  result    ENUM('pass','fail','na'),
+  value     TEXT,                          -- free values such as tyre type or battery CCA
+  INDEX (report_id, section),
+  FOREIGN KEY (report_id) REFERENCES inspection_reports (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE battery_readings (
+  id        BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  report_id BIGINT UNSIGNED NOT NULL,
+  label     VARCHAR(255),
+  voltage   DECIMAL(6,2),
+  FOREIGN KEY (report_id) REFERENCES inspection_reports (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE parts_replaced (
+  id        BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  report_id BIGINT UNSIGNED NOT NULL,
+  part_name VARCHAR(255) NOT NULL,
+  FOREIGN KEY (report_id) REFERENCES inspection_reports (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE photos (
+  id              BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  report_id       BIGINT UNSIGNED,
+  service_call_id BIGINT UNSIGNED,
+  slot            VARCHAR(20),             -- A1..G2 fixed slots, or 'additional'
+  title           VARCHAR(255),
+  description     TEXT,
+  drive_file_id   VARCHAR(80),             -- set by the Google Drive copy
+  source_url      TEXT,                    -- Cloudinary compressed copy (migration source)
+  created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (report_id) REFERENCES inspection_reports (id) ON DELETE CASCADE,
+  FOREIGN KEY (service_call_id) REFERENCES service_calls (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- App settings, e.g. the Google Drive connection (refresh token stored encrypted by the app).
+CREATE TABLE app_settings (
+  name       VARCHAR(255) PRIMARY KEY,
+  value      TEXT,
+  updated_by VARCHAR(255),
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE audit_log (
+  id         BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  at         DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  staff_id   BIGINT UNSIGNED,
+  table_name VARCHAR(60) NOT NULL,
+  row_id     BIGINT UNSIGNED,
+  action     VARCHAR(20) NOT NULL,
+  changes    JSON
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------------------------------------------------------------- views
+-- Next service due: 3 months after the last quarterly PM; hours run since that PM.
+CREATE VIEW machine_service_due AS
+SELECT m.id AS machine_id, m.unit_id,
+  lp.report_no AS last_pm_report,
+  DATE(lp.report_date) AS last_pm_date,
+  DATE(DATE_ADD(lp.report_date, INTERVAL 3 MONTH)) AS next_pm_due,
+  m.current_hourmeter - lp.hourmeter AS hours_since_pm,
+  (DATE(DATE_ADD(lp.report_date, INTERVAL 3 MONTH)) < CURRENT_DATE) AS overdue,
+  EXISTS (SELECT 1 FROM rental_jobs j WHERE j.machine_id = m.id AND j.deleted_at IS NULL
+          AND j.status = 'confirmed' AND CURRENT_DATE BETWEEN j.start_date AND j.end_date) AS on_rent
+FROM machines m
+LEFT JOIN (
+  SELECT machine_id, report_no, report_date, hourmeter FROM (
+    SELECT r.*, ROW_NUMBER() OVER (PARTITION BY machine_id ORDER BY report_date DESC) AS rn
+    FROM inspection_reports r
+    WHERE r.deleted_at IS NULL AND r.inspection_type REGEXP 'quarterly|semi-annually|annually'
+  ) x WHERE rn = 1
+) lp ON lp.machine_id = m.id;
+
+-- Fleet status for the Home cards.
+-- on_rent: a confirmed job covers today. in_service: not on rent and has an open workshop task.
+CREATE VIEW machine_status AS
+SELECT m.id, m.unit_id, m.model, m.machine_type, m.ownership, m.hidden, m.in_fleet,
+  EXISTS (SELECT 1 FROM rental_jobs j WHERE j.machine_id = m.id AND j.deleted_at IS NULL
+          AND j.status = 'confirmed' AND CURRENT_DATE BETWEEN j.start_date AND j.end_date) AS on_rent,
+  EXISTS (SELECT 1 FROM service_tasks t WHERE t.machine_id = m.id AND t.deleted_at IS NULL AND NOT t.done) AS open_service
+FROM machines m;
+
+CREATE VIEW fleet_summary AS
+SELECT
+  SUM(ownership = 'own_fleet') AS own_fleet,
+  SUM(ownership = 'own_fleet' AND on_rent) AS on_rent,
+  SUM(ownership = 'own_fleet' AND NOT on_rent AND open_service) AS in_service,
+  SUM(ownership = 'own_fleet' AND NOT on_rent AND NOT open_service) AS rental_ready
+FROM machine_status WHERE NOT hidden AND in_fleet;
+
+CREATE VIEW today_counts AS
+SELECT
+  (SELECT COUNT(*) FROM invoice_lines WHERE deleted_at IS NULL AND NOT invoiced AND due_date = CURRENT_DATE) AS invoices_due,
+  (SELECT COUNT(*) FROM movements WHERE deleted_at IS NULL AND kind = 'mob' AND status = 'planned' AND planned_date = CURRENT_DATE) AS mobs_today,
+  (SELECT COUNT(*) FROM movements WHERE deleted_at IS NULL AND kind = 'demob' AND status = 'planned' AND planned_date = CURRENT_DATE) AS demobs_today;
+
+-- ---------------------------------------------------------------- rules
+-- A machine overdue for service cannot be put on a new rental job.
+-- The import sets @skip_overdue_check = 1 so historic jobs load.
+DELIMITER //
+CREATE TRIGGER rental_jobs_block_overdue_ins BEFORE INSERT ON rental_jobs
+FOR EACH ROW BEGIN
+  IF COALESCE(@skip_overdue_check, 0) = 0 AND EXISTS (
+      SELECT 1 FROM machine_service_due d WHERE d.machine_id = NEW.machine_id AND d.overdue) THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Machine is overdue for service and cannot be booked until it is serviced';
+  END IF;
+END//
+CREATE TRIGGER rental_jobs_block_overdue_upd BEFORE UPDATE ON rental_jobs
+FOR EACH ROW BEGIN
+  IF COALESCE(@skip_overdue_check, 0) = 0 AND NOT (NEW.machine_id <=> OLD.machine_id) AND EXISTS (
+      SELECT 1 FROM machine_service_due d WHERE d.machine_id = NEW.machine_id AND d.overdue) THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Machine is overdue for service and cannot be booked until it is serviced';
+  END IF;
+END//
+DELIMITER ;

@@ -1,0 +1,84 @@
+<?php
+
+namespace App\Support;
+
+use App\Models\Staff;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * Access levels: each person has a role, and each role has a default level (none, view or edit)
+ * for every module. An admin can override single modules for a person (table staff_access).
+ */
+class Access
+{
+    public const MODULES = [
+        'rental' => ['name' => 'Rental jobs', 'hint' => 'Jobs, rates, remarks'],
+        'move' => ['name' => 'MOB and DEMOB', 'hint' => 'Transport, hourmeter'],
+        'service' => ['name' => 'Service', 'hint' => 'Service calls, PM, PMA'],
+        'accounts' => ['name' => 'Accounts', 'hint' => 'Invoice, payment, CN'],
+        'back_charge' => ['name' => 'Back charge', 'hint' => 'Charges to clients'],
+        'master' => ['name' => 'Master data', 'hint' => 'Fleet, clients, drivers'],
+        'reports' => ['name' => 'Reports', 'hint' => 'Analysis, download'],
+    ];
+
+    public const ROLES = [
+        'admin' => 'Admin',
+        'sales' => 'Sales',
+        'accounts' => 'Accounts',
+        'logistics' => 'Logistics',
+        'service' => 'Service',
+        'view_only' => 'View only',
+    ];
+
+    public const LEVELS = ['none' => 'None', 'view' => 'View', 'edit' => 'Edit'];
+
+    private const RANK = ['none' => 0, 'view' => 1, 'edit' => 2];
+
+    /** @return array<string, array<string, string>> role => module => level */
+    public static function roleDefaults(): array
+    {
+        $out = [];
+        foreach (array_keys(self::ROLES) as $role) {
+            $out[$role] = array_fill_keys(array_keys(self::MODULES), 'none');
+        }
+        foreach (DB::table('role_defaults')->get() as $d) {
+            $out[$d->role][$d->module] = $d->level;
+        }
+
+        return $out;
+    }
+
+    /** @return array<string, string> module => level, after the person's overrides */
+    public static function levelsFor(Staff $staff): array
+    {
+        $levels = self::roleDefaults()[$staff->role] ?? array_fill_keys(array_keys(self::MODULES), 'none');
+        foreach (DB::table('staff_access')->where('staff_id', $staff->id)->get() as $o) {
+            $levels[$o->module] = $o->level;
+        }
+
+        return $levels;
+    }
+
+    public static function allows(Staff $staff, string $module, string $level = 'view'): bool
+    {
+        $have = self::levelsFor($staff)[$module] ?? 'none';
+
+        return self::RANK[$have] >= self::RANK[$level];
+    }
+
+    /** Save a role and keep only the module levels that differ from that role's defaults. */
+    public static function save(Staff $staff, string $role, array $levels): void
+    {
+        $defaults = self::roleDefaults()[$role];
+        DB::transaction(function () use ($staff, $role, $levels, $defaults) {
+            $staff->forceFill(['role' => $role])->save();
+            DB::table('staff_access')->where('staff_id', $staff->id)->delete();
+            foreach (self::MODULES as $module => $_) {
+                $level = $levels[$module] ?? $defaults[$module];
+                if (isset(self::LEVELS[$level]) && $level !== $defaults[$module]) {
+                    DB::table('staff_access')->insert(['staff_id' => $staff->id, 'module' => $module, 'level' => $level]);
+                }
+            }
+        });
+    }
+}

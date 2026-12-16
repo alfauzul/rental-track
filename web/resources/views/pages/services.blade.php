@@ -1,0 +1,34 @@
+@extends('layouts.app', ['title' => 'All services'])
+@php
+  $groups = [
+    'Operations' => [['Rental', 'rental', 'rental'], ['Add New Job', 'add', null], ['MOB', 'mob', 'mob'], ['DEMOB', 'demob', 'demob'], ['Schedule', 'cal', null], ['Location Transfer', 'transfer', null]],
+    'Service' => [['Service', 'service', 'service'], ['Service Call', 'call', null], ['PM', 'pm', null], ['PMA', 'pma', null]],
+    'Accounts' => [['Invoice', 'invoice', null], ['Credit Note', 'cn', null], ['Back Charge', 'back', null], ['Rental Rate', 'rate', null]],
+    'Master data' => [['Fleet', 'fleet', null], ['Client', 'client', null], ['Driver', 'driver', null], ['Vehicle', 'vehicle', null]],
+    'MMHE' => [['MMHE', 'ship', null], ['Machine E-Pass', 'pass', null]],
+    'Reports' => [['Analysis', 'chart', null], ['Download', 'down', null]],
+  ];
+@endphp
+
+@section('content')
+  <header class="header" style="padding-bottom:24px">
+    <div class="header-row">
+      <strong style="font-size:22px">All services</strong>
+      <a href="{{ route('home') }}" class="avatar" aria-label="Close">✕</a>
+    </div>
+  </header>
+  <div class="section">
+    <div class="panel">
+      @foreach ($groups as $name => $tiles)
+        <div style="display:flex;flex-direction:column;gap:14px">
+          <h2 style="margin:0;font-size:17px">{{ $name }}</h2>
+          <div class="tiles">
+            @foreach ($tiles as [$label, $icon, $route])
+              <a href="{{ route($route ?? 'soon') }}" class="tile tint"><i><x-icon :name="$icon" /></i>{{ $label }}</a>
+            @endforeach
+          </div>
+        </div>
+      @endforeach
+    </div>
+  </div>
+@endsection

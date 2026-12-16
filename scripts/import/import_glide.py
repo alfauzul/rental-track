@@ -2,12 +2,12 @@
 
 Usage:
     python -I import_glide.py --rental "Rental Tracking v3.xlsx" --service "Service Apps.xlsx" \
-        --db "$DATABASE_URL" [--report import_report.md]
+        --db "mysql://user:password@localhost:3306/rental_track" [--report import_report.md]
 
-Run it once against an empty database created from supabase/migrations.
+Run it once against an empty MySQL/MariaDB database created from database/schema.sql.
 It is safe to re-run on an empty database only: it does not merge into existing rows.
 Rows deleted in Glide (Delete column set) are imported with deleted_at, so history is kept.
-The overdue-service trigger is switched off during the import (historic jobs predate it), then switched back on.
+The overdue-service check is skipped during the import (historic jobs predate it) via @skip_overdue_check.
 """
 
 import argparse
@@ -15,8 +15,11 @@ import datetime as dt
 import re
 from collections import Counter, defaultdict
 
+import json
+from urllib.parse import urlparse, unquote
+
 import openpyxl
-import psycopg
+import pymysql
 
 EXCEL_EPOCH = dt.datetime(1899, 12, 30)
 
@@ -146,11 +149,11 @@ class Importer:
         if not rows:
             return 0
         cols = list(rows[0].keys())
-        sql = f"insert into {table} ({', '.join(cols)}) values ({', '.join(['%s'] * len(cols))}) returning id"
+        sql = f"insert into {table} ({', '.join(cols)}) values ({', '.join(['%s'] * len(cols))})"
         with self.conn.cursor() as cur:
             for r in rows:
                 cur.execute(sql, [r[c] for c in cols])
-                new_id = cur.fetchone()[0]
+                new_id = cur.lastrowid
                 if key and r.get(key) is not None:
                     self.ids[table][r[key]] = new_id
         self.counts[table] += len(rows)
@@ -211,7 +214,8 @@ class Importer:
                 unit = s(m.get("Equipment ID"))
                 if not unit or unit in by_unit:
                     continue
-                ownership = own or ("cross_rent" if "cross" in (s(m.get("Ownership")) or "").lower() else "own_fleet")
+                col = (s(m.get("Ownership")) or "").lower()
+                ownership = "cross_rent" if "cross" in col else (own or "own_fleet")
                 by_unit[unit] = dict(
                     unit_id=unit, model=s(m.get("Model No")), serial_no=s(m.get("Serial No")),
                     machine_type=machine_type(m.get("Machine Type")), ownership=ownership,
@@ -222,6 +226,7 @@ class Importer:
                     pma_renewal_submitted=d(m.get("Date Submitted PMA Renewal")), mmhe_epass=s(m.get("EPass MMHE")),
                     operator_manual_url=s(m.get("Operator Manual")), parts_manual_url=s(m.get("Parts Manual")),
                     service_manual_url=s(m.get("Service Manual")), hidden=b(m.get("Hide")),
+                    in_fleet=b(m.get("Average Active")) if "Average Active" in m else True,
                     glide_row_id=s(m.get("🔒 Row ID")),
                 )
         rows = list(by_unit.values())
@@ -265,7 +270,7 @@ class Importer:
             imgs = [s(r.get(k)) for k in ("Image", "Image 2", "Image 3", "Image 4") if s(r.get(k))]
             rows.append(dict(
                 plate_no=s(r.get("Plate Number")), vehicle_type=s(r.get("Type")), tonne=num(r.get("Tonne")),
-                dimension=s(r.get("Dimension")), image_urls=imgs or None, glide_row_id=s(r.get("🔒 Row ID")),
+                dimension=s(r.get("Dimension")), image_urls=json.dumps(imgs) if imgs else None, glide_row_id=s(r.get("🔒 Row ID")),
                 deleted_at=deleted(r),
             ))
         self.insert("vehicles", rows, key="glide_row_id")
@@ -470,7 +475,7 @@ class Importer:
                     kind=report_kind(r.get("Job Type")), inspection_type=s(r.get("Inspection Type")), report_date=when,
                     hourmeter=num(r.get("Hour Meter")), customer=s(r.get("Customer")), site_location=s(r.get("Site Location")),
                     boom_type=s(r.get("Boom Type")), category=s(r.get("Category")), mob_demob=s(r.get("Mob/Demob")),
-                    general_checks=psycopg.types.json.Jsonb(g) if g else None, remarks=s(r.get("Remarks")),
+                    general_checks=json.dumps(g, ensure_ascii=False) if g else None, remarks=s(r.get("Remarks")),
                     inspected_by_email=s(r.get("Inspected By: (email)")), inspected_by_name=s(r.get("User's Name")),
                     inspected_signature_url=s(r.get("Inspected By : (sign)")), checked_by_name=s(r.get("Checked By: (name)")),
                     checked_signature_url=s(r.get("Checked By: (sign)")), pdf_url=s(r.get("URL")),
@@ -555,13 +560,14 @@ class Importer:
         with self.conn.cursor() as cur:
             # Latest hourmeter per machine from reports and movements.
             cur.execute("""
-                update machines m set current_hourmeter = x.h from (
-                  select machine_id, (array_agg(h order by at desc))[1] as h from (
-                    select machine_id, hourmeter h, report_date at from inspection_reports where hourmeter > 0
-                    union all
-                    select machine_id, hourmeter, coalesce(done_at, planned_date::timestamptz) from movements where hourmeter > 0
-                  ) z where machine_id is not null group by machine_id) x
-                where x.machine_id = m.id""")
+                update machines m join (
+                  select machine_id, h from (
+                    select machine_id, h, row_number() over (partition by machine_id order by at desc) rn from (
+                      select machine_id, hourmeter h, report_date at from inspection_reports where hourmeter > 0
+                      union all
+                      select machine_id, hourmeter, coalesce(done_at, planned_date) from movements where hourmeter > 0
+                    ) z where machine_id is not null) ranked where rn = 1) x on x.machine_id = m.id
+                set m.current_hourmeter = x.h""")
 
     def write_report(self, path):
         lines = ["# Glide import check report", "", f"Run: {dt.datetime.now():%Y-%m-%d %H:%M}", "",
@@ -570,12 +576,12 @@ class Importer:
         lines += ["", "| Warning | Count |", "| --- | ---: |"]
         lines += [f"| {w} | {n:,} |" for w, n in self.warn.most_common()] or ["| none | 0 |"]
         with self.conn.cursor() as cur:
-            cur.execute("""select date_trunc('month', due_date)::date m, count(*), sum(invoiced_amount)
-                           from invoice_lines where deleted_at is null and due_date >= current_date - interval '6 months'
+            cur.execute("""select date_format(due_date, '%Y-%m-01') m, count(*), sum(invoiced_amount)
+                           from invoice_lines where deleted_at is null and due_date >= current_date - interval 6 month
                            group by 1 order by 1""")
             lines += ["", "Invoice totals, last 6 months (compare with Glide):", "",
                       "| Month | Lines | Invoiced RM |", "| --- | ---: | ---: |"]
-            lines += [f"| {m:%b %Y} | {n} | {(t or 0):,.2f} |" for m, n, t in cur.fetchall()]
+            lines += [f"| {dt.date.fromisoformat(m):%b %Y} | {n} | {(t or 0):,.2f} |" for m, n, t in cur.fetchall()]
         with open(path, "w") as f:
             f.write("\n".join(lines) + "\n")
 
@@ -590,8 +596,13 @@ def main():
 
     wr = openpyxl.load_workbook(a.rental, read_only=True, data_only=True)
     ws = openpyxl.load_workbook(a.service, read_only=True, data_only=True)
-    with psycopg.connect(a.db) as conn:
-        conn.execute("alter table rental_jobs disable trigger rental_jobs_block_overdue")  # history predates the rule
+    u = urlparse(a.db)  # mysql://user:password@host:3306/database
+    conn = pymysql.connect(host=u.hostname or "localhost", port=u.port or 3306, user=unquote(u.username or "root"),
+                           password=unquote(u.password or ""), database=u.path.lstrip("/"), charset="utf8mb4",
+                           autocommit=False)
+    with conn:
+        with conn.cursor() as cur:
+            cur.execute("set @skip_overdue_check = 1")  # history predates the overdue-service rule
         imp = Importer(conn)
         imp.staff(sheet(wr, "Users"), sheet(ws, "Users"))
         imp.clients(sheet(wr, "Client List"))
@@ -605,7 +616,8 @@ def main():
                           sheet(wr, "Status Service"))
         imp.reports(ws)
         imp.finish()
-        conn.execute("alter table rental_jobs enable trigger rental_jobs_block_overdue")
+        with conn.cursor() as cur:
+            cur.execute("set @skip_overdue_check = 0")
         imp.write_report(a.report)
         conn.commit()
     print(open(a.report).read())

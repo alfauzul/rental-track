@@ -1,0 +1,17 @@
+@extends('layouts.app', ['title' => 'Profile'])
+
+@section('content')
+  <x-person-header :person="$person" :back="route('home')" title="Profile" />
+  <div class="section" style="margin-top:-40px">
+    <x-access-form :person="$person" :levels="$levels" :defaults="$defaults" :can-edit="$canEdit" />
+    <div class="panel list" style="padding:4px 16px">
+      @can('admin')
+        <a href="{{ route('team') }}">Manage team access <span class="muted">{{ $activeCount }} active ›</span></a>
+      @endcan
+      <form method="post" action="{{ route('logout') }}">
+        @csrf
+        <button type="submit" class="link-danger">Sign out</button>
+      </form>
+    </div>
+  </div>
+@endsection

@@ -1,0 +1,39 @@
+@extends('layouts.app')
+@php
+  $pct = fn ($n, $total) => $total ? round($n / $total * 100).'%' : '';
+  $favourites = [
+    ['Rental', 'rental', route('rental')], ['MOB', 'mob', route('mob')], ['DEMOB', 'demob', route('demob')],
+    ['Service Call', 'call', route('service')], ['Invoice', 'invoice', route('soon')], ['Schedule', 'cal', route('soon')],
+    ['Service', 'service', route('service')], ['More', 'more', route('services')],
+  ];
+@endphp
+
+@section('content')
+  <x-header />
+  <section class="stats" aria-label="Fleet">
+    <div class="card stat"><span>Own fleet</span><strong>{{ $fleet->own_fleet }} units</strong><em>All depots</em></div>
+    <div class="card stat"><span>Rental ready</span><strong>{{ $fleet->rental_ready }} units</strong><em>{{ $pct($fleet->rental_ready, $fleet->own_fleet) }}</em></div>
+    <div class="card stat"><span>On rental</span><strong>{{ $fleet->on_rent }} units</strong><em>{{ $pct($fleet->on_rent, $fleet->own_fleet) }}</em></div>
+    <div class="card stat"><span>In service</span><strong>{{ $fleet->in_service }} units</strong><em>{{ $pct($fleet->in_service, $fleet->own_fleet) }}</em></div>
+  </section>
+
+  <section class="section">
+    <h2>Today for you</h2>
+    <div class="today">
+      @can('module', ['accounts'])
+        <a href="{{ route('soon') }}" class="warn"><strong>{{ $today->invoices_due }}</strong><span>Invoices due today</span></a>
+      @endcan
+      <a href="{{ route('mob') }}"><strong>{{ $today->mobs_today }}</strong><span>Mobs today</span></a>
+      <a href="{{ route('demob') }}"><strong>{{ $today->demobs_today }}</strong><span>Demobs today</span></a>
+    </div>
+  </section>
+
+  <section class="section">
+    <h2>My favourites</h2>
+    <div class="tiles">
+      @foreach ($favourites as [$label, $icon, $href])
+        <a href="{{ $href }}" class="tile"><i><x-icon :name="$icon" /></i>{{ $label }}</a>
+      @endforeach
+    </div>
+  </section>
+@endsection
