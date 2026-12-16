@@ -45,6 +45,8 @@ def sheet(wb, name):
 def s(v):
     if v is None:
         return None
+    if isinstance(v, float) and v.is_integer():
+        v = int(v)  # Sheets stores codes like postcodes as numbers: 47301.0 -> "47301"
     v = str(v).strip()
     return v or None
 
