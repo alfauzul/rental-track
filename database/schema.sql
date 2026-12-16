@@ -17,18 +17,11 @@ CREATE TABLE staff (
   supervisor    VARCHAR(255),
   active        BOOLEAN NOT NULL DEFAULT TRUE,
   signature_url TEXT,
+  password      VARCHAR(255),                -- bcrypt hash; NULL until an admin sets a first password
+  must_change_password BOOLEAN NOT NULL DEFAULT TRUE,  -- set when an admin sets or resets a password
   last_login_at DATETIME,
   glide_row_id  VARCHAR(64) UNIQUE,
   created_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- Email sign-in links: only a hash of the token is stored; each link works once and expires.
-CREATE TABLE login_tokens (
-  token_hash  CHAR(64) PRIMARY KEY,
-  staff_id    BIGINT UNSIGNED NOT NULL,
-  expires_at  DATETIME NOT NULL,
-  used_at     DATETIME,
-  FOREIGN KEY (staff_id) REFERENCES staff (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE role_defaults (

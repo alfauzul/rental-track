@@ -16,6 +16,7 @@
     <div class="card stat"><span>On rental</span><strong>{{ $fleet->on_rent }} units</strong><em>{{ $pct($fleet->on_rent, $fleet->own_fleet) }}</em></div>
     <div class="card stat"><span>In service</span><strong>{{ $fleet->in_service }} units</strong><em>{{ $pct($fleet->in_service, $fleet->own_fleet) }}</em></div>
   </section>
+  @if (session('status'))<div class="section"><p class="notice" style="margin:0">{{ session('status') }}</p></div>@endif
 
   <section class="section">
     <h2>Today for you</h2>

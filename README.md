@@ -9,7 +9,7 @@ The migration plan, data model and billing rules are in the project's plan docum
 - **Database:** MySQL (or MariaDB) on the Exabytes cPanel hosting
 - **Web app:** Laravel 12 (PHP 8.2, to match the server), phone-first, plain Blade pages and CSS (no Node build step)
 - **Hosting:** Exabytes shared cPanel hosting (PHP only), served at https://www.boom-lift.com.my/rental. Scheduled jobs run from cPanel Cron Jobs.
-- **Sign-in:** an emailed one-time link (no passwords), sent through the company mailbox by SMTP
+- **Sign-in:** work email and password. Admins create or reset temporary passwords; staff choose their own at first sign-in
 - **Photos:** Google Drive, through one company account connected once by an admin (Phase 4)
 
 ## Layout

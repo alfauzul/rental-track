@@ -2,76 +2,54 @@
 
 namespace App\Http\Controllers;
 
-use App\Mail\SignInLink;
 use App\Models\Staff;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rules\Password;
 
 /**
- * Sign-in by emailed link. Only people on the staff list (and active) get a link.
- * The link is single use, expires after 15 minutes, and only its SHA-256 hash is stored.
+ * Email and password sign-in. Only active people on the staff list can sign in.
+ * Five wrong tries for the same email from the same device locks that email for one minute.
  */
 class LoginController extends Controller
 {
-    private const MINUTES = 15;
-
-    public function show(Request $request)
+    public function show()
     {
-        return view('auth.login', ['sent' => session('sent'), 'error' => session('error')]);
+        return view('auth.login');
     }
 
-    public function send(Request $request)
+    public function login(Request $request)
     {
-        $email = Str::lower(trim((string) $request->input('email')));
-        if ($email === '') {
-            return back()->with('error', 'Enter your email address.');
+        $data = $request->validate(['email' => ['required', 'email'], 'password' => ['required', 'string']]);
+        $email = Str::lower(trim($data['email']));
+        $key = 'login:'.$email.'|'.$request->ip();
+
+        if (RateLimiter::tooManyAttempts($key, 5)) {
+            $seconds = RateLimiter::availableIn($key);
+
+            return back()->withInput($request->only('email'))
+                ->with('error', "Too many tries. Wait {$seconds} seconds and try again.");
         }
+
         $staff = Staff::where('email', $email)->where('active', true)->first();
-        if (! $staff) {
-            return back()->withInput()->with('error', 'This email is not on the Rental Track staff list. Ask an admin to add you.');
+        if (! $staff || ! $staff->password || ! Hash::check($data['password'], $staff->password)) {
+            RateLimiter::hit($key, 60);
+
+            return back()->withInput($request->only('email'))
+                ->with('error', 'Wrong email or password. If you have no password yet, or forgot it, ask an admin to set one.');
         }
 
-        $token = Str::random(48);
-        DB::table('login_tokens')->insert([
-            'token_hash' => hash('sha256', $token),
-            'staff_id' => $staff->id,
-            'expires_at' => now()->addMinutes(self::MINUTES),
-        ]);
-        DB::table('login_tokens')->where('expires_at', '<', now()->subDay())->delete();
-
-        Mail::to($staff->email)->send(new SignInLink($staff, route('login.confirm', $token), self::MINUTES));
-
-        return back()->with('sent', $email);
-    }
-
-    /** Email scanners open links, so the GET only shows a button; the POST signs in. */
-    public function confirm(string $token)
-    {
-        return $this->tokenRow($token)
-            ? view('auth.confirm', ['token' => $token])
-            : redirect()->route('login')->with('error', 'That sign-in link has expired or was already used. Send a new one.');
-    }
-
-    public function redeem(Request $request, string $token)
-    {
-        $row = $this->tokenRow($token);
-        if (! $row) {
-            return redirect()->route('login')->with('error', 'That sign-in link has expired or was already used. Send a new one.');
-        }
-        $used = DB::table('login_tokens')->where('token_hash', $row->token_hash)->whereNull('used_at')->update(['used_at' => now()]);
-        $staff = Staff::where('id', $row->staff_id)->where('active', true)->first();
-        if (! $used || ! $staff) {
-            return redirect()->route('login')->with('error', 'That sign-in link has expired or was already used. Send a new one.');
-        }
-
+        RateLimiter::clear($key);
         Auth::login($staff);
         $request->session()->regenerate();
         $staff->forceFill(['last_login_at' => now()])->save();
 
-        return redirect()->intended(route('home'));
+        return $staff->must_change_password
+            ? redirect()->route('password.edit')
+            : redirect()->intended(route('home'));
     }
 
     public function logout(Request $request)
@@ -83,12 +61,26 @@ class LoginController extends Controller
         return redirect()->route('login');
     }
 
-    private function tokenRow(string $token): ?object
+    public function editPassword(Request $request)
     {
-        return DB::table('login_tokens')
-            ->where('token_hash', hash('sha256', $token))
-            ->whereNull('used_at')
-            ->where('expires_at', '>', now())
-            ->first();
+        return view('auth.password', ['forced' => $request->user()->must_change_password]);
+    }
+
+    public function updatePassword(Request $request)
+    {
+        $me = $request->user();
+        $request->validate([
+            'current_password' => ['required', 'current_password'],
+            'password' => ['required', 'confirmed', 'different:current_password', Password::min(8)->letters()->numbers()],
+        ], [
+            'current_password.current_password' => 'Your current password is not right.',
+            'password.different' => 'Choose a new password that is different from the current one.',
+        ]);
+
+        $me->forceFill(['password' => $request->input('password'), 'must_change_password' => false])->save();
+        Auth::logoutOtherDevices($request->input('password'));
+        $request->session()->regenerate();
+
+        return redirect()->route('home')->with('status', 'Password changed.');
     }
 }

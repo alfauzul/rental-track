@@ -67,6 +67,9 @@ return [
 
     'timezone' => env('APP_TIMEZONE', 'Asia/Kuala_Lumpur'),
 
+    // One-time key for /setup, where the first admin sets a password (see docs/deploy-cpanel.md).
+    'admin_setup_key' => env('ADMIN_SETUP_KEY'),
+
     /*
     |--------------------------------------------------------------------------
     | Application Locale Configuration

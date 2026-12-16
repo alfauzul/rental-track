@@ -2,11 +2,10 @@
 
 namespace Tests\Feature;
 
-use App\Mail\SignInLink;
 use App\Models\Staff;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Hash;
 use Tests\TestCase;
 
 class SignInAndAccessTest extends TestCase
@@ -17,56 +16,101 @@ class SignInAndAccessTest extends TestCase
     {
         return Staff::forceCreate(array_merge([
             'name' => 'Test '.ucfirst($role), 'email' => $role.uniqid().'@equip-inc.com', 'role' => $role, 'active' => true,
+            'must_change_password' => false,
         ], $extra));
     }
 
     public function test_guests_are_sent_to_sign_in(): void
     {
         $this->get('/')->assertRedirect('/login');
-        $this->get('/login')->assertOk()->assertSee('Email me a sign-in link');
+        $this->get('/login')->assertOk()->assertSee('Password');
     }
 
-    public function test_unknown_or_inactive_email_gets_no_link(): void
+    public function test_right_password_signs_in(): void
     {
-        Mail::fake();
-        $off = $this->person('sales', ['active' => false]);
-        $this->from('/login')->post('/login', ['email' => 'nobody@example.com'])->assertSessionHas('error');
-        $this->from('/login')->post('/login', ['email' => $off->email])->assertSessionHas('error');
-        Mail::assertNothingSent();
-    }
-
-    public function test_emailed_link_signs_in_once(): void
-    {
-        Mail::fake();
-        $me = $this->person('sales');
-        $this->from('/login')->post('/login', ['email' => strtoupper($me->email)])->assertSessionHas('sent');
-
-        $url = null;
-        Mail::assertSent(SignInLink::class, function (SignInLink $m) use ($me, &$url) {
-            $url = $m->url;
-
-            return $m->hasTo($me->email);
-        });
-        $path = parse_url($url, PHP_URL_PATH);
-        $this->assertSame(1, DB::table('login_tokens')->where('staff_id', $me->id)->count());
-        $this->assertSame(0, DB::table('login_tokens')->where('token_hash', basename($path))->count(), 'raw token must not be stored');
-
-        $this->get($path)->assertOk()->assertSee('Continue to Rental Track');
-        $this->post($path)->assertRedirect('/');
+        $me = $this->person('sales', ['password' => 'Secret123', 'must_change_password' => false]);
+        $this->post('/login', ['email' => strtoupper($me->email), 'password' => 'Secret123'])->assertRedirect('/');
         $this->assertAuthenticatedAs($me);
         $this->assertNotNull($me->fresh()->last_login_at);
+        $this->assertTrue(str_starts_with($me->fresh()->password, '$2y$'), 'stored as bcrypt hash');
+    }
 
-        auth()->logout();
-        $this->post($path)->assertRedirect('/login');
+    public function test_wrong_password_inactive_or_no_password_is_refused(): void
+    {
+        $me = $this->person('sales', ['password' => 'Secret123', 'must_change_password' => false]);
+        $off = $this->person('sales', ['password' => 'Secret123', 'active' => false]);
+        $none = $this->person('sales');
+        $this->from('/login')->post('/login', ['email' => $me->email, 'password' => 'wrong1234'])->assertSessionHas('error');
+        $this->from('/login')->post('/login', ['email' => $off->email, 'password' => 'Secret123'])->assertSessionHas('error');
+        $this->from('/login')->post('/login', ['email' => $none->email, 'password' => ''])->assertSessionHasErrors('password');
         $this->assertGuest();
     }
 
-    public function test_expired_link_is_refused(): void
+    public function test_five_wrong_tries_lock_the_email_for_a_minute(): void
     {
-        $me = $this->person('sales');
-        DB::table('login_tokens')->insert(['token_hash' => hash('sha256', 'old-token'), 'staff_id' => $me->id, 'expires_at' => now()->subMinute()]);
-        $this->post('/login/old-token')->assertRedirect('/login');
+        $me = $this->person('sales', ['password' => 'Secret123', 'must_change_password' => false]);
+        for ($i = 0; $i < 5; $i++) {
+            $this->post('/login', ['email' => $me->email, 'password' => 'wrong'.$i]);
+        }
+        $this->from('/login')->post('/login', ['email' => $me->email, 'password' => 'Secret123'])
+            ->assertSessionHas('error', fn ($m) => str_contains($m, 'Too many tries'));
         $this->assertGuest();
+    }
+
+    public function test_temporary_password_must_be_changed_first(): void
+    {
+        $me = $this->person('sales', ['password' => 'Temp12345', 'must_change_password' => true]);
+        $this->post('/login', ['email' => $me->email, 'password' => 'Temp12345'])->assertRedirect('/password');
+        $this->get('/')->assertRedirect('/password');
+        $this->get('/password')->assertOk()->assertSee('Choose your password');
+
+        $this->from('/password')->post('/password', ['current_password' => 'Temp12345', 'password' => 'short', 'password_confirmation' => 'short'])
+            ->assertSessionHasErrors('password');
+        $this->from('/password')->post('/password', ['current_password' => 'nope', 'password' => 'NewPass123', 'password_confirmation' => 'NewPass123'])
+            ->assertSessionHasErrors('current_password');
+        $this->post('/password', ['current_password' => 'Temp12345', 'password' => 'NewPass123', 'password_confirmation' => 'NewPass123'])
+            ->assertRedirect('/');
+        $this->assertFalse($me->fresh()->must_change_password);
+        $this->get('/')->assertOk();
+
+        auth()->logout();
+        $this->post('/login', ['email' => $me->email, 'password' => 'NewPass123'])->assertRedirect('/');
+    }
+
+    public function test_admin_resets_a_password_and_sees_it_once(): void
+    {
+        $admin = $this->person('admin', ['password' => 'Admin1234', 'must_change_password' => false]);
+        $p = $this->person('sales', ['password' => 'Old12345', 'must_change_password' => false]);
+        $this->actingAs($admin)->from("/team/{$p->id}")->post("/team/{$p->id}/password")->assertRedirect("/team/{$p->id}");
+        $temp = session('temporary_password');
+        $this->assertSame(10, strlen($temp));
+        $p->refresh();
+        $this->assertTrue($p->must_change_password);
+        $this->assertTrue(Hash::check($temp, $p->password));
+        $this->actingAs($admin)->get("/team/{$p->id}")->assertSee('Reset password');
+
+        $this->actingAs($admin)->from("/team/{$admin->id}")->post("/team/{$admin->id}/password")->assertSessionHas('error');
+        $sales = $this->person('sales', ['must_change_password' => false]);
+        $this->actingAs($sales)->post("/team/{$p->id}/password")->assertForbidden();
+    }
+
+    public function test_setup_page_sets_first_admin_password_only_once(): void
+    {
+        DB::table('staff')->where('role', 'admin')->update(['password' => null]);
+        $admin = $this->person('admin');
+        $this->get('/setup')->assertNotFound(); // no key configured
+        config(['app.admin_setup_key' => 'k3y-for-test']);
+        $this->get('/setup')->assertOk();
+        $this->from('/setup')->post('/setup', ['key' => 'bad', 'email' => $admin->email, 'password' => 'Admin1234', 'password_confirmation' => 'Admin1234'])
+            ->assertSessionHasErrors('key');
+        $sales = $this->person('sales');
+        $this->from('/setup')->post('/setup', ['key' => 'k3y-for-test', 'email' => $sales->email, 'password' => 'Admin1234', 'password_confirmation' => 'Admin1234'])
+            ->assertSessionHasErrors('email');
+        $this->post('/setup', ['key' => 'k3y-for-test', 'email' => $admin->email, 'password' => 'Admin1234', 'password_confirmation' => 'Admin1234'])
+            ->assertRedirect('/login');
+        $this->assertFalse($admin->fresh()->must_change_password);
+        $this->get('/setup')->assertNotFound();
+        $this->post('/login', ['email' => $admin->email, 'password' => 'Admin1234'])->assertRedirect('/');
     }
 
     public function test_home_shows_fleet_and_today(): void

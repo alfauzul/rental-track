@@ -3,17 +3,20 @@
 use App\Http\Controllers\AccessController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\LoginController;
+use App\Http\Controllers\SetupController;
 use Illuminate\Support\Facades\Route;
 
 Route::middleware('guest')->group(function () {
     Route::get('/login', [LoginController::class, 'show'])->name('login');
-    Route::post('/login', [LoginController::class, 'send'])->middleware('throttle:5,1')->name('login.send');
-    Route::get('/login/{token}', [LoginController::class, 'confirm'])->name('login.confirm');
-    Route::post('/login/{token}', [LoginController::class, 'redeem'])->middleware('throttle:10,1')->name('login.redeem');
+    Route::post('/login', [LoginController::class, 'login'])->middleware('throttle:20,1')->name('login.attempt');
+    Route::get('/setup', [SetupController::class, 'show'])->name('setup');
+    Route::post('/setup', [SetupController::class, 'store'])->middleware('throttle:5,1')->name('setup.store');
 });
 
 Route::middleware('auth')->group(function () {
     Route::post('/logout', [LoginController::class, 'logout'])->name('logout');
+    Route::get('/password', [LoginController::class, 'editPassword'])->name('password.edit');
+    Route::post('/password', [LoginController::class, 'updatePassword'])->middleware('throttle:10,1')->name('password.update');
 
     Route::get('/', [HomeController::class, 'home'])->name('home');
     Route::get('/services', [HomeController::class, 'services'])->name('services');
@@ -30,5 +33,6 @@ Route::middleware('auth')->group(function () {
         Route::get('/team', [AccessController::class, 'team'])->name('team');
         Route::get('/team/{staff}', [AccessController::class, 'member'])->name('team.show');
         Route::post('/team/{staff}/access', [AccessController::class, 'save'])->name('team.access');
+        Route::post('/team/{staff}/password', [AccessController::class, 'resetPassword'])->name('team.password');
     });
 });

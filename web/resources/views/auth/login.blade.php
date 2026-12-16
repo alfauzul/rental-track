@@ -5,17 +5,20 @@
     <div class="brand"><small>EQUIP-INC</small><strong>Rental Track</strong></div>
   </header>
   <div class="section">
-    <form method="post" action="{{ route('login.send') }}" class="panel">
+    <form method="post" action="{{ route('login.attempt') }}" class="panel">
       @csrf
       <h2 style="margin:0">Sign in</h2>
-      <p class="muted" style="margin:0">We email you a sign-in link. No password needed.</p>
-      @if ($sent)<p class="notice">Check {{ $sent }} for the sign-in link. It works once, for 15 minutes.</p>@endif
-      @if ($error)<p class="notice error">{{ $error }}</p>@endif
-      @error('email')<p class="notice error">{{ $message }}</p>@enderror
+      @if (session('status'))<p class="notice">{{ session('status') }}</p>@endif
+      @if (session('error'))<p class="notice error">{{ session('error') }}</p>@endif
+      @if ($errors->any())<p class="notice error">{{ $errors->first() }}</p>@endif
       <label class="field">Work email
-        <input type="email" name="email" value="{{ old('email') }}" autocomplete="email" required placeholder="name@equip-inc.com">
+        <input type="email" name="email" value="{{ old('email') }}" autocomplete="username" required placeholder="name@equip-inc.com">
       </label>
-      <button class="btn" type="submit">Email me a sign-in link</button>
+      <label class="field">Password
+        <input type="password" name="password" autocomplete="current-password" required>
+      </label>
+      <button class="btn" type="submit">Sign in</button>
+      <p class="muted" style="margin:0">Forgot your password? Ask an admin to reset it.</p>
     </form>
   </div>
 @endsection

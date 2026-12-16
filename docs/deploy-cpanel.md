@@ -34,7 +34,8 @@ In File Manager, copy `rentaltrack/.env.example` to `rentaltrack/.env` and fill 
 | `APP_KEY` | Generated once (ask Claude, or run `php artisan key:generate --show` on a PC) |
 | `APP_URL` | `https://www.boom-lift.com.my/rental` |
 | `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD` | From step 2 |
-| `MAIL_HOST`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM_ADDRESS` | A mailbox created in this cPanel, such as `rentaltrack@boom-lift.com.my` (**Email Accounts > Connect Devices** shows the SMTP host and port). Turn on **Email Deliverability** (SPF and DKIM) for the domain so the emails do not land in spam. |
+| `ADMIN_SETUP_KEY` | A long random phrase, used once in step 6, then deleted |
+| `MAIL_HOST`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM_ADDRESS` | Needed from Phase 3 (invoice summary emails): a mailbox created in this cPanel, such as `rentaltrack@boom-lift.com.my` (**Email Accounts > Connect Devices** shows the SMTP host and port). Turn on **Email Deliverability** (SPF and DKIM) for the domain so the emails do not land in spam. |
 
 Make sure `rentaltrack/storage` and `rentaltrack/bootstrap/cache` are writable (permission 755 is normal on cPanel).
 
@@ -50,7 +51,11 @@ This sends the daily invoice summary to accounts and the service-due alerts once
 
 ## 6. First sign-in
 
-Open https://www.boom-lift.com.my/rental, enter an admin's email from the staff list, and use the emailed link. Admins then set everyone's access under **Profile > Manage team access**.
+1. Open https://www.boom-lift.com.my/rental/setup. Enter the `ADMIN_SETUP_KEY`, an admin's email from the staff list, and the password you want.
+2. Sign in at https://www.boom-lift.com.my/rental with that email and password.
+3. Delete the `ADMIN_SETUP_KEY` line from `.env`. (The setup page also closes by itself once an admin has a password.)
+4. For each person: **Profile > Manage team access > the person > Create temporary password**. The app shows a 10-character password once; pass it on in person or by WhatsApp. At first sign-in they must choose their own (at least 8 characters, letters and numbers).
+5. Forgotten passwords: an admin presses **Reset password** on that person's page. Their old password stops working and any open sign-ins end.
 
 ## Updating later
 

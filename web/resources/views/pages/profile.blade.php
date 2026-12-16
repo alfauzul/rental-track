@@ -5,6 +5,7 @@
   <div class="section" style="margin-top:-40px">
     <x-access-form :person="$person" :levels="$levels" :defaults="$defaults" :can-edit="$canEdit" />
     <div class="panel list" style="padding:4px 16px">
+      <a href="{{ route('password.edit') }}">Change password <span class="muted">›</span></a>
       @can('admin')
         <a href="{{ route('team') }}">Manage team access <span class="muted">{{ $activeCount }} active ›</span></a>
       @endcan

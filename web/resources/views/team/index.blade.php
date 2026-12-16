@@ -10,7 +10,7 @@
       @foreach ($people as $p)
         <a href="{{ route('team.show', $p) }}">
           <span>{{ $p->name }}<br><span class="muted">{{ $p->email }}</span></span>
-          <span class="muted">{{ $p->active ? Access::ROLES[$p->role] : 'Not active' }} ›</span>
+          <span class="muted">{{ $p->active ? Access::ROLES[$p->role] : 'Not active' }}{{ $p->active && ! $p->password ? ' · no password' : '' }} ›</span>
         </a>
       @endforeach
     </div>

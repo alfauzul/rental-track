@@ -50,4 +50,33 @@ class AccessController extends Controller
 
         return back()->with('saved', true);
     }
+
+    /**
+     * Admin sets a new temporary password. It is shown to the admin once, to pass on in person;
+     * the person must choose their own at next sign-in, and any open sessions of theirs end.
+     */
+    public function resetPassword(Request $request, Staff $staff)
+    {
+        if ($staff->is($request->user())) {
+            return back()->with('error', 'Change your own password from Profile > Change password.');
+        }
+        $temporary = self::temporaryPassword();
+        $staff->forceFill(['password' => $temporary, 'must_change_password' => true])->save();
+
+        return back()->with('temporary_password', $temporary);
+    }
+
+    /** 10 characters, letters and numbers, leaving out look-alikes (0/O, 1/l/I) so it is easy to read out. */
+    private static function temporaryPassword(): string
+    {
+        $chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+        do {
+            $p = '';
+            for ($i = 0; $i < 10; $i++) {
+                $p .= $chars[random_int(0, strlen($chars) - 1)];
+            }
+        } while (! preg_match('/[A-Za-z]/', $p) || ! preg_match('/\d/', $p));
+
+        return $p;
+    }
 }

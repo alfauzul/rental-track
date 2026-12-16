@@ -7,7 +7,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 
 /**
- * A person who can sign in. Sign-in is by emailed link only, so there is no password.
+ * A person who can sign in with their email and password.
+ * An admin sets a first (temporary) password; the person must change it at first sign-in.
  *
  * @property int $id
  * @property string $name
@@ -23,9 +24,16 @@ class Staff extends Authenticatable
 
     protected $fillable = ['name', 'email', 'phone', 'role', 'supervisor', 'active'];
 
+    protected $hidden = ['password'];
+
     protected function casts(): array
     {
-        return ['active' => 'boolean', 'last_login_at' => 'datetime'];
+        return [
+            'active' => 'boolean',
+            'must_change_password' => 'boolean',
+            'last_login_at' => 'datetime',
+            'password' => 'hashed',
+        ];
     }
 
     /** The staff table has no remember-me column; sessions are long-lived instead. */
