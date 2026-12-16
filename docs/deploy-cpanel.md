@@ -34,7 +34,7 @@ In File Manager, copy `rentaltrack/.env.example` to `rentaltrack/.env` and fill 
 | `APP_KEY` | Generated once (ask Claude, or run `php artisan key:generate --show` on a PC) |
 | `APP_URL` | `https://www.boom-lift.com.my/rental` |
 | `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD` | From step 2 |
-| `MAIL_HOST`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM_ADDRESS` | Needed for sign-in ("Forgot your password?" emails) and later the invoice summary: a mailbox created in this cPanel, such as `rentaltrack@boom-lift.com.my` (**Email Accounts > Connect Devices** shows the SMTP host and port). Turn on **Email Deliverability** (SPF and DKIM) for the domain so the emails do not land in spam. |
+| `MAIL_HOST`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM_ADDRESS` | Needed for sign-in ("Forgot your password?" emails) and later the invoice summary: a mailbox created in this cPanel, such as `noreply@boom-lift.com.my` (**Email Accounts > Connect Devices** shows the SMTP host and port). Turn on **Email Deliverability** (SPF and DKIM) for the domain so the emails do not land in spam. |
 
 Make sure `rentaltrack/storage` and `rentaltrack/bootstrap/cache` are writable (permission 755 is normal on cPanel).
 
