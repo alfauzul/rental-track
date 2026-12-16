@@ -249,3 +249,5 @@ a.row { color: inherit; }
 dialog.sheet { border: 0; border-radius: 20px; padding: 20px; width: min(420px, calc(100vw - 32px)); background: var(--card); color: var(--ink); box-shadow: var(--shadow); }
 dialog.sheet::backdrop { background: rgba(10, 20, 40, 0.45); }
 dialog.sheet h2 { margin: 0; font-size: 18px; }
+.seg.yes-no { align-self: flex-start; }
+.seg.yes-no label { padding: 0 14px; font-size: 13px; }

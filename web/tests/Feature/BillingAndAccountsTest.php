@@ -111,11 +111,21 @@ class BillingAndAccountsTest extends TestCase
         $acc = $this->person('accounts');
 
         $this->actingAs($acc)->get('/accounts')->assertOk()->assertSee($job->machine->unit_id)->assertSee('Due today');
-        $this->actingAs($acc)->get("/accounts/{$line->id}")->assertOk()->assertSee('Record invoice');
+        $this->actingAs($acc)->get("/accounts/{$line->id}")->assertOk()->assertSee('Save invoice');
 
-        $this->actingAs($acc)->from("/accounts/{$line->id}")->post("/accounts/{$line->id}/invoice", [])->assertSessionHasErrors(['invoice_no', 'invoiced_amount']);
+        $this->actingAs($acc)->from("/accounts/{$line->id}")->post("/accounts/{$line->id}/invoice", ['invoiced' => '1'])->assertSessionHasErrors(['invoice_no', 'invoiced_amount']);
+
+        // Made but not issued yet: saved, still in To invoice.
         $this->actingAs($acc)->from("/accounts/{$line->id}")->post("/accounts/{$line->id}/invoice", [
-            'invoice_no' => 'TIV1226/099', 'invoice_date' => today()->subDays(40)->toDateString(), 'invoiced_amount' => '3000', 'payment_term_days' => '30',
+            'invoiced' => '0', 'invoice_no' => 'TIV1226/099', 'invoiced_amount' => '3000', 'remarks' => 'RENTAL PERIOD: 1 MONTH',
+        ])->assertSessionHas('status');
+        $this->assertFalse($line->fresh()->invoiced);
+        $this->assertNull($line->fresh()->invoice_first_at);
+        $this->assertSame('RENTAL PERIOD: 1 MONTH', $line->fresh()->remarks);
+        $this->actingAs($acc)->get('/accounts')->assertSee('Not issued · TIV1226/099');
+
+        $this->actingAs($acc)->from("/accounts/{$line->id}")->post("/accounts/{$line->id}/invoice", [
+            'invoiced' => '1', 'invoice_no' => 'TIV1226/099', 'invoice_date' => today()->subDays(40)->toDateString(), 'invoiced_amount' => '3000', 'payment_term_days' => '30',
         ])->assertRedirect("/accounts/{$line->id}");
         $this->actingAs($acc)->get('/accounts?tab=payment_overdue')->assertSee('TIV1226/099');
 
@@ -124,13 +134,13 @@ class BillingAndAccountsTest extends TestCase
         $this->actingAs($acc)->get('/accounts?tab=payment_received')->assertSee('TIV1226/099')->assertSee('CN RM 200.00');
         $this->assertEquals(2800, DB::table('invoice_status')->where('id', $line->id)->value('net_amount'));
 
-        $this->actingAs($acc)->post("/accounts/{$line->id}/clear/invoice")->assertSessionHas('error'); // payment first
+        $this->actingAs($acc)->post("/accounts/{$line->id}/invoice", ['invoiced' => '0', 'invoice_no' => 'TIV1226/099'])->assertSessionHas('error'); // payment first
         $this->actingAs($acc)->post("/accounts/{$line->id}/clear/payment");
-        $this->actingAs($acc)->post("/accounts/{$line->id}/clear/invoice");
+        $this->actingAs($acc)->post("/accounts/{$line->id}/invoice", ['invoiced' => '0', 'invoice_no' => 'TIV1226/099']);
         $this->assertFalse($line->fresh()->invoiced);
 
         $sales = $this->person('sales'); // view only on accounts
-        $this->actingAs($sales)->get("/accounts/{$line->id}")->assertOk()->assertDontSee('Record invoice');
+        $this->actingAs($sales)->get("/accounts/{$line->id}")->assertOk()->assertDontSee('Save invoice');
         $this->actingAs($sales)->post("/accounts/{$line->id}/invoice", ['invoice_no' => 'X'])->assertForbidden();
         $this->actingAs($this->person('logistics'))->get('/accounts')->assertForbidden();
     }
@@ -211,9 +221,9 @@ class BillingAndAccountsTest extends TestCase
         $acc = $this->person('accounts');
 
         $this->travelTo(CarbonImmutable::parse('2027-01-07 10:00'));
-        $this->actingAs($acc)->post("/accounts/{$line->id}/invoice", ['invoice_no' => 'TIV0127/001', 'invoice_date' => '2027-01-07', 'invoiced_amount' => '3000']);
+        $this->actingAs($acc)->post("/accounts/{$line->id}/invoice", ['invoiced' => '1', 'invoice_no' => 'TIV0127/001', 'invoice_date' => '2027-01-07', 'invoiced_amount' => '3000']);
         $this->travelTo(CarbonImmutable::parse('2027-01-09 11:00'));
-        $this->actingAs($acc)->post("/accounts/{$line->id}/invoice", ['invoice_no' => 'TIV0127/001R', 'invoice_date' => '2027-01-07', 'invoiced_amount' => '3000']);
+        $this->actingAs($acc)->post("/accounts/{$line->id}/invoice", ['invoiced' => '1', 'invoice_no' => 'TIV0127/001R', 'invoice_date' => '2027-01-07', 'invoiced_amount' => '3000']);
         $line->refresh();
         $this->assertSame('2027-01-07 10:00', $line->invoice_first_at->format('Y-m-d H:i'), 'first record kept');
         $this->assertSame('2027-01-09 11:00', $line->invoice_updated_at->format('Y-m-d H:i'));

@@ -56,21 +56,39 @@ class AccountsController extends Controller
         return response()->download($path, MonthlyReport::fileName($month))->deleteFileAfterSend();
     }
 
+    /**
+     * Saves the invoice details. "Invoiced? No" keeps them as a draft (the invoice is made but not yet
+     * issued to the customer): the line stays in To invoice. "Yes" moves it on to awaiting payment.
+     */
     public function invoice(Request $request, BillingLine $line)
     {
         abort_if($line->deleted_at, 404);
+        $issued = $request->input('invoiced') === '1';
         $data = $request->validate([
-            'invoice_no' => ['required', 'string', 'max:255'],
-            'invoice_date' => ['required', 'date'],
-            'invoiced_amount' => ['required', 'numeric', 'min:0', 'max:99999999'],
+            'invoiced' => ['required', 'in:0,1'],
+            'invoice_no' => [$issued ? 'required' : 'nullable', 'string', 'max:255'],
+            'invoice_date' => [$issued ? 'required' : 'nullable', 'date'],
+            'invoiced_amount' => [$issued ? 'required' : 'nullable', 'numeric', 'min:0', 'max:99999999'],
             'payment_term_days' => ['nullable', 'integer', 'min:0', 'max:365'],
-        ], ['invoice_no.required' => 'Enter the invoice number.', 'invoiced_amount.required' => 'Enter the invoiced amount.']);
-        $line->update($data + [
-            'invoiced' => true, 'invoiced_by' => $request->user()->name, 'updated_by' => $request->user()->name,
-            'invoice_updated_at' => now(), 'invoice_first_at' => $line->invoice_first_at ?? now(),
+            'remarks' => ['nullable', 'string', 'max:2000'],
+        ], [
+            'invoiced.required' => 'Choose Yes or No for Invoiced?',
+            'invoice_no.required' => 'Enter the invoice number.', 'invoiced_amount.required' => 'Enter the invoiced amount.',
+            'invoice_date.required' => 'Enter the invoice date.',
         ]);
+        if (! $issued && $line->payment_received) {
+            return back()->withInput()->with('error', 'A payment is recorded on this line. Clear the payment first.');
+        }
 
-        return back()->with('status', 'Invoice '.$data['invoice_no'].' recorded.');
+        $line->update(array_merge($data, [
+            'invoiced' => $issued, 'invoiced_by' => $request->user()->name, 'updated_by' => $request->user()->name,
+            'invoice_updated_at' => now(),
+            'invoice_first_at' => $line->invoice_first_at ?? ($issued ? now() : null),
+        ]));
+
+        return back()->with('status', $issued
+            ? 'Invoice '.$data['invoice_no'].' recorded as issued.'
+            : 'Saved. Not issued yet, so it stays in To invoice.');
     }
 
     public function payment(Request $request, BillingLine $line)
@@ -98,7 +116,7 @@ class AccountsController extends Controller
         return back()->with('status', 'Credit note '.$data['cn_no'].' recorded.');
     }
 
-    /** Takes back a step recorded by mistake: the payment, the credit note, or the invoice (only once no payment is recorded). */
+    /** Takes back a step recorded by mistake: the payment or the credit note. (An invoice is taken back with Invoiced? No.) */
     public function clear(Request $request, BillingLine $line, string $what)
     {
         abort_if($line->deleted_at, 404);
@@ -109,12 +127,6 @@ class AccountsController extends Controller
                 break;
             case 'cn':
                 $line->update(['cn_issued' => false, 'cn_no' => null, 'cn_date' => null, 'cn_amount' => null] + $by);
-                break;
-            case 'invoice':
-                if ($line->payment_received) {
-                    return back()->with('error', 'Clear the payment first.');
-                }
-                $line->update(['invoiced' => false, 'invoice_no' => null, 'invoice_date' => null, 'invoiced_amount' => null, 'invoiced_by' => null, 'invoice_updated_at' => null] + $by);
                 break;
             default:
                 abort(404);

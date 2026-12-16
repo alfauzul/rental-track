@@ -57,6 +57,7 @@
           </div>
           <div class="chips">
             <span @class(['chip', 'orange' => $late || $tab === 'payment_overdue', 'green' => $tab === 'payment_received'])>{{ $when }}</span>
+            @if (! $l->invoiced && $l->invoice_no)<span class="chip">Not issued · {{ $l->invoice_no }}</span>@endif
             @if ($l->cn_issued)<span class="chip grey">CN RM {{ number_format((float) $l->cn_amount, 2) }}</span>@endif
           </div>
         </a>

@@ -21,36 +21,45 @@
           <dt>To invoice</dt><dd><strong>{{ $rm($l->amount_to_invoice) }}</strong></dd>
           <dt>Stage</dt><dd><span class="chip {{ $l->stageClass() }}">{{ InvoiceLine::STAGES[$l->stage] ?? $l->stage }}</span></dd>
           @if ($l->cn_issued)<dt>Net</dt><dd>{{ $rm($l->net_amount) }}</dd>@endif
-          @if ($job)<dt>Job</dt><dd><a href="{{ route('rental.show', $job) }}" class="link">{{ $job->number() }}</a> · {{ \App\Models\RentalJob::day($job->start_date) }} – {{ $d($job->end_date) }}</dd>@endif
           @if ($l->remarks)<dt>Remarks</dt><dd>{{ $l->remarks }}</dd>@endif
+          @if ($job)<dt>Job</dt><dd><a href="{{ route('rental.show', $job) }}" class="link">{{ $job->number() }}</a> · {{ \App\Models\RentalJob::day($job->start_date) }} – {{ $d($job->end_date) }}</dd>@endif
         </dl>
         @unless ($l->glide_row_id)<p class="muted" style="margin:0;font-size:13px">Made by the app's billing rules. Until it is invoiced it follows changes to the job.</p>@endunless
       </div>
 
       <div class="panel">
         <h2>Invoice</h2>
-        @if ($l->invoiced)
+        @if ($l->invoiced || $l->invoice_no)
+          @unless ($l->invoiced)<p class="notice warn">Invoice made but not issued to the customer yet.</p>@endunless
           <dl class="facts">
             <dt>Invoice no.</dt><dd><strong>{{ $l->invoice_no ?: '–' }}</strong></dd>
             <dt>Date</dt><dd>{{ $d($l->invoice_date) }}</dd>
             <dt>Amount</dt><dd>{{ $rm($l->invoiced_amount) }}</dd>
             <dt>Payment term</dt><dd>{{ $l->payment_term_days !== null ? $l->payment_term_days.' days' : '–' }}</dd>
-            <dt>Pay by</dt><dd>{{ $d($l->payment_due_date) }}</dd>
+            @if ($l->invoiced)<dt>Pay by</dt><dd>{{ $d($l->payment_due_date) }}</dd>@endif
             <dt>By</dt><dd>{{ $l->invoiced_by ?: '–' }}</dd>
           </dl>
         @endif
         @if ($canEdit)
+          @php $issued = old('invoiced', $l->invoiced ? '1' : ($l->invoice_no ? '0' : '1')); @endphp
           <form method="post" action="{{ route('accounts.invoice', $l->id) }}" class="form" novalidate>
             @csrf
+            <div class="field">Invoiced?
+              <div class="seg yes-no" role="radiogroup" aria-label="Invoiced?">
+                <label><input type="radio" name="invoiced" value="1" @checked($issued === '1')><span>Yes, issued</span></label>
+                <label><input type="radio" name="invoiced" value="0" @checked($issued === '0')><span>No, not yet</span></label>
+              </div>
+              <small class="hint">Choose No if the invoice is made but not yet sent to the customer. It stays in To invoice.</small>
+            </div>
             <div class="field-grid">
-              <label class="field">Invoice no.<input name="invoice_no" value="{{ old('invoice_no', $l->invoice_no) }}" required autocomplete="off" placeholder="e.g. TIV1226/001"></label>
-              <label class="field">Invoice date<input type="date" name="invoice_date" value="{{ old('invoice_date', ($l->invoice_date ?? today())->format('Y-m-d')) }}" required></label>
-              <label class="field">Amount (RM)<input type="number" step="0.01" min="0" name="invoiced_amount" value="{{ old('invoiced_amount', $l->invoiced_amount ?? $l->amount_to_invoice) }}" required></label>
+              <label class="field">Invoice no.<input name="invoice_no" value="{{ old('invoice_no', $l->invoice_no) }}" autocomplete="off" placeholder="e.g. TIV1226/001"></label>
+              <label class="field">Invoice date<input type="date" name="invoice_date" value="{{ old('invoice_date', ($l->invoice_date ?? today())->format('Y-m-d')) }}"></label>
+              <label class="field">Amount (RM)<input type="number" step="0.01" min="0" name="invoiced_amount" value="{{ old('invoiced_amount', $l->invoiced_amount ?? $l->amount_to_invoice) }}"></label>
               <label class="field">Payment term (days)<input type="number" min="0" max="365" name="payment_term_days" value="{{ old('payment_term_days', $l->payment_term_days ?? $job?->client?->payment_term_days ?? 30) }}"></label>
             </div>
+            <label class="field">Remarks<textarea name="remarks" rows="2" maxlength="2000" placeholder="e.g. RENTAL PERIOD: 16/12/2026 TO 15/01/2027 (1 MONTH)">{{ old('remarks', $l->remarks) }}</textarea></label>
             <div class="form-actions plain">
-              @if ($l->invoiced && ! $l->payment_received)<button class="btn ghost" formaction="{{ route('accounts.clear', [$l->id, 'invoice']) }}" onclick="return confirm('Clear this invoice? The line goes back to To invoice.')">Clear invoice</button>@endif
-              <button class="btn" type="submit">{{ $l->invoiced ? 'Save invoice' : 'Record invoice' }}</button>
+              <button class="btn" type="submit">Save invoice</button>
             </div>
           </form>
         @elseif (! $l->invoiced)
