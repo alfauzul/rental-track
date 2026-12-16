@@ -7,6 +7,7 @@ use App\Http\Controllers\LoginController;
 use App\Http\Controllers\MovementController;
 use App\Http\Controllers\PasswordResetController;
 use App\Http\Controllers\RentalController;
+use App\Http\Controllers\SettingsController;
 use Illuminate\Support\Facades\Route;
 
 Route::middleware('guest')->group(function () {
@@ -64,6 +65,10 @@ Route::middleware('auth')->group(function () {
     Route::get('/soon', fn () => app(HomeController::class)->soon())->name('soon');
 
     Route::middleware('can:admin')->group(function () {
+        Route::get('/settings/accounts', [SettingsController::class, 'edit'])->name('settings.accounts');
+        Route::post('/settings/accounts', [SettingsController::class, 'update'])->name('settings.accounts.update');
+        Route::post('/settings/accounts/test/{which}', [SettingsController::class, 'test'])->whereIn('which', ['daily', 'monthly'])
+            ->middleware('throttle:6,1')->name('settings.accounts.test');
         Route::get('/team', [AccessController::class, 'team'])->name('team');
         Route::get('/team/new', [AccessController::class, 'create'])->name('team.create');
         Route::post('/team', [AccessController::class, 'store'])->name('team.store');

@@ -4,10 +4,14 @@ namespace Tests\Feature;
 
 use App\Billing\Billing;
 use App\Billing\DailySummary;
+use App\Billing\MonthlySummary;
+use App\Mail\InvoiceSummary;
+use App\Mail\MonthlyInvoiceSummary;
 use App\Models\BillingLine;
 use App\Models\Machine;
 use App\Models\RentalJob;
 use App\Models\Staff;
+use App\Support\Settings;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Mail\Mailable;
@@ -146,5 +150,54 @@ class BillingAndAccountsTest extends TestCase
         $this->assertSame(['accounts@equip-inc.com'], DailySummary::recipients());
         $this->artisan('billing:daily')->assertSuccessful();
         Mail::assertSent(Mailable::class, fn ($mail) => $mail->hasTo('accounts@equip-inc.com'));
+    }
+
+    public function test_admin_sets_invoice_emails_and_others_cannot(): void
+    {
+        Mail::fake();
+        Settings::flush();
+        $admin = $this->person('admin');
+        $this->actingAs($admin)->get('/settings/accounts')->assertOk()->assertSee('Daily invoice notification')->assertSee('Monthly invoice summary');
+
+        $this->actingAs($admin)->from('/settings/accounts')->post('/settings/accounts', ['daily_on' => '1', 'daily_to' => 'a@equip-inc.com; not-an-email'])
+            ->assertSessionHasErrors('daily_to');
+        $this->actingAs($admin)->from('/settings/accounts')->post('/settings/accounts', ['monthly_on' => '1', 'monthly_to' => ''])
+            ->assertSessionHasErrors('monthly_to');
+        $this->actingAs($admin)->post('/settings/accounts', [
+            'daily_on' => '1', 'daily_to' => ' A@equip-inc.com ;b@equip-inc.com;', 'monthly_on' => '1', 'monthly_to' => 'boss@equip-inc.com',
+        ])->assertRedirect('/settings/accounts');
+        Settings::flush();
+        $this->assertSame(['a@equip-inc.com', 'b@equip-inc.com'], DailySummary::recipients());
+        $this->assertSame(['boss@equip-inc.com'], MonthlySummary::recipients());
+
+        $this->actingAs($admin)->from('/settings/accounts')->post('/settings/accounts/test/monthly')->assertSessionHas('status');
+        Mail::assertSent(MonthlyInvoiceSummary::class, fn ($m) => $m->hasTo('boss@equip-inc.com'));
+        $this->actingAs($admin)->from('/settings/accounts')->post('/settings/accounts/test/daily')->assertSessionHas('status');
+        Mail::assertSent(InvoiceSummary::class, fn ($m) => $m->hasTo('a@equip-inc.com') && $m->hasTo('b@equip-inc.com'));
+
+        // Switched off: the morning run sends neither.
+        $this->actingAs($admin)->post('/settings/accounts', ['daily_to' => 'a@equip-inc.com', 'monthly_to' => 'boss@equip-inc.com']);
+        Settings::flush();
+        Mail::fake();
+        $this->artisan('billing:daily --monthly')->assertSuccessful();
+        Mail::assertNothingSent();
+
+        $acc = $this->person('accounts');
+        $this->actingAs($acc)->get('/settings/accounts')->assertForbidden();
+        $this->actingAs($acc)->post('/settings/accounts', ['daily_to' => 'x@y.com'])->assertForbidden();
+    }
+
+    public function test_monthly_summary_counts_last_month(): void
+    {
+        $job = $this->job(['start_date' => '2027-01-05', 'end_date' => '2027-03-04']);
+        Billing::sync($job, CarbonImmutable::parse('2027-02-10'));
+        $lines = BillingLine::where('job_id', $job->id)->orderBy('period_start')->get();
+        $lines[0]->update(['invoiced' => true, 'invoice_no' => 'A', 'invoice_date' => '2027-01-06', 'invoiced_amount' => 3000, 'payment_received' => true, 'payment_date' => '2027-01-20']);
+        $lines[1]->update(['invoiced' => true, 'invoice_no' => 'B', 'invoice_date' => '2027-02-05', 'invoiced_amount' => 3000]);
+        $d = MonthlySummary::data(CarbonImmutable::parse('2027-01-01'));
+        $this->assertGreaterThanOrEqual(1, $d['invoiced']['n']);
+        $this->assertGreaterThanOrEqual(3000, $d['paid']['total']);
+        $html = (new MonthlyInvoiceSummary($d))->render();
+        $this->assertStringContainsString('January 2027', $html);
     }
 }

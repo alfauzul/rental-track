@@ -2,6 +2,7 @@
 
 use App\Billing\Billing;
 use App\Billing\DailySummary;
+use App\Billing\MonthlySummary;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
@@ -10,13 +11,19 @@ Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
 })->purpose('Display an inspiring quote');
 
-// Every morning (Plesk scheduled task at 8:00 AM): make the day's billing lines, then email accounts.
-Artisan::command('billing:daily {--no-email : Only make the billing lines}', function () {
+// Every morning (Plesk scheduled task at 8:00 AM): make the day's billing lines, then the emails
+// that Account settings has switched on: the daily summary, and on the 1st the monthly summary.
+Artisan::command('billing:daily {--no-email : Only make the billing lines} {--monthly : Send the monthly summary today too}', function () {
     $added = Billing::syncAll();
     Cache::put('billing-sync:'.today()->toDateString(), true, now()->endOfDay());
     $this->info("Billing lines added: $added");
-    if (! $this->option('no-email')) {
-        $sent = DailySummary::send();
-        $this->info($sent ? "Invoice summary sent to $sent people." : 'No summary sent (nothing to invoice, or nobody to send to).');
+    if ($this->option('no-email')) {
+        return;
     }
-})->purpose('Make today\'s billing lines and send the Invoice Summary for Today email');
+    $sent = DailySummary::send();
+    $this->info($sent ? "Invoice summary sent to $sent people." : 'No daily summary sent (switched off, nothing to invoice, or nobody to send to).');
+    if (today()->day === 1 || $this->option('monthly')) {
+        $sent = MonthlySummary::send();
+        $this->info($sent ? "Monthly summary sent to $sent people." : 'No monthly summary sent (switched off or no addresses).');
+    }
+})->purpose('Make today\'s billing lines and send the invoice summary emails');

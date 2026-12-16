@@ -8,6 +8,7 @@
       <a href="{{ route('password.edit') }}">Change password <span class="muted">›</span></a>
       @can('admin')
         <a href="{{ route('team') }}">Manage team access <span class="muted">{{ $activeCount }} active ›</span></a>
+        <a href="{{ route('settings.accounts') }}">Account settings <span class="muted">Invoice emails ›</span></a>
       @endcan
       <form method="post" action="{{ route('logout') }}">
         @csrf
