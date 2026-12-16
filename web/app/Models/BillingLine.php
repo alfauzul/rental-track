@@ -21,7 +21,7 @@ class BillingLine extends Model
     {
         return [
             'due_date' => 'date', 'period_start' => 'date', 'period_end' => 'date', 'invoice_date' => 'date',
-            'payment_date' => 'date', 'cn_date' => 'date', 'deleted_at' => 'datetime',
+            'payment_date' => 'date', 'cn_date' => 'date', 'invoice_first_at' => 'datetime', 'invoice_updated_at' => 'datetime', 'payment_updated_at' => 'datetime', 'deleted_at' => 'datetime',
             'invoiced' => 'boolean', 'payment_received' => 'boolean', 'cn_issued' => 'boolean',
         ];
     }

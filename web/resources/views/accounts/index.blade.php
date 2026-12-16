@@ -6,7 +6,20 @@
     $due = $counts['to_be_invoiced'] ?? null;
     $over = $counts['payment_overdue'] ?? null;
   @endphp
-  <x-page-header title="Invoices" :sub="($due->n ?? 0).' to invoice · '.($over->n ?? 0).' payment overdue'" />
+  <x-page-header title="Invoices" :sub="($due->n ?? 0).' to invoice · '.($over->n ?? 0).' payment overdue'">
+    <a href="#report" class="btn white small" onclick="document.getElementById('report').showModal(); return false;">Monthly report</a>
+  </x-page-header>
+  <dialog id="report" class="sheet">
+    <form method="get" action="{{ route('accounts.report') }}" class="form">
+      <h2>Monthly report</h2>
+      <p class="muted" style="margin:0">Every billing line due in the month, as an Excel file (same columns as the Glide report).</p>
+      <label class="field">Month<input type="month" name="month" value="{{ today()->subMonthNoOverflow()->format('Y-m') }}" max="{{ today()->format('Y-m') }}" required></label>
+      <div class="form-actions plain">
+        <button class="btn ghost" type="button" onclick="this.closest('dialog').close()">Cancel</button>
+        <button class="btn" type="submit" onclick="setTimeout(() => this.closest('dialog').close(), 300)">Download</button>
+      </div>
+    </form>
+  </dialog>
   <div class="section lift">
     <form class="search card-search" action="{{ route('accounts') }}" role="search">
       <input type="hidden" name="tab" value="{{ $tab }}">

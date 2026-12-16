@@ -246,3 +246,6 @@ form.inline { display: inline; margin: 0; }
 a.row { color: inherit; }
 .link { color: var(--brand-ink); font-weight: 600; }
 .job-meta strong { color: var(--ink); }
+dialog.sheet { border: 0; border-radius: 20px; padding: 20px; width: min(420px, calc(100vw - 32px)); background: var(--card); color: var(--ink); box-shadow: var(--shadow); }
+dialog.sheet::backdrop { background: rgba(10, 20, 40, 0.45); }
+dialog.sheet h2 { margin: 0; font-size: 18px; }

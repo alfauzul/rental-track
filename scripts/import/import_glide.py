@@ -402,6 +402,8 @@ class Importer:
                 payment_term_days=int(num(r.get("Payment Term, Days")) or 0) or None,
                 payment_received=b(r.get("Payment Received")), payment_date=d(r.get("Actual Payment Received Date")),
                 payment_received_by=s(r.get("Payment Received By")), payment_remarks=s(r.get("Payment Received Remarks")),
+                invoice_first_at=ts(r.get("Invoice Date First Update")), invoice_updated_at=ts(r.get("Invoiced Date Update")),
+                payment_updated_at=ts(r.get("Payment Received Update Date")),
                 cn_issued=b(r.get("CN?")), cn_amount=cn_amount, cn_no=s(r.get("CN Number")), cn_date=d(r.get("CN Actual Date")),
                 remarks=s(r.get("Remarks")), glide_row_id=s(r.get("🔒 Row ID")), deleted_at=deleted(r),
                 deleted_by=s(r.get("Delete By")), updated_by=s(r.get("Last Update by:")),

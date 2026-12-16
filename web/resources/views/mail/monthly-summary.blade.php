@@ -2,7 +2,7 @@
 <!DOCTYPE html>
 <html><body style="font-family:Arial,Helvetica,sans-serif;color:#1d2433;font-size:14px;line-height:1.45">
   <h2 style="margin:0 0 4px;color:#1f5bc8">Monthly Invoice Summary</h2>
-  <p style="margin:0 0 16px;color:#5b6475">{{ $month->format('F Y') }}</p>
+  <p style="margin:0 0 16px;color:#5b6475">{{ $month->format('F Y') }} · the full list of lines due this month is attached ({{ \App\Billing\MonthlyReport::fileName($month) }}).</p>
   <table cellpadding="8" cellspacing="0" style="border-collapse:collapse;width:100%;max-width:560px">
     <tr style="background:#eef3fd;text-align:left"><th>In {{ $month->format('F') }}</th><th style="text-align:right">Lines</th><th style="text-align:right">Amount</th></tr>
     <tr style="border-bottom:1px solid #e3e7ef"><td>Invoiced</td><td style="text-align:right">{{ $invoiced['n'] }}</td><td style="text-align:right">{{ $rm($invoiced['total']) }}</td></tr>

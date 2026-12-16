@@ -4,10 +4,12 @@ namespace Tests\Feature;
 
 use App\Billing\Billing;
 use App\Billing\DailySummary;
+use App\Billing\MonthlyReport;
 use App\Billing\MonthlySummary;
 use App\Mail\InvoiceSummary;
 use App\Mail\MonthlyInvoiceSummary;
 use App\Models\BillingLine;
+use App\Models\InvoiceLine;
 use App\Models\Machine;
 use App\Models\RentalJob;
 use App\Models\Staff;
@@ -199,5 +201,32 @@ class BillingAndAccountsTest extends TestCase
         $this->assertGreaterThanOrEqual(3000, $d['paid']['total']);
         $html = (new MonthlyInvoiceSummary($d))->render();
         $this->assertStringContainsString('January 2027', $html);
+    }
+
+    public function test_monthly_report_spreadsheet_and_record_times(): void
+    {
+        $job = $this->job(['start_date' => '2027-01-05', 'end_date' => '2027-03-04']);
+        Billing::sync($job, CarbonImmutable::parse('2027-01-05'));
+        $line = BillingLine::where('job_id', $job->id)->firstOrFail();
+        $acc = $this->person('accounts');
+
+        $this->travelTo(CarbonImmutable::parse('2027-01-07 10:00'));
+        $this->actingAs($acc)->post("/accounts/{$line->id}/invoice", ['invoice_no' => 'TIV0127/001', 'invoice_date' => '2027-01-07', 'invoiced_amount' => '3000']);
+        $this->travelTo(CarbonImmutable::parse('2027-01-09 11:00'));
+        $this->actingAs($acc)->post("/accounts/{$line->id}/invoice", ['invoice_no' => 'TIV0127/001R', 'invoice_date' => '2027-01-07', 'invoiced_amount' => '3000']);
+        $line->refresh();
+        $this->assertSame('2027-01-07 10:00', $line->invoice_first_at->format('Y-m-d H:i'), 'first record kept');
+        $this->assertSame('2027-01-09 11:00', $line->invoice_updated_at->format('Y-m-d H:i'));
+        $this->travelBack();
+
+        $l = InvoiceLine::find($line->id);
+        $this->assertSame(2, MonthlyReport::duration($l)); // due 5 Jan, first invoiced 7 Jan
+
+        $res = $this->actingAs($acc)->get('/accounts/report?month=2027-01');
+        $res->assertOk()->assertDownload('Monthly_Report_Jan2027.xlsx');
+        $this->actingAs($this->person('logistics'))->get('/accounts/report?month=2027-01')->assertForbidden();
+
+        $mail = new MonthlyInvoiceSummary(MonthlySummary::data(CarbonImmutable::parse('2027-01-01')));
+        $this->assertCount(1, $mail->attachments());
     }
 }

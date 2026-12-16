@@ -265,6 +265,9 @@ CREATE TABLE invoice_lines (
   payment_date      DATE,
   payment_received_by VARCHAR(255),
   payment_remarks   TEXT,
+  invoice_first_at  DATETIME,                -- when the invoice was first recorded (Glide "Invoice Date First Update")
+  invoice_updated_at DATETIME,               -- last time the invoice details were saved ("Invoiced Date Update")
+  payment_updated_at DATETIME,               -- when the payment was recorded ("Payment Received Update Date")
   cn_issued         BOOLEAN NOT NULL DEFAULT FALSE,
   cn_amount         DECIMAL(12,2),
   cn_no             VARCHAR(255),

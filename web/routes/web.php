@@ -51,6 +51,7 @@ Route::middleware('auth')->group(function () {
     // Accounts: invoices and payments (module "accounts")
     Route::middleware('module:accounts')->group(function () {
         Route::get('/accounts', [AccountsController::class, 'index'])->name('accounts');
+        Route::get('/accounts/report', [AccountsController::class, 'report'])->name('accounts.report');
         Route::get('/accounts/{line}', [AccountsController::class, 'show'])->whereNumber('line')->name('accounts.show');
         Route::middleware('module:accounts,edit')->group(function () {
             Route::post('/accounts/{line}/invoice', [AccountsController::class, 'invoice'])->name('accounts.invoice');
