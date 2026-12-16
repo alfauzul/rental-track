@@ -170,18 +170,18 @@ class RentalController extends Controller
     }
 
     public const SWAP_WARNING = 'This action will end the rental of the current machine until today, and set a new rental for the '
-        .'replacement machine, with start date is the same as the swap date, and the end date follows the end date of the current rental job.';
+        .'replacement machine, with start date is the day after the swap date, and the end date follows the end date of the current rental job.';
 
     /** Machine swap after a breakdown: step 1 is the warning to acknowledge, step 2 picks the replacement. */
     public function swapForm(Request $request, RentalJob $job)
     {
         abort_if($job->deleted_at || ! $this->canSwap($job), 404);
         $job->load('machine', 'client');
-        $date = today()->max($job->start_date)->min($job->end_date);
+        $date = today()->max($job->start_date)->min($job->end_date->copy()->subDay());
 
         return view('rental.swap', [
             'job' => $job, 'date' => $date, 'acknowledged' => $request->boolean('ack'),
-            'machines' => $request->boolean('ack') ? $this->readyMachines($job, $date) : collect(),
+            'machines' => $request->boolean('ack') ? $this->readyMachines($job, $date->copy()->addDay()) : collect(),
         ]);
     }
 
@@ -189,16 +189,16 @@ class RentalController extends Controller
     {
         abort_if($job->deleted_at || ! $this->canSwap($job), 404);
         $data = $request->validate([
-            'swap_date' => ['required', 'date', 'after_or_equal:'.$job->start_date->toDateString(), 'before_or_equal:'.$job->end_date->toDateString()],
+            'swap_date' => ['required', 'date', 'after_or_equal:'.$job->start_date->toDateString(), 'before:'.$job->end_date->toDateString()],
             'machine_id' => ['required', 'integer'],
             'reason' => ['nullable', 'string', 'max:500'],
         ], [
             'machine_id.required' => 'Pick the replacement machine.',
             'swap_date.after_or_equal' => 'The swap date must be within the rental period.',
-            'swap_date.before_or_equal' => 'The swap date must be within the rental period.',
+            'swap_date.before' => 'The swap date must be before the last day of the rental, so the replacement has at least one day.',
         ]);
         $date = CarbonImmutable::parse($data['swap_date']);
-        $new = $this->readyMachines($job, $date)->firstWhere('id', (int) $data['machine_id']);
+        $new = $this->readyMachines($job, $date->addDay())->firstWhere('id', (int) $data['machine_id']);
         if (! $new) {
             throw ValidationException::withMessages(['machine_id' => 'That machine is not rental-ready for these dates. Pick another from the list.']);
         }
@@ -213,9 +213,11 @@ class RentalController extends Controller
             $originalDemob = $job->demob_date?->toDateString();
 
             $replacement = $job->replicate(['glide_row_id', 'last_alert_date', 'created_at', 'updated_at', 'deleted_at', 'deleted_by', 'mob_date', 'demob_date']);
+            // The broken-down machine is billed up to and including the swap date; the replacement from the next day.
+            $start = $date->addDay()->toDateString();
             $replacement->fill([
-                'machine_id' => $new->id, 'start_date' => $date->toDateString(), 'end_date' => $originalEnd,
-                'mob_date' => $date->toDateString(), 'demob_date' => max($originalDemob ?? $originalEnd, $date->toDateString()),
+                'machine_id' => $new->id, 'start_date' => $start, 'end_date' => $originalEnd,
+                'mob_date' => $date->toDateString(), 'demob_date' => max($originalDemob ?? $originalEnd, $start),
                 'replaced_job_id' => $job->id, 'created_by' => $by, 'updated_by' => $by,
             ])->save();
 
@@ -241,7 +243,7 @@ class RentalController extends Controller
 
     private function canSwap(RentalJob $job): bool
     {
-        return $job->status === 'confirmed' && $job->end_date->gte(today()->subDays(31));
+        return $job->status === 'confirmed' && $job->end_date->gt($job->start_date) && $job->end_date->gte(today()->subDays(31));
     }
 
     /** Rental-ready machines for the rest of the job: in the fleet, not overdue for service, free from the swap date to the end date. */

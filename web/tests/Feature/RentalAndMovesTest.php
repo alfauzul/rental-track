@@ -215,7 +215,7 @@ class RentalAndMovesTest extends TestCase
         $line = BillingLine::where('job_id', $job->id)->firstOrFail();
         $line->update(['invoiced' => true, 'invoice_no' => 'TIV-SWAP', 'invoiced_amount' => 2800]);
 
-        $this->actingAs($sales)->get("/rental/{$job->id}/swap")->assertOk()->assertSee('This action will end the rental of the current machine until today')->assertSee('Acknowledge');
+        $this->actingAs($sales)->get("/rental/{$job->id}/swap")->assertOk()->assertSee('with start date is the day after the swap date')->assertSee('Acknowledge');
         $this->actingAs($sales)->get("/rental/{$job->id}/swap?ack=1")->assertOk()->assertSee($spare->unit_id)->assertDontSee($overdue->unit_id)->assertDontSee('<option value="'.$broken->id.'"', false);
         $this->actingAs($this->person('logistics'))->get("/rental/{$job->id}/swap")->assertForbidden();
         $this->actingAs($sales)->from("/rental/{$job->id}/swap?ack=1")->post("/rental/{$job->id}/swap", ['swap_date' => today()->toDateString(), 'machine_id' => $overdue->id])
@@ -226,11 +226,13 @@ class RentalAndMovesTest extends TestCase
         $job->refresh();
         $this->assertSame(today()->toDateString(), $job->end_date->toDateString());
         $this->assertSame($spare->id, $new->machine_id);
-        $this->assertSame(today()->toDateString(), $new->start_date->toDateString());
+        $this->assertSame(today()->addDay()->toDateString(), $new->start_date->toDateString(), 'replacement billed from the day after the swap');
         $this->assertSame(today()->addDays(20)->toDateString(), $new->end_date->toDateString());
         $this->assertSame([$job->client_id, '2800.00', 'Site A'], [$new->client_id, $new->rate, $new->site_name]);
         $this->assertSame(today()->toDateString(), $job->movements()->where('kind', 'demob')->first()->planned_date->toDateString());
-        $this->assertSame(today()->toDateString(), $new->movements()->where('kind', 'mob')->first()->planned_date->toDateString());
+        $this->assertSame(today()->toDateString(), $new->movements()->where('kind', 'mob')->first()->planned_date->toDateString(), 'delivered on the swap day');
+        $this->actingAs($sales)->from("/rental/{$new->id}/swap?ack=1")->post("/rental/{$new->id}/swap", ['swap_date' => $new->end_date->toDateString(), 'machine_id' => $broken->id])
+            ->assertSessionHasErrors('swap_date');
 
         $line->refresh();
         $this->assertStringContainsString("Machine ID {$broken->unit_id} is swapped with machine ID {$spare->unit_id} due to breakdown", $line->flag_note);

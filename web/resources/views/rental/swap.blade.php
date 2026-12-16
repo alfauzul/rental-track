@@ -24,8 +24,8 @@
           <h2>Pick the replacement machine</h2>
           <div class="field-grid">
             <label class="field">Swap date
-              <input type="date" name="swap_date" value="{{ old('swap_date', $date->format('Y-m-d')) }}" min="{{ $job->start_date->format('Y-m-d') }}" max="{{ $job->end_date->format('Y-m-d') }}" required>
-              <small class="hint">{{ $job->machine->unit_id ?? 'The current machine' }}'s rental ends on this day; the new one starts on it.</small>
+              <input type="date" name="swap_date" value="{{ old('swap_date', $date->format('Y-m-d')) }}" min="{{ $job->start_date->format('Y-m-d') }}" max="{{ $job->end_date->copy()->subDay()->format('Y-m-d') }}" required>
+              <small class="hint">{{ $job->machine->unit_id ?? 'The current machine' }}'s rental ends on this day. The replacement is delivered (MOB) on it and billed from the next day.</small>
             </label>
           </div>
           <label class="field">Replacement machine
