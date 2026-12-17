@@ -26,13 +26,14 @@ class FleetController extends Controller
     {
         $tab = array_key_exists($request->query('tab'), self::TABS) ? $request->query('tab') : 'all';
         $type = array_key_exists($request->query('type'), self::TYPES) ? $request->query('type') : null;
-        $owner = array_key_exists($request->query('owner'), self::OWNERSHIP) ? $request->query('owner') : null;
+        // Own fleet by default (zul 17 Dec); the toggle switches to cross rent. Counts follow the toggle.
+        $owner = Availability::owner($request->query('owner'));
         $model = trim((string) $request->query('model', '')) ?: null;
         $q = trim((string) $request->query('q', '')) ?: null;
         $today = CarbonImmutable::today();
 
-        $all = Availability::check($today, $today, null);
-        $inactive = Machine::where('hidden', true)->with('serviceDue')->orderBy('unit_id')->get()
+        $all = Availability::check($today, $today, null, null, $owner);
+        $inactive = Machine::where('hidden', true)->where('ownership', $owner)->with('serviceDue')->orderBy('unit_id')->get()
             ->map(fn ($m) => (object) ['machine' => $m, 'state' => 'inactive', 'jobs' => collect(), 'freeFrom' => null, 'note' => null]);
         $counts = $all->countBy('state');
         $counts['all'] = $all->count();
@@ -41,7 +42,6 @@ class FleetController extends Controller
         $rows = ($tab === 'inactive' ? $inactive : $all)
             ->when(! in_array($tab, ['all', 'inactive'], true), fn ($c) => $c->where('state', $tab))
             ->when($type, fn ($c) => $c->filter(fn ($r) => $r->machine->machine_type === $type))
-            ->when($owner, fn ($c) => $c->filter(fn ($r) => $r->machine->ownership === $owner))
             ->when($model, fn ($c) => $c->filter(fn ($r) => $r->machine->model === $model))
             ->when($q, fn ($c) => $c->filter(fn ($r) => stripos($r->machine->unit_id.' '.$r->machine->model.' '.$r->machine->serial_no.' '.$r->machine->pma_no, $q) !== false));
 

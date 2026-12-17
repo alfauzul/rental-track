@@ -29,6 +29,8 @@ class FleetTest extends TestCase
         $this->actingAs($admin)->get('/fleet?q='.$unit)->assertOk()->assertSee($unit)->assertSee('Rental ready')->assertSee('PMA near expiry');
         $this->actingAs($admin)->get('/fleet?tab=rented&q='.$unit)->assertOk()->assertDontSee('<strong>'.$unit.'</strong>', false);
         $this->actingAs($admin)->get('/fleet?sort=pma&dir=desc')->assertOk();
+        // Own fleet by default; the toggle shows cross rent only.
+        $this->actingAs($admin)->get('/fleet?owner=cross_rent&q='.$unit)->assertDontSee('<strong>'.$unit.'</strong>', false)->assertSee('cross rent machines');
         $this->actingAs($admin)->get("/fleet/{$m->id}")->assertOk()->assertSee('PMA-1')->assertSee('Operator manual')->assertSee('No rental jobs yet.');
 
         // Duplicate ID refused; bad link refused.
@@ -40,7 +42,7 @@ class FleetTest extends TestCase
         $this->assertFalse($m->in_fleet);
         $this->assertTrue($m->hidden);
         $this->actingAs($admin)->get('/fleet?q='.$unit)->assertDontSee('<strong>'.$unit.'</strong>', false);
-        $this->actingAs($admin)->get('/fleet?tab=inactive&q='.$unit)->assertSee('<strong>'.$unit.'</strong>', false)->assertSee('Inactive');
+        $this->actingAs($admin)->get('/fleet?owner=cross_rent&tab=inactive&q='.$unit)->assertSee('<strong>'.$unit.'</strong>', false)->assertSee('Inactive');
         $this->actingAs($admin)->get("/fleet/{$m->id}")->assertSee('Inactive (left out of availability checks)');
 
         // Sales: view only on master data.

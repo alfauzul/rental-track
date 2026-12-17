@@ -2,11 +2,11 @@
 @php
   use App\Http\Controllers\FleetController;
   use App\Support\Availability;
-  $keep = fn (array $extra) => route('fleet', array_filter($extra + ['tab' => $tab === 'all' ? null : $tab, 'type' => $type, 'owner' => $owner, 'model' => $model, 'q' => $q, 'sort' => request('sort'), 'dir' => request('dir')]));
+  $keep = fn (array $extra) => route('fleet', array_filter($extra + ['tab' => $tab === 'all' ? null : $tab, 'type' => $type, 'owner' => $owner === 'own_fleet' ? null : $owner, 'model' => $model, 'q' => $q, 'sort' => request('sort'), 'dir' => request('dir')]));
 @endphp
 
 @section('content')
-  <x-page-header title="Fleet" :sub="$counts['all'].' machines · '.($counts['ready'] ?? 0).' rental ready · '.($counts['rented'] ?? 0).' on rental · '.($counts['service'] ?? 0).' in service'">
+  <x-page-header title="Fleet" :sub="$counts['all'].' '.strtolower(Availability::OWNERS[$owner]).' machines · '.($counts['ready'] ?? 0).' rental ready · '.($counts['rented'] ?? 0).' on rental · '.($counts['service'] ?? 0).' in service'">
     @can('module', ['master', 'edit'])<a href="{{ route('fleet.create') }}" class="btn white">+ Add machine</a>@endcan
   </x-page-header>
   <div class="section lift">
@@ -20,11 +20,13 @@
       <label class="field">Type
         <select name="type"><option value="">All types</option>@foreach (FleetController::TYPES as $k => $l)<option value="{{ $k }}" @selected($type === $k)>{{ $l }}</option>@endforeach</select>
       </label>
-      <label class="field">Ownership
-        <select name="owner"><option value="">All</option>@foreach (FleetController::OWNERSHIP as $k => $l)<option value="{{ $k }}" @selected($owner === $k)>{{ $l }}</option>@endforeach</select>
-      </label>
+      <div class="owner-toggle" role="radiogroup" aria-label="Machines">
+        @foreach (Availability::OWNERS as $k => $l)
+          <label><input type="radio" name="owner" value="{{ $k }}" @checked($owner === $k) onchange="this.form.submit()"><span>{{ $l }}</span></label>
+        @endforeach
+      </div>
       <button class="btn small" type="submit">Apply</button>
-      @if ($q || $model || $type || $owner)<a class="btn ghost small" href="{{ route('fleet', array_filter(['tab' => $tab === 'all' ? null : $tab])) }}">Clear</a>@endif
+      @if ($q || $model || $type)<a class="btn ghost small" href="{{ route('fleet', array_filter(['tab' => $tab === 'all' ? null : $tab, 'owner' => $owner === 'own_fleet' ? null : $owner])) }}">Clear</a>@endif
     </form>
 
     <nav class="seg-tabs" aria-label="Fleet lists" style="margin-top:14px">
