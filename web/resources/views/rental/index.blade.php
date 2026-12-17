@@ -7,16 +7,17 @@
   <div class="section lift">
     <form class="search card-search" action="{{ route('rental') }}" role="search">
       <input type="hidden" name="tab" value="{{ $tab }}">
+      @if (request('sort'))<input type="hidden" name="sort" value="{{ request('sort') }}"><input type="hidden" name="dir" value="{{ request('dir') }}">@endif
       <x-icon name="search" :size="18" color="var(--muted)" />
       <input type="search" name="q" value="{{ $q }}" aria-label="Search rental jobs" placeholder="Unit, client, site or job no.">
     </form>
     <nav class="seg-tabs" aria-label="Rental job lists">
       @foreach (\App\Http\Controllers\RentalController::TABS as $key => $label)
-        <a href="{{ route('rental', ['tab' => $key, 'q' => $q ?: null]) }}" @class(['on' => $tab === $key])>{{ $label }}@isset($counts[$key]) <b>{{ $counts[$key] }}</b>@endisset</a>
+        <a href="{{ route('rental', ['tab' => $key, 'q' => $q ?: null, 'sort' => request('sort'), 'dir' => request('dir')]) }}" @class(['on' => $tab === $key])>{{ $label }}@isset($counts[$key]) <b>{{ $counts[$key] }}</b>@endisset</a>
       @endforeach
     </nav>
     <x-flash />
-    @include('rental._table', ['empty' => 'No jobs here'.($q ? ' for "'.$q.'"' : '').'.'])
+    @include('rental._table', ['sortable' => true, 'empty' => 'No jobs here'.($q ? ' for "'.$q.'"' : '').'.'])
     @if ($jobs->hasPages())
       <nav class="pager">
         @if ($jobs->previousPageUrl())<a class="btn ghost" href="{{ $jobs->previousPageUrl() }}">‹ Previous</a>@endif

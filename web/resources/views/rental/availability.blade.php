@@ -42,7 +42,7 @@
             <span class="avail-dot" aria-hidden="true"><x-icon name="fleet" :size="22" color="#fff" /></span>
             <div class="avail-main">
               <small class="avail-state">{{ Availability::STATES[$r->state] }}</small>
-              <div><strong>{{ $m->unit_id }}</strong> <span class="muted">{{ $m->model }}{{ $m->ownership === 'cross_rent' ? ' · cross rent' : '' }}</span></div>
+              <div><strong>{{ $m->unit_id }}</strong><x-pma :machine="$m" /> <span class="muted">{{ $m->model }}{{ $m->ownership === 'cross_rent' ? ' · cross rent' : '' }}</span></div>
               @if ($r->note)<small class="muted">{{ $r->note }}</small>@endif
               @foreach ($r->jobs as $j)
                 <small><a class="link-inline" href="{{ route('rental.show', $j) }}">{{ $j->number() }}</a> · {{ $j->client->name ?? '–' }} · {{ $j->start_date->format('j M') }} – {{ $j->end_date->format('j M Y') }}</small>

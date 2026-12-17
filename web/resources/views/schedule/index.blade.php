@@ -44,6 +44,8 @@
       <span><i class="g-key tentative"></i>Tentative</span>
       <span><i class="g-key pm"></i>PM due / overdue (can't book)</span>
       <span><i class="g-key svc"></i>Open workshop task</span>
+      <span><span class="pma-flag near">⚠</span> PMA near expiry</span>
+      <span><span class="pma-flag expired">✕</span> PMA expired</span>
       @if ($canBook)<span class="muted">Tap a free day to book that machine.</span>@endif
     </div>
 
@@ -69,7 +71,7 @@
           @endphp
           <div class="g-row">
             <div class="g-unit">
-              <div class="g-name"><strong>{{ $m->unit_id }}</strong>@if ($r->service)<i class="g-dot" title="Open workshop task"></i>@endif</div>
+              <div class="g-name"><strong>{{ $m->unit_id }}</strong><x-pma :machine="$m" />@if ($r->service)<i class="g-dot" title="Open workshop task"></i>@endif</div>
               <small>{{ $m->model ?? '–' }}</small>
             </div>
             <div class="g-track" @if ($canBook) data-machine="{{ $m->id }}" data-busy='@json($busy)' data-pm="{{ $r->pmDue?->toDateString() }}" @endif>

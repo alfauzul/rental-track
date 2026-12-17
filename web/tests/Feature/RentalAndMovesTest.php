@@ -190,6 +190,29 @@ class RentalAndMovesTest extends TestCase
         $this->actingAs($sales)->get('/schedule?from=not-a-date')->assertOk();
     }
 
+    public function test_rental_list_sorts_by_logged_date_and_columns_and_shows_pma(): void
+    {
+        $sales = $this->person('sales');
+        $a = $this->machine('SA'); $a->update(['unit_id' => 'AAA-'.uniqid(), 'pma_expiry' => today()->subDay()]);
+        $b = $this->machine('SB'); $b->update(['unit_id' => 'ZZZ-'.uniqid(), 'pma_expiry' => today()->addDays(10)]);
+        $this->actingAs($sales)->post('/rental', $this->jobInput($b, ['start_date' => today()->toDateString()]));
+        $jb = RentalJob::latest('id')->first();
+        $jb->update(['created_at' => now()->subDays(3)]);
+        $this->actingAs($sales)->post('/rental', $this->jobInput($a, ['start_date' => today()->toDateString()]));
+        $ja = RentalJob::latest('id')->first();
+        $ja->update(['created_at' => now()->subDays(5)]);
+
+        // Default: newest logged first.
+        $this->actingAs($sales)->get('/rental?q=Site+A')->assertOk()->assertSeeInOrder([$b->unit_id, $a->unit_id])
+            ->assertSee('class="sort-h"', false)->assertSee('Logged')
+            ->assertSee('PMA expired')->assertSee('PMA near expiry');
+        $this->actingAs($sales)->get('/rental?q=Site+A&sort=logged&dir=asc')->assertSeeInOrder([$a->unit_id, $b->unit_id]);
+        $this->actingAs($sales)->get('/rental?q=Site+A&sort=unit&dir=desc')->assertSeeInOrder([$b->unit_id, $a->unit_id]);
+        $this->actingAs($sales)->get('/rental?q=Site+A&sort=unit&dir=asc')->assertSeeInOrder([$a->unit_id, $b->unit_id]);
+        $this->actingAs($sales)->get('/rental?sort=bogus')->assertOk();
+        $this->actingAs($sales)->get("/rental/{$ja->id}")->assertSee('PMA expired');
+    }
+
     public function test_transporter_from_lists_or_typed_in(): void
     {
         $sales = $this->person('sales');

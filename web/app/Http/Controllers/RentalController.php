@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Billing\Billing;
+use App\Http\Controllers\Concerns\ListFilters;
 use App\Models\BackCharge;
 use App\Models\BillingLine;
 use App\Models\Client;
@@ -23,7 +24,21 @@ use Illuminate\Validation\ValidationException;
 
 class RentalController extends Controller
 {
+    use ListFilters;
+
     public const TABS = ['on_rent' => 'On rent', 'upcoming' => 'Upcoming', 'ended' => 'Ended', 'tentative' => 'Tentative'];
+
+    /** Rental list columns that sort (?sort=key&dir=asc|desc). Default: newest logged first. */
+    public const SORT = [
+        'unit' => '(SELECT unit_id FROM machines WHERE machines.id = rental_jobs.machine_id)',
+        'client' => '(SELECT name FROM clients WHERE clients.id = rental_jobs.client_id)',
+        'site' => 'rental_jobs.site_name',
+        'period' => 'rental_jobs.start_date',
+        'end' => 'rental_jobs.end_date',
+        'rate' => 'rental_jobs.rate',
+        'job' => 'rental_jobs.id',
+        'logged' => 'rental_jobs.created_at',
+    ];
 
     public function index(Request $request)
     {
@@ -32,10 +47,10 @@ class RentalController extends Controller
         $today = today()->toDateString();
 
         $jobs = RentalJob::live()->with(['machine.serviceDue', 'client'])
-            ->when($tab === 'on_rent', fn ($w) => $w->where('status', 'confirmed')->where('start_date', '<=', $today)->where('end_date', '>=', $today)->orderBy('end_date'))
-            ->when($tab === 'upcoming', fn ($w) => $w->where('status', 'confirmed')->where('start_date', '>', $today)->orderBy('start_date'))
-            ->when($tab === 'ended', fn ($w) => $w->where('status', 'confirmed')->where('end_date', '<', $today)->orderByDesc('end_date'))
-            ->when($tab === 'tentative', fn ($w) => $w->where('status', 'tentative')->orderBy('start_date'))
+            ->when($tab === 'on_rent', fn ($w) => $w->where('status', 'confirmed')->where('start_date', '<=', $today)->where('end_date', '>=', $today))
+            ->when($tab === 'upcoming', fn ($w) => $w->where('status', 'confirmed')->where('start_date', '>', $today))
+            ->when($tab === 'ended', fn ($w) => $w->where('status', 'confirmed')->where('end_date', '<', $today))
+            ->when($tab === 'tentative', fn ($w) => $w->where('status', 'tentative'))
             ->when($q !== '', function ($w) use ($q) {
                 $like = '%'.str_replace(['%', '_'], ['\%', '\_'], $q).'%';
                 $w->where(fn ($s) => $s->where('site_name', 'like', $like)
@@ -43,6 +58,7 @@ class RentalController extends Controller
                     ->orWhereHas('client', fn ($c) => $c->where('name', 'like', $like))
                     ->orWhere('id', ltrim(preg_replace('/\D/', '', $q), '0') ?: 0));
             })
+            ->tap(fn ($w) => $this->applySort($w, $request, self::SORT, fn ($d) => $d->orderByDesc('rental_jobs.created_at')->orderByDesc('rental_jobs.id'), 'rental_jobs.id'))
             ->paginate(30)->withQueryString();
 
         $counts = [

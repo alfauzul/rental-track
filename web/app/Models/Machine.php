@@ -15,7 +15,7 @@ class Machine extends Model
 
     protected function casts(): array
     {
-        return ['hidden' => 'boolean', 'in_fleet' => 'boolean', 'current_hourmeter' => 'float'];
+        return ['hidden' => 'boolean', 'in_fleet' => 'boolean', 'current_hourmeter' => 'float', 'pma_expiry' => 'date'];
     }
 
     /** Last quarterly PM, next due date and whether it is overdue (view machine_service_due). */
@@ -28,6 +28,22 @@ class Machine extends Model
     public function scopeRentable(Builder $q): Builder
     {
         return $q->where('hidden', false)->where(fn ($w) => $w->where('in_fleet', true)->orWhere('ownership', 'cross_rent'));
+    }
+
+    /** Days before the PMA expiry date when it shows as near expiry. */
+    public const PMA_NEAR_DAYS = 30;
+
+    /** 'expired', 'near' (within PMA_NEAR_DAYS) or null (valid or no PMA date on record). */
+    public function pmaState(): ?string
+    {
+        if (! $this->pma_expiry) {
+            return null;
+        }
+        if ($this->pma_expiry->lt(today())) {
+            return 'expired';
+        }
+
+        return $this->pma_expiry->lte(today()->addDays(self::PMA_NEAR_DAYS)) ? 'near' : null;
     }
 
     public function label(): string

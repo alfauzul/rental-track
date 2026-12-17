@@ -3,7 +3,12 @@
   <table class="jobs">
     <thead>
       <tr>
-        <th>Unit</th><th>Client</th><th class="wide">Site</th><th>Period</th><th class="wide num">Rate</th><th class="wide">Job</th>
+        @if ($sortable ?? false)
+          <x-sort-th key="unit" label="Unit" /><x-sort-th key="client" label="Client" /><x-sort-th key="site" label="Site" class="wide" /><x-sort-th key="period" label="Period" />
+          <x-sort-th key="rate" label="Rate" class="wide num" /><x-sort-th key="job" label="Job" class="wide" /><x-sort-th key="logged" label="Logged" class="wide" />
+        @else
+          <th>Unit</th><th>Client</th><th class="wide">Site</th><th>Period</th><th class="wide num">Rate</th><th class="wide">Job</th><th class="wide">Logged</th>
+        @endif
       </tr>
     </thead>
     <tbody>
@@ -22,7 +27,7 @@
           ]);
         @endphp
         <tr data-href="{{ route('rental.show', $job) }}" @class(['due' => $serviceDue])>
-          <td class="nowrap"><a href="{{ route('rental.show', $job) }}"><strong>{{ $job->machine->unit_id ?? '–' }}</strong></a><small>{{ $job->machine->model ?? '' }}</small></td>
+          <td class="nowrap"><a href="{{ route('rental.show', $job) }}"><strong>{{ $job->machine->unit_id ?? '–' }}</strong></a><x-pma :machine="$job->machine" /><small>{{ $job->machine->model ?? '' }}</small></td>
           <td class="client">{{ $job->client->name ?? '–' }}
             @if ($chips)<span class="narrow-chips">@foreach ($chips as [$c, $t])<span class="chip {{ $c }}">{{ $t }}</span>@endforeach</span>@endif
           </td>
@@ -30,9 +35,10 @@
           <td class="nowrap">{{ \App\Models\RentalJob::day($job->start_date) }} – {{ \App\Models\RentalJob::day($job->end_date) }}</td>
           <td class="wide num nowrap">{{ $job->rateText() }}</td>
           <td class="wide muted nowrap">{{ $job->number() }}</td>
+          <td class="wide muted nowrap">{{ $job->created_at ? \App\Models\RentalJob::day($job->created_at) : '–' }}</td>
         </tr>
       @empty
-        <tr><td colspan="6" class="muted empty">{{ $empty ?? 'No jobs here.' }}</td></tr>
+        <tr><td colspan="7" class="muted empty">{{ $empty ?? 'No jobs here.' }}</td></tr>
       @endforelse
     </tbody>
   </table>
