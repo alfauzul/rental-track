@@ -15,17 +15,20 @@ class AccountsController extends Controller
     public function index(Request $request)
     {
         Billing::syncAllOncePerDay();
-        $tab = array_key_exists($request->query('tab'), InvoiceLine::STAGES) ? $request->query('tab') : 'to_be_invoiced';
+        $tab = array_key_exists($request->query('tab'), InvoiceLine::STAGES) || $request->query('tab') === 'credit_notes' ? $request->query('tab') : 'to_be_invoiced';
+        $cn = array_key_exists($request->query('cn'), InvoiceLine::CN_LISTS) ? $request->query('cn') : 'to_issue';
         $q = trim((string) $request->query('q'));
 
         $flagged = $request->boolean('flagged');
         $lines = InvoiceLine::with('job')
-            ->when($flagged, fn ($w) => $w->whereNotNull('flag_note')->whereNull('flag_ack_at')->orderByDesc('flag_at'), fn ($w) => $w->atStage($tab))
+            ->when($flagged, fn ($w) => $w->whereNotNull('flag_note')->whereNull('flag_ack_at')->orderByDesc('flag_at'),
+                fn ($w) => $tab === 'credit_notes' ? $w->creditNotes($cn) : $w->atStage($tab))
             ->when($q !== '', fn ($w) => $w->where(fn ($w) => $w->where('machine_unit_id', 'like', "%$q%")
                 ->orWhere('client_name', 'like', "%$q%")->orWhere('invoice_no', 'like', "%$q%")->orWhere('cn_no', 'like', "%$q%")))
             ->when($tab === 'to_be_invoiced', fn ($w) => $w->orderBy('due_date')->orderBy('id'))
             ->when(in_array($tab, ['pending_payment', 'payment_overdue'], true), fn ($w) => $w->orderBy('payment_due_date')->orderBy('id'))
             ->when($tab === 'payment_received', fn ($w) => $w->orderByDesc('payment_date')->orderByDesc('id'))
+            ->when($tab === 'credit_notes', fn ($w) => $cn === 'issued' ? $w->orderByDesc('cn_date')->orderByDesc('id') : $w->orderBy('due_date')->orderBy('id'))
             ->paginate(30)->withQueryString();
 
         $counts = [];
@@ -35,8 +38,13 @@ class AccountsController extends Controller
         }
 
         $flagCount = InvoiceLine::whereNotNull('flag_note')->whereNull('flag_ack_at')->count();
+        $cnCounts = [];
+        foreach (array_keys(InvoiceLine::CN_LISTS) as $list) {
+            $cnCounts[$list] = InvoiceLine::creditNotes($list)
+                ->selectRaw('COUNT(*) n, COALESCE(SUM(COALESCE(cn_amount, ABS(amount_to_invoice))), 0) total')->first();
+        }
 
-        return view('accounts.index', compact('tab', 'q', 'lines', 'counts', 'flagged', 'flagCount'));
+        return view('accounts.index', compact('tab', 'cn', 'q', 'lines', 'counts', 'cnCounts', 'flagged', 'flagCount'));
     }
 
     public function show(int $line)

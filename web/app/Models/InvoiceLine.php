@@ -23,6 +23,30 @@ class InvoiceLine extends Model
         ];
     }
 
+    /** Credit-note lists: CNs still to issue, and CNs issued. */
+    public const CN_LISTS = ['to_issue' => 'To issue', 'issued' => 'Issued'];
+
+    /**
+     * Credit notes. To issue: the app's credit lines (early end) without a CN no. yet, and Glide lines with a
+     * CN amount or number but not marked issued. Issued: every CN recorded on an invoice (the copy kept on
+     * a credit line is left out, so each CN is listed once).
+     */
+    public function scopeCreditNotes(Builder $q, string $list): void
+    {
+        if ($list === 'issued') {
+            $q->whereNull('credit_for_id')->where('cn_issued', true);
+        } else {
+            $q->where(fn ($w) => $w->where(fn ($a) => $a->whereNotNull('credit_for_id')->whereNull('cn_no'))
+                ->orWhere(fn ($a) => $a->whereNull('credit_for_id')->where('cn_issued', false)->where(fn ($b) => $b->whereNotNull('cn_no')->orWhere('cn_amount', '>', 0))));
+        }
+    }
+
+    /** The CN amount: recorded amount, or for a credit line not issued yet, what the app worked out. */
+    public function cnAmount(): float
+    {
+        return $this->cn_amount !== null ? (float) $this->cn_amount : abs((float) $this->amount_to_invoice);
+    }
+
     public function job(): BelongsTo
     {
         return $this->belongsTo(RentalJob::class, 'job_id');

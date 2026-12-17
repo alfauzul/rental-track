@@ -325,3 +325,6 @@ table.jobs .narrow-inline { display: none; }
   table.jobs .narrow-inline { display: inline; }
   table.jobs td.num .btn.small { padding: 0 10px; }
 }
+.chip-tabs { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip-tabs a.chip { height: 30px; padding: 0 14px; font-size: 13px; text-decoration: none; background: var(--card); color: var(--muted); border: 1px solid var(--line); }
+.chip-tabs a.chip.on { background: var(--brand); color: #fff; border-color: var(--brand); }
