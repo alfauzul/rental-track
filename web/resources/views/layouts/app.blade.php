@@ -14,7 +14,7 @@
       <x-brand :href="route('home')" />
       <nav class="side-nav">
         @foreach ($side as [$route, $label, $icon])
-          <a href="{{ route($route) }}" @class(['on' => request()->routeIs($route)])><x-icon :name="$icon" :size="20" color="currentColor" />{{ $label }}</a>
+          <a href="{{ route($route) }}" @class(['on' => request()->routeIs($route, $route.'.*')])><x-icon :name="$icon" :size="20" color="currentColor" />{{ $label }}</a>
         @endforeach
         @php
           $accLinks = array_filter([
@@ -65,7 +65,7 @@
       <a href="{{ route('mob') }}" @class(['on' => request()->routeIs('mob')])><x-icon name="mob" :size="24" color="currentColor" />MOB</a>
       <a href="{{ route('home') }}" @class(['home-btn', 'on' => request()->routeIs('home')]) aria-label="Home"><span><x-icon name="home" :size="28" color="#fff" /></span>Home</a>
       <a href="{{ route('demob') }}" @class(['on' => request()->routeIs('demob')])><x-icon name="demob" :size="24" color="currentColor" />DEMOB</a>
-      <a href="{{ route('service') }}" @class(['on' => request()->routeIs('service')])><x-icon name="service" :size="24" color="currentColor" />Service</a>
+      <a href="{{ route('service') }}" @class(['on' => request()->routeIs('service', 'service.*')])><x-icon name="service" :size="24" color="currentColor" />Service</a>
     </nav>
   </div>
 @endsection

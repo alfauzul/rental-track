@@ -3,7 +3,7 @@
   $pct = fn ($n, $total) => $total ? round($n / $total * 100).'%' : '';
   $favourites = [
     ['Rental', 'rental', route('rental')], ['MOB', 'mob', route('mob')], ['DEMOB', 'demob', route('demob')],
-    ['Service Call', 'call', route('service')], ['Invoice', 'invoice', route('accounts')], ['Schedule', 'cal', route('schedule')],
+    ['Service Call', 'call', route('service.calls')], ['Invoice', 'invoice', route('accounts')], ['Schedule', 'cal', route('schedule')],
     ['Service', 'service', route('service')], ['More', 'more', route('services')],
   ];
 @endphp

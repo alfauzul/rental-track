@@ -1,0 +1,103 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\InspectionReport;
+use App\Models\Machine;
+use App\Models\RentalJob;
+use App\Models\ServiceCall;
+use App\Models\ServiceTask;
+use App\Models\Staff;
+use App\Support\Availability;
+use Carbon\CarbonImmutable;
+use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\DB;
+use Tests\TestCase;
+
+class ServiceTest extends TestCase
+{
+    use DatabaseTransactions;
+
+    private function person(string $role): Staff
+    {
+        return Staff::forceCreate(['name' => 'T '.$role.uniqid(), 'email' => $role.uniqid().'@equip-inc.com', 'role' => $role, 'active' => true, 'must_change_password' => false]);
+    }
+
+    private function machine(): Machine
+    {
+        return Machine::forceCreate(['unit_id' => 'SV-'.uniqid(), 'model' => 'GS-1930', 'machine_type' => 'scissor_lift', 'ownership' => 'own_fleet', 'in_fleet' => true]);
+    }
+
+    public function test_service_pages_render(): void
+    {
+        $svc = $this->person('service');
+        foreach (['/service', '/service/calls', '/service/calls?tab=closed', '/service/calls?tab=stale', '/service/calls?tab=all&sort=unit&dir=desc', '/service/calls/new',
+            '/service/tasks', '/service/tasks?tab=done', '/service/due', '/service/due?tab=soon', '/service/due?tab=all', '/service/reports', '/service/reports?kind=pm&type=boom_lift&q=PM',
+            '/service/reports?sort=date&dir=asc'] as $url) {
+            $this->actingAs($svc)->get($url)->assertOk();
+        }
+        $r = InspectionReport::live()->whereNotNull('general_checks')->first();
+        if ($r) {
+            $this->actingAs($svc)->get("/service/reports/{$r->id}")->assertOk()->assertSee($r->report_no);
+        }
+        // View only: can look, can't log.
+        $view = $this->person('view_only');
+        DB::table('staff_access')->insert(['staff_id' => $view->id, 'module' => 'service', 'level' => 'view']);
+        $this->actingAs($view)->get('/service/calls')->assertOk()->assertDontSee('+ Service call');
+        $this->actingAs($view)->get('/service/calls/new')->assertForbidden();
+    }
+
+    public function test_call_logged_attended_and_closed_with_charge(): void
+    {
+        $svc = $this->person('service');
+        $m = $this->machine();
+        $job = RentalJob::forceCreate(['machine_id' => $m->id, 'client_id' => DB::table('clients')->value('id'), 'status' => 'confirmed', 'rental_type' => 'monthly', 'rate' => 1000,
+            'start_date' => today()->subDays(5), 'end_date' => today()->addDays(20), 'created_at' => now()]);
+
+        $this->actingAs($svc)->get('/service/calls/new?job='.$job->id)->assertOk()->assertSee('value="'.$m->id.'" selected', false);
+        $this->actingAs($svc)->post('/service/calls', ['machine_id' => $m->id, 'reported_at' => now()->format('Y-m-d\TH:i')])->assertSessionHasErrors('issue');
+        $this->actingAs($svc)->post('/service/calls', ['machine_id' => $m->id, 'reported_at' => now()->format('Y-m-d\TH:i'), 'issue' => 'Platform not lifting', 'category' => 'Hydraulic Components'])->assertRedirect();
+        $call = ServiceCall::latest('id')->first();
+        $this->assertSame($job->id, $call->job_id);
+        $this->assertSame('new', $call->state());
+        $this->actingAs($svc)->get('/service/calls')->assertSee($call->number())->assertSee('Platform not lifting');
+        $this->actingAs($svc)->get("/rental/{$job->id}")->assertSee($call->number());
+
+        $this->actingAs($svc)->post("/service/calls/{$call->id}/attend", ['attended_at' => now()->format('Y-m-d\TH:i'), 'attended_by' => 'Amri'])->assertRedirect();
+        $this->assertSame('attended', $call->fresh()->state());
+        $this->actingAs($svc)->post("/service/calls/{$call->id}/close", ['closed_at' => now()->format('Y-m-d\TH:i'), 'service_remarks' => 'Hose replaced', 'chargeable' => '1'])
+            ->assertSessionHasErrors('amount_to_charge');
+        $this->actingAs($svc)->post("/service/calls/{$call->id}/close", ['closed_at' => now()->format('Y-m-d\TH:i'), 'service_remarks' => 'Hose replaced', 'chargeable' => '1', 'amount_to_charge' => '350'])->assertRedirect();
+        $call->refresh();
+        $this->assertTrue($call->closed);
+        $this->assertSame(350.0, $call->amount_to_charge);
+        $this->actingAs($svc)->get("/service/calls/{$call->id}")->assertSee('RM 350.00')->assertSee('Reopen');
+        $this->actingAs($svc)->post("/service/calls/{$call->id}/reopen")->assertRedirect();
+        $this->assertFalse($call->fresh()->closed);
+    }
+
+    public function test_old_glide_calls_are_kept_apart_from_open(): void
+    {
+        $svc = $this->person('service');
+        $m = $this->machine();
+        $old = ServiceCall::create(['machine_id' => $m->id, 'reported_at' => now()->subDays(200), 'issue' => 'OLD-'.uniqid(), 'closed' => false]);
+        $new = ServiceCall::create(['machine_id' => $m->id, 'reported_at' => now()->subDays(2), 'issue' => 'NEW-'.uniqid(), 'closed' => false]);
+        $this->actingAs($svc)->get('/service/calls?q='.$m->unit_id)->assertSee($new->issue)->assertDontSee($old->issue);
+        $this->actingAs($svc)->get('/service/calls?tab=stale&q='.$m->unit_id)->assertSee($old->issue)->assertSee('Not closed in Glide');
+    }
+
+    public function test_workshop_task_puts_machine_in_service_until_done(): void
+    {
+        $svc = $this->person('service');
+        $m = $this->machine();
+        $state = fn () => Availability::check(CarbonImmutable::today(), CarbonImmutable::today(), null, $m->unit_id)->first()?->state;
+        $this->assertSame('ready', $state());
+        $this->actingAs($svc)->post('/service/tasks', ['machine_id' => $m->id, 'item' => 'Replace battery'])->assertRedirect();
+        $task = ServiceTask::latest('id')->first();
+        $this->assertSame('service', $state());
+        $this->actingAs($svc)->get('/service/tasks?q='.$m->unit_id)->assertSee('Replace battery');
+        $this->actingAs($svc)->post("/service/tasks/{$task->id}/done")->assertRedirect();
+        $this->assertTrue($task->fresh()->done);
+        $this->assertSame('ready', $state());
+    }
+}

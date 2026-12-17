@@ -143,6 +143,23 @@
       </div>
     @endif
 
+    @can('module', ['service'])
+      @php $calls = \App\Models\ServiceCall::live()->where('job_id', $job->id)->latest('reported_at')->get(); @endphp
+      <div class="panel">
+        <div class="row" style="border-top:0;padding:0"><h2>Service calls</h2>
+          @can('module', ['service', 'edit'])<a class="btn ghost small" href="{{ route('service.calls.create', ['job' => $job->id]) }}">+ Service call</a>@endcan</div>
+        @forelse ($calls as $c)
+          @php [$sl, $sc] = \App\Models\ServiceCall::STATES[$c->state()]; @endphp
+          <a class="row" href="{{ route('service.calls.show', $c) }}">
+            <div><strong>{{ $c->number() }}</strong> <span class="chip {{ $sc }}">{{ $sl }}</span><small>{{ \Illuminate\Support\Str::limit($c->issue, 120) }}</small></div>
+            <div class="right"><small>{{ $c->reported_at?->format('j M Y') }}</small></div>
+          </a>
+        @empty
+          <p class="muted" style="margin:0">No service calls for this job.</p>
+        @endforelse
+      </div>
+    @endcan
+
     <div class="panel">
       <h2>Remarks</h2>
       <form method="post" action="{{ route('rental.remark', $job) }}" class="remark-form">

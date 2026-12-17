@@ -30,12 +30,14 @@ Route::middleware('auth')->group(function () {
     Route::get('/services', [HomeController::class, 'services'])->name('services');
     Route::get('/profile', [AccessController::class, 'profile'])->name('profile');
 
+    // Drive files (documents, photos) open for any signed-in person who can see the page linking them.
+    Route::get('/files/drive/{id}', [\App\Http\Controllers\DriveController::class, 'show'])->name('files.drive');
+
     // Fleet (module "master")
     Route::middleware('module:master')->group(function () {
         Route::get('/fleet', [\App\Http\Controllers\FleetController::class, 'index'])->name('fleet');
         Route::get('/fleet/new', [\App\Http\Controllers\FleetController::class, 'create'])->middleware('module:master,edit')->name('fleet.create');
         Route::post('/fleet', [\App\Http\Controllers\FleetController::class, 'store'])->middleware('module:master,edit')->name('fleet.store');
-        Route::get('/files/drive/{id}', [\App\Http\Controllers\DriveController::class, 'show'])->name('files.drive');
         Route::get('/fleet/{machine}', [\App\Http\Controllers\FleetController::class, 'show'])->whereNumber('machine')->name('fleet.show');
         Route::get('/fleet/{machine}/edit', [\App\Http\Controllers\FleetController::class, 'edit'])->middleware('module:master,edit')->name('fleet.edit');
         Route::put('/fleet/{machine}', [\App\Http\Controllers\FleetController::class, 'update'])->middleware('module:master,edit')->name('fleet.update');
@@ -108,7 +110,24 @@ Route::middleware('auth')->group(function () {
     });
 
     // Phase 4 screens; Glide stays in use for these until they are built.
-    Route::get('/service', fn () => app(HomeController::class)->soon('Service'))->name('service');
+    Route::middleware('module:service')->group(function () {
+        Route::get('/service', [\App\Http\Controllers\ServiceController::class, 'index'])->name('service');
+        Route::get('/service/calls', [\App\Http\Controllers\ServiceController::class, 'calls'])->name('service.calls');
+        Route::get('/service/calls/new', [\App\Http\Controllers\ServiceController::class, 'createCall'])->middleware('module:service,edit')->name('service.calls.create');
+        Route::post('/service/calls', [\App\Http\Controllers\ServiceController::class, 'storeCall'])->middleware('module:service,edit')->name('service.calls.store');
+        Route::get('/service/calls/{call}', [\App\Http\Controllers\ServiceController::class, 'showCall'])->whereNumber('call')->name('service.calls.show');
+        Route::get('/service/calls/{call}/edit', [\App\Http\Controllers\ServiceController::class, 'editCall'])->middleware('module:service,edit')->name('service.calls.edit');
+        Route::put('/service/calls/{call}', [\App\Http\Controllers\ServiceController::class, 'updateCall'])->middleware('module:service,edit')->name('service.calls.update');
+        Route::post('/service/calls/{call}/attend', [\App\Http\Controllers\ServiceController::class, 'attend'])->middleware('module:service,edit')->name('service.calls.attend');
+        Route::post('/service/calls/{call}/close', [\App\Http\Controllers\ServiceController::class, 'close'])->middleware('module:service,edit')->name('service.calls.close');
+        Route::post('/service/calls/{call}/reopen', [\App\Http\Controllers\ServiceController::class, 'reopen'])->middleware('module:service,edit')->name('service.calls.reopen');
+        Route::get('/service/tasks', [\App\Http\Controllers\ServiceController::class, 'tasks'])->name('service.tasks');
+        Route::post('/service/tasks', [\App\Http\Controllers\ServiceController::class, 'storeTask'])->middleware('module:service,edit')->name('service.tasks.store');
+        Route::post('/service/tasks/{task}/done', [\App\Http\Controllers\ServiceController::class, 'doneTask'])->middleware('module:service,edit')->name('service.tasks.done');
+        Route::get('/service/due', [\App\Http\Controllers\ServiceController::class, 'due'])->name('service.due');
+        Route::get('/service/reports', [\App\Http\Controllers\ServiceController::class, 'reports'])->name('service.reports');
+        Route::get('/service/reports/{report}', [\App\Http\Controllers\ServiceController::class, 'showReport'])->whereNumber('report')->name('service.reports.show');
+    });
     Route::get('/soon', fn () => app(HomeController::class)->soon())->name('soon');
 
     Route::middleware('can:admin')->group(function () {

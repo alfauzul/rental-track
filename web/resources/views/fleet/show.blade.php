@@ -13,6 +13,7 @@
 @section('content')
   <x-page-header :title="$machine->unit_id" :sub="trim(($machine->model ?? '').' · '.(FleetController::TYPES[$machine->machine_type] ?? ''), ' ·')" :back="route('fleet')">
     @can('module', ['rental', 'edit'])@if ($state === 'ready')<a href="{{ route('rental.create', ['unit' => $machine->unit_id]) }}" class="btn white ghostish">Book</a>@endif @endcan
+    @can('module', ['service', 'edit'])<a href="{{ route('service.calls.create', ['machine' => $machine->id]) }}" class="btn white ghostish">+ Service call</a>@endcan
     @can('module', ['master', 'edit'])<a href="{{ route('fleet.edit', $machine) }}" class="btn white">Edit</a>@endcan
   </x-page-header>
 
@@ -100,7 +101,7 @@
 
     <div class="grid-2">
       <div class="panel">
-        <div class="row" style="border-top:0;padding:0"><h2>Workshop tasks</h2><small class="muted">Open first, latest 8</small></div>
+        <div class="row" style="border-top:0;padding:0"><h2>Workshop tasks</h2><small class="muted">Open first, latest 8 @can('module', ['service', 'edit'])· <a class="link" href="{{ route('service.tasks', ['machine' => $machine->id]) }}">+ Task</a>@endcan</small></div>
         @forelse ($tasks as $t)
           <div class="row column">
             <div><strong>{{ $t->item }}</strong> @if ($t->done)<span class="chip green">Done</span>@else<span class="chip red">Open</span>@endif</div>
@@ -115,7 +116,7 @@
         <div class="row" style="border-top:0;padding:0"><h2>Service reports</h2><small class="muted">Latest 10</small></div>
         @forelse ($reports as $r)
           <div class="row">
-            <div><strong>{{ $r->report_no }}</strong><small>{{ $kinds[$r->kind] ?? $r->kind }}{{ $r->inspection_type ? ' · '.$r->inspection_type : '' }}{{ $r->hourmeter !== null ? ' · '.number_format($r->hourmeter, 1).' h' : '' }}</small></div>
+            <div>@can('module', ['service'])<a class="link" href="{{ route('service.reports.show', $r->id) }}"><strong>{{ $r->report_no }}</strong></a>@else<strong>{{ $r->report_no }}</strong>@endcan<small>{{ $kinds[$r->kind] ?? $r->kind }}{{ $r->inspection_type ? ' · '.$r->inspection_type : '' }}{{ $r->hourmeter !== null ? ' · '.number_format($r->hourmeter, 1).' h' : '' }}</small></div>
             <div class="right"><small>{{ \Carbon\Carbon::parse($r->report_date)->format('j M Y') }}</small>@if ($r->pdf_url)<small><a class="link-inline" href="{{ $r->pdf_url }}" target="_blank" rel="noopener">PDF ›</a></small>@endif</div>
           </div>
         @empty
