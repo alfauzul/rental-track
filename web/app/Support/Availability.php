@@ -17,16 +17,22 @@ class Availability
 {
     public const STATES = ['ready' => 'Rental ready', 'service' => 'In service', 'rented' => 'On rental'];
 
+    public static function units(): Collection
+    {
+        return Machine::rentable()->orderBy('unit_id')->pluck('unit_id');
+    }
+
     public static function models(): Collection
     {
         return Machine::rentable()->whereNotNull('model')->where('model', '!=', '')->distinct()->orderBy('model')->pluck('model');
     }
 
     /** @return Collection<int, object{machine: Machine, state: string, jobs: Collection, freeFrom: ?CarbonImmutable, note: ?string}> */
-    public static function check(CarbonImmutable $start, CarbonImmutable $end, ?string $model): Collection
+    public static function check(CarbonImmutable $start, CarbonImmutable $end, ?string $model, ?string $unit = null): Collection
     {
         $machines = Machine::rentable()->with('serviceDue')
             ->when($model, fn ($q) => $q->where('model', $model))
+            ->when($unit, fn ($q) => $q->where('unit_id', 'like', '%'.str_replace(['%', '_'], ['\\%', '\\_'], $unit).'%'))
             ->orderBy('unit_id')->get();
         $ids = $machines->pluck('id');
 

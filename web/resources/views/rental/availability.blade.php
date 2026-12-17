@@ -1,7 +1,7 @@
 @extends('layouts.app', ['title' => 'New rental job'])
 @php
   use App\Support\Availability;
-  $q = fn (array $extra) => route('rental.create', array_filter($extra + ['start' => $start->toDateString(), 'end' => $end->toDateString(), 'model' => $model, 'view' => $view === 'calendar' ? 'calendar' : null]));
+  $q = fn (array $extra) => route('rental.create', array_filter($extra + ['start' => $start->toDateString(), 'end' => $end->toDateString(), 'model' => $model, 'unit' => $unit, 'view' => $view === 'calendar' ? 'calendar' : null]));
   $days = $start->diffInDays($end);
   $counts = $rows->countBy('state');
 @endphp
@@ -16,14 +16,18 @@
       <div class="field-grid">
         <label class="field">Start date<input type="date" name="start" value="{{ $start->toDateString() }}" required></label>
         <label class="field">End date<input type="date" name="end" value="{{ $end->toDateString() }}" required></label>
-        <label class="field avail-model">Model
+        <label class="field">Model
           <input name="model" list="models" value="{{ $model }}" autocomplete="off" placeholder="All models (type to search)">
           <datalist id="models">@foreach ($models as $mo)<option value="{{ $mo }}">@endforeach</datalist>
+        </label>
+        <label class="field">Machine ID
+          <input name="unit" list="units" value="{{ $unit }}" autocomplete="off" placeholder="Any machine, e.g. EB48">
+          <datalist id="units">@foreach ($units as $u)<option value="{{ $u }}">@endforeach</datalist>
         </label>
       </div>
       @if ($error)<p class="err" style="margin:0">{{ $error }}</p>@endif
       <div class="form-actions">
-        @if ($model)<a class="btn ghost" href="{{ $q(['model' => null]) }}">Clear model</a>@endif
+        @if ($model || $unit)<a class="btn ghost" href="{{ $q(['model' => null, 'unit' => null]) }}">Clear</a>@endif
         <button class="btn" type="submit">Check availability</button>
       </div>
     </form>
@@ -36,10 +40,10 @@
     </div>
 
     @if ($searched && $view === 'calendar')
-      <p class="muted avail-sum">{{ $start->format('j M Y') }} – {{ $end->format('j M Y') }} ({{ $days + 1 }} days){{ $model ? ' · '.$model : ' · all models' }} · {{ $rows->count() }} machines</p>
+      <p class="muted avail-sum">{{ $start->format('j M Y') }} – {{ $end->format('j M Y') }} ({{ $days + 1 }} days){{ $model ? ' · '.$model : '' }}{{ $unit ? ' · machine '.$unit : '' }}{{ ! $model && ! $unit ? ' · all models' : '' }} · {{ $rows->count() }} machines</p>
       @include('schedule._gantt', ['period' => [$start, $end]])
     @elseif ($searched)
-      <p class="muted avail-sum">{{ $start->format('j M Y') }} – {{ $end->format('j M Y') }} ({{ $days + 1 }} days){{ $model ? ' · '.$model : ' · all models' }}:
+      <p class="muted avail-sum">{{ $start->format('j M Y') }} – {{ $end->format('j M Y') }} ({{ $days + 1 }} days){{ $model ? ' · '.$model : '' }}{{ $unit ? ' · machine '.$unit : '' }}{{ ! $model && ! $unit ? ' · all models' : '' }}:
         {{ $counts->get('ready', 0) }} rental ready, {{ $counts->get('service', 0) }} in service, {{ $counts->get('rented', 0) }} on rental.</p>
       <div class="panel avail-list">
         @forelse ($rows as $r)

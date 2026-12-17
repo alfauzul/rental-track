@@ -99,19 +99,20 @@ class RentalController extends Controller
             $end ??= $start->addMonthNoOverflow()->subDay();
             $error = $end->lt($start) ? 'The end date cannot be before the start date.' : null;
             $model = trim((string) $request->query('model', '')) ?: null;
+            $unit = trim((string) $request->query('unit', '')) ?: null;
             $searched = $request->has('start') && ! $error;
 
             $view = $request->query('view') === 'calendar' ? 'calendar' : 'list';
             $data = ['start' => $start, 'end' => $end, 'model' => $model, 'error' => $error, 'searched' => $searched, 'view' => $view,
-                'models' => Availability::models(), 'rows' => collect()];
+                'unit' => $unit, 'units' => Availability::units(), 'models' => Availability::models(), 'rows' => collect()];
             if ($searched && $view === 'list') {
-                $data['rows'] = Availability::check($start, $end, $model);
+                $data['rows'] = Availability::check($start, $end, $model, $unit);
             } elseif ($searched) {
                 // Calendar: from the Monday a week before the start to two weeks after the end, whole weeks.
                 $from = $start->startOfWeek(CarbonImmutable::MONDAY)->subWeek();
                 $weeks = max(4, (int) ceil(($from->diffInDays($end->addWeeks(2)) + 1) / 7));
                 $data += ['from' => $from, 'to' => $from->addWeeks(min($weeks, 26))->subDay()];
-                $data['rows'] = \App\Http\Controllers\ScheduleController::rows($data['from'], $data['to'], $model);
+                $data['rows'] = \App\Http\Controllers\ScheduleController::rows($data['from'], $data['to'], $model, null, $unit);
             }
 
             return view('rental.availability', $data);
@@ -153,6 +154,46 @@ class RentalController extends Controller
         JobRemark::create(['job_id' => $job->id, 'author' => $request->user()->name, 'body' => $data['body'], 'created_at' => now()]);
 
         return redirect()->route('rental.show', $job)->with('status', 'Remark added.');
+    }
+
+    /**
+     * A job that hasn't started (upcoming or tentative) can be deleted by anyone with Rental edit
+     * access, the sales PIC included, as long as nothing has happened on it yet: no MOB done and
+     * no invoice recorded. Its planned MOB/DEMOB and billing lines go with it.
+     */
+    public static function deleteBlocker(RentalJob $job): ?string
+    {
+        if ($job->deleted_at) {
+            return 'This job is already deleted.';
+        }
+        if (! in_array($job->phase(), ['upcoming', 'tentative', 'cancelled'], true)) {
+            return 'Only jobs that haven\'t started yet can be deleted.';
+        }
+        if (Movement::live()->where('job_id', $job->id)->where('status', 'done')->exists()) {
+            return 'This job has a MOB or DEMOB marked done, so it can\'t be deleted.';
+        }
+        if ($job->invoiceLines()->where(fn ($w) => $w->where('invoiced', true)->orWhere('payment_received', true))->exists()) {
+            return 'This job has an invoice recorded, so it can\'t be deleted.';
+        }
+
+        return null;
+    }
+
+    public function destroy(Request $request, RentalJob $job)
+    {
+        abort_if($job->deleted_at, 404);
+        if ($why = self::deleteBlocker($job)) {
+            return back()->with('error', $why);
+        }
+        $by = $request->user()->name;
+        DB::transaction(function () use ($job, $by) {
+            Movement::live()->where('job_id', $job->id)->update(['deleted_at' => now()]);
+            DB::table('invoice_lines')->where('job_id', $job->id)->whereNull('deleted_at')->update(['deleted_at' => now(), 'deleted_by' => $by]);
+            JobRemark::create(['job_id' => $job->id, 'author' => $by, 'created_at' => now(), 'body' => 'Job deleted.']);
+            $job->update(['deleted_at' => now(), 'updated_by' => $by]);
+        });
+
+        return redirect()->route('rental', ['tab' => 'upcoming'])->with('status', $job->number().' ('.($job->machine->unit_id ?? '–').') deleted.');
     }
 
     /** The job's sales PIC (by name or email) or an admin may change its start and end dates. */
@@ -270,6 +311,10 @@ class RentalController extends Controller
         if (! $creating) {
             $data['machine_id'] = $job->machine_id;
             unset($data['client_name']);
+            // Once a job exists only an admin changes its sales PIC (the PIC decides its dates).
+            if (! $request->user()->isAdmin()) {
+                $data['sales_pic'] = $job->sales_pic;
+            }
         }
 
         $machineChanged = (int) $job->machine_id !== (int) $data['machine_id'];

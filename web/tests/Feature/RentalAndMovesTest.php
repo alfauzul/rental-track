@@ -156,7 +156,7 @@ class RentalAndMovesTest extends TestCase
         $this->actingAs($sales)->get('/rental/new')->assertOk()->assertSee('Check availability')->assertDontSee('name="client_name"', false);
         $res = $this->actingAs($sales)->get('/rental/new?'.http_build_query(['start' => $start->toDateString(), 'end' => $start->copy()->addDays(20)->toDateString(), 'model' => $model]));
         $res->assertOk()->assertSeeInOrder([$ready->unit_id, 'In service', $overdue->unit_id, 'PM overdue', 'On rental', $rented->unit_id, $booked->number(), 'Free from '.$start->copy()->addDays(11)->format('j M Y')])
-            ->assertDontSee($other->unit_id)
+            ->assertDontSee('<strong>'.$other->unit_id.'</strong>', false)
             ->assertSee('1 rental ready, 1 in service, 1 on rental');
 
         // Book opens the form with the machine and dates filled in.
@@ -222,6 +222,43 @@ class RentalAndMovesTest extends TestCase
         $this->actingAs($sales)->get('/rental?q=Site+A&sort=unit&dir=asc')->assertSeeInOrder([$a->unit_id, $b->unit_id]);
         $this->actingAs($sales)->get('/rental?sort=bogus')->assertOk();
         $this->actingAs($sales)->get("/rental/{$ja->id}")->assertSee('PMA expired');
+    }
+
+    public function test_delete_upcoming_job_sales_pic_admin_only_and_check_by_machine_id(): void
+    {
+        $sales = $this->person('sales');
+        $m = $this->machine('DL', now()->subMonth()->toDateString());
+        $this->actingAs($sales)->post('/rental', $this->jobInput($m, ['start_date' => today()->addDays(5)->toDateString(), 'end_date' => today()->addDays(12)->toDateString(), 'sales_pic' => $sales->name]));
+        $job = RentalJob::latest('id')->first();
+
+        // Check by machine ID.
+        $this->actingAs($sales)->get('/rental/new?'.http_build_query(['start' => today()->addDays(20)->toDateString(), 'end' => today()->addDays(25)->toDateString(), 'unit' => $m->unit_id]))
+            ->assertOk()->assertSee($m->unit_id)->assertSee('1 rental ready, 0 in service, 0 on rental');
+        $this->actingAs($sales)->get('/rental/new?'.http_build_query(['start' => today()->addDays(20)->toDateString(), 'end' => today()->addDays(25)->toDateString(), 'unit' => $m->unit_id, 'view' => 'calendar']))
+            ->assertOk()->assertSee($m->unit_id)->assertSee('1 machines');
+
+        // Sales PIC is kept unless an admin changes it.
+        $input = $this->jobInput($m, ['start_date' => $job->start_date->toDateString(), 'end_date' => $job->end_date->toDateString(), 'sales_pic' => 'Someone Else', 'status' => 'confirmed']);
+        $this->actingAs($sales)->put("/rental/{$job->id}", $input);
+        $this->assertSame($sales->name, $job->fresh()->sales_pic);
+        $this->actingAs($sales)->get("/rental/{$job->id}/edit")->assertSee('Only an admin can change the sales PIC')->assertSee('Delete job');
+        $admin = $this->person('admin');
+        $this->actingAs($admin)->put("/rental/{$job->id}", $input);
+        $this->assertSame('Someone Else', $job->fresh()->sales_pic);
+
+        // Upcoming: anyone with Rental edit can delete it; its planned moves go too.
+        $this->actingAs($this->person('view_only'))->delete("/rental/{$job->id}")->assertForbidden();
+        $this->actingAs($sales)->delete("/rental/{$job->id}")->assertRedirect('/rental?tab=upcoming');
+        $this->assertNotNull($job->fresh()->deleted_at);
+        $this->assertSame(0, Movement::live()->where('job_id', $job->id)->count());
+        $this->actingAs($sales)->get("/rental/{$job->id}")->assertNotFound();
+
+        // A job on rent can't be deleted.
+        $this->actingAs($sales)->post('/rental', $this->jobInput($m, ['start_date' => today()->toDateString(), 'end_date' => today()->addDays(3)->toDateString()]));
+        $running = RentalJob::latest('id')->first();
+        $this->actingAs($sales)->get("/rental/{$running->id}/edit")->assertDontSee('Delete job');
+        $this->actingAs($sales)->delete("/rental/{$running->id}")->assertSessionHas('error');
+        $this->assertNull($running->fresh()->deleted_at);
     }
 
     public function test_transporter_from_lists_or_typed_in(): void

@@ -77,10 +77,17 @@
         <label class="field">Status
           <select name="status">@foreach (RentalJob::STATUSES as $k => $l)<option value="{{ $k }}" @selected($v('status') === $k)>{{ $l }}</option>@endforeach</select>
         </label>
-        <label class="field">Sales PIC
-          <input name="sales_pic" list="sales" value="{{ $v('sales_pic', auth()->user()->role === 'sales' ? auth()->user()->name : null) }}">
-          <datalist id="sales">@foreach ($salesPics as $s)<option value="{{ $s }}">@endforeach</datalist>
-        </label>
+        @if ($job->exists && ! auth()->user()->isAdmin())
+          <div class="field">Sales PIC
+            <div class="date-lock">{{ $job->sales_pic ?: 'Not set' }}</div>
+            <small class="hint">Only an admin can change the sales PIC.</small>
+          </div>
+        @else
+          <label class="field">Sales PIC
+            <input name="sales_pic" list="sales" value="{{ $v('sales_pic', auth()->user()->role === 'sales' ? auth()->user()->name : null) }}">
+            <datalist id="sales">@foreach ($salesPics as $s)<option value="{{ $s }}">@endforeach</datalist>
+          </label>
+        @endif
       </div>
 
       <h2>Site</h2>
@@ -98,11 +105,17 @@
       <label class="field">Notes<textarea name="remarks" rows="2">{{ $v('remarks') }}</textarea></label>
 
       <div class="form-actions">
+        @if ($job->exists && ! \App\Http\Controllers\RentalController::deleteBlocker($job))
+          <button class="btn ghost danger" type="submit" form="delete-job" style="margin-right:auto">Delete job</button>
+        @endif
         <a class="btn ghost" href="{{ $job->exists ? route('rental.show', $job) : route('rental') }}">Cancel</a>
         <button class="btn" type="submit">{{ $job->exists ? 'Save changes' : 'Create job' }}</button>
       </div>
     </form>
 
+    @if ($job->exists && ! \App\Http\Controllers\RentalController::deleteBlocker($job))
+      <form id="delete-job" method="post" action="{{ route('rental.destroy', $job) }}" onsubmit="return confirm('Delete {{ $job->number() }} ({{ $job->machine->unit_id ?? '' }})? Its planned MOB/DEMOB and billing lines are removed too.')">@csrf @method('DELETE')</form>
+    @endif
     @if ($job->exists && ($canDates ?? false))
       @foreach (['start' => 'start date', 'end' => 'end date'] as $f => $label)
         <dialog id="dlg-{{ $f }}" class="sheet">
