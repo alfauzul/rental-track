@@ -37,7 +37,7 @@
     <x-flash />
 
     <div class="table-wrap">
-      <table class="jobs">
+      <table class="jobs fleet-list">
         <thead><tr>
           <x-sort-th key="unit" label="Unit" /><x-sort-th key="model" label="Model" /><x-sort-th key="type" label="Type" class="wide" /><x-sort-th key="owner" label="Ownership" class="wide" />
           <x-sort-th key="status" label="Status" /><x-sort-th key="hours" label="Hourmeter" class="wide num" /><x-sort-th key="pma" label="PMA expiry" class="wide" /><x-sort-th key="pm" label="Next PM" class="wide" />
@@ -53,7 +53,7 @@
               <td><span class="chip {{ ['ready' => 'green', 'rented' => 'orange', 'service' => 'red'][$r->state] ?? 'grey' }}">{{ Availability::STATES[$r->state] ?? 'Inactive' }}</span>
                 @if ($r->state === 'rented' && $r->jobs->first())<small title="{{ $r->jobs->first()->client->name ?? '' }}">until {{ \App\Models\RentalJob::day($r->jobs->first()->end_date) }}</small>@endif</td>
               <td class="wide num nowrap">{{ $m->current_hourmeter !== null ? number_format($m->current_hourmeter, 1).' h' : '–' }}</td>
-              <td class="wide nowrap">{{ $m->pma_expiry ? $m->pma_expiry->format('j M Y') : '–' }}</td>
+              <td class="wide nowrap">@if ($m->pma_expiry)<span @class(['pma-past' => $m->pma_expiry->lt(today())])>{{ $m->pma_expiry->format('j M Y') }}</span>@else – @endif</td>
               <td class="wide nowrap">@if ($due?->next_pm_due)<span @class(['due-text' => $due->overdue])>{{ $due->next_pm_due->format('j M Y') }}</span>@else – @endif</td>
             </tr>
           @empty
