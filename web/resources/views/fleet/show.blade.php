@@ -20,14 +20,14 @@
     <x-flash />
     @if ($pma === 'expired')<p class="notice warn">PMA expired on {{ $machine->pma_expiry->format('j M Y') }}.</p>
     @elseif ($pma === 'near')<p class="notice warn">PMA expires on {{ $machine->pma_expiry->format('j M Y') }} ({{ today()->diffInDays($machine->pma_expiry) }} days).</p>@endif
-    @if ($due?->overdue)<p class="notice warn">Service overdue: the last quarterly PM was {{ $due->last_pm_date?->format('j M Y') ?? 'not recorded' }}, due {{ $due->next_pm_due->format('j M Y') }}. It can't be booked until serviced.</p>@endif
+    @if ($due?->overdue)<p class="notice warn">PM overdue: the last quarterly PM was {{ $due->last_pm_date?->format('j M Y') ?? 'not recorded' }}, due {{ $due->next_pm_due->format('j M Y') }}. It can still be booked; plan the PM at site.</p>@endif
 
     <div class="grid-2">
       <div class="panel">
         <div class="row" style="border-top:0;padding:0">
           <h2>Status</h2>
           @if ($state)<span class="chip {{ ['ready' => 'green', 'rented' => 'orange', 'service' => 'red'][$state] }}">{{ Availability::STATES[$state] }}</span>
-          @else<span class="chip grey">Not in fleet</span>@endif
+          @else<span class="chip grey">Inactive</span>@endif
         </div>
         <dl class="facts">
           @if ($status && $status->jobs->first())
@@ -63,7 +63,8 @@
           <dt>Year made</dt><dd>{{ $machine->manufacture_year ?? '–' }}</dd>
           <dt>Ownership</dt><dd>{{ FleetController::OWNERSHIP[$machine->ownership] ?? '–' }}@if ($machine->own_date) · since {{ $machine->own_date->format('M Y') }}@endif</dd>
           <dt>Depot</dt><dd>{{ $depot ?? '–' }}</dd>
-          <dt>In fleet</dt><dd>{{ $machine->in_fleet ? 'Yes' : 'No (not counted in fleet totals)' }}</dd>
+          <dt>Status</dt><dd>{{ $machine->hidden ? 'Inactive (left out of availability checks)' : 'Active' }}</dd>
+          <dt>Fleet totals</dt><dd>{{ $machine->in_fleet ? 'Counted' : 'Not counted' }}</dd>
         </dl>
       </div>
       <div class="panel">

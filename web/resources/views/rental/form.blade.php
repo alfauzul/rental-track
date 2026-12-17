@@ -37,12 +37,12 @@
             <option value="">Choose a machine</option>
             @foreach ($machines as $m)
               @php $over = $m->serviceDue?->overdue; @endphp
-              <option value="{{ $m->id }}" @selected((int) $v('machine_id') === $m->id) @disabled($over)>
-                {{ $m->label() }}{{ $m->ownership === 'cross_rent' ? ' (cross rent)' : '' }}{{ $over ? ' – service overdue, cannot book' : '' }}
+              <option value="{{ $m->id }}" @selected((int) $v('machine_id') === $m->id) >
+                {{ $m->label() }}{{ $m->ownership === 'cross_rent' ? ' (cross rent)' : '' }}{{ $over ? ' – PM overdue' : '' }}
               </option>
             @endforeach
           </select>
-          <small class="hint">Machines overdue for service are greyed out until they are serviced.@isset($availabilityBack) <a class="link" href="{{ $availabilityBack }}">Check availability ›</a>@endisset</small>
+          <small class="hint">Machines with PM overdue can be booked; the job will be flagged.@isset($availabilityBack) <a class="link" href="{{ $availabilityBack }}">Check availability ›</a>@endisset</small>
         </label>
       @endif
 

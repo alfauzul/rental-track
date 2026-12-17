@@ -531,19 +531,5 @@ SELECT
 -- ---------------------------------------------------------------- rules
 -- A machine overdue for service cannot be put on a new rental job.
 -- The import sets @skip_overdue_check = 1 so historic jobs load.
-DELIMITER //
-CREATE TRIGGER rental_jobs_block_overdue_ins BEFORE INSERT ON rental_jobs
-FOR EACH ROW BEGIN
-  IF COALESCE(@skip_overdue_check, 0) = 0 AND EXISTS (
-      SELECT 1 FROM machine_service_due d WHERE d.machine_id = NEW.machine_id AND d.overdue) THEN
-    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Machine is overdue for service and cannot be booked until it is serviced';
-  END IF;
-END//
-CREATE TRIGGER rental_jobs_block_overdue_upd BEFORE UPDATE ON rental_jobs
-FOR EACH ROW BEGIN
-  IF COALESCE(@skip_overdue_check, 0) = 0 AND NOT (NEW.machine_id <=> OLD.machine_id) AND EXISTS (
-      SELECT 1 FROM machine_service_due d WHERE d.machine_id = NEW.machine_id AND d.overdue) THEN
-    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Machine is overdue for service and cannot be booked until it is serviced';
-  END IF;
-END//
-DELIMITER ;
+-- (PM-overdue booking triggers removed in update 32: machines with PM due can be booked, zul 17 Dec)
+

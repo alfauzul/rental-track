@@ -16,10 +16,11 @@
         @php
           $due = $job->machine?->serviceDue;
           $phase = $job->phase();
-          $serviceDue = $phase === 'on_rent' && $due?->overdue;
+          // PM due before the job ends (on rent or upcoming): highlight it, PM can be done at site.
+          $serviceDue = in_array($phase, ['on_rent', 'upcoming'], true) && $due?->next_pm_due && $due->next_pm_due->lte($job->end_date);
           $left = $phase === 'on_rent' ? (int) today()->diffInDays($job->end_date) : null;
           $chips = array_filter([
-              $serviceDue ? ['orange', 'Service due'] : null,
+              $serviceDue ? ['orange', $due->overdue ? 'PM overdue' : 'PM due '.\App\Models\RentalJob::day($due->next_pm_due)] : null,
               $left !== null && $left <= 7 ? ['', $left === 0 ? 'Ends today' : 'Ends in '.$left.'d'] : null,
               $phase === 'tentative' ? ['grey', 'Tentative'] : null,
               $phase === 'cancelled' ? ['grey', 'Cancelled'] : null,

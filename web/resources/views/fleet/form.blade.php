@@ -25,7 +25,16 @@
         <label class="field">Owned since<input type="date" name="own_date" value="{{ $v('own_date') }}"></label>
         <label class="field">Depot<select name="depot_id"><option value="">–</option>@foreach ($depots as $d)<option value="{{ $d->id }}" @selected((int) $v('depot_id') === $d->id)>{{ $d->name }}</option>@endforeach</select></label>
       </div>
-      <label class="check"><input type="hidden" name="in_fleet" value="0"><input type="checkbox" name="in_fleet" value="1" @checked((bool) $v('in_fleet'))> In fleet (counted in fleet totals and can be booked; untick for sold or retired units)</label>
+      <div class="field-grid">
+        <label class="field">Status
+          @php $active = (string) old('active', $m->exists && $m->hidden ? '0' : '1'); @endphp
+          <select name="active">
+            <option value="1" @selected($active === '1')>Active</option>
+            <option value="0" @selected($active === '0')>Inactive (left out of availability checks)</option>
+          </select>
+        </label>
+      </div>
+      <label class="check"><input type="hidden" name="in_fleet" value="0"><input type="checkbox" name="in_fleet" value="1" @checked((bool) $v('in_fleet'))> Count in own fleet totals on Home</label>
 
       <h2>PMA</h2>
       <div class="field-grid">

@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * Which machines can take a new rental for a period: rental ready first, then in service
- * (open workshop task or PM overdue), then on rental (booked on a confirmed job in the period),
+ * (open workshop task), then on rental (booked on a confirmed job in the period),
  * each with the bookings that block it and the day it is free again.
  */
 class Availability
@@ -57,9 +57,9 @@ class Availability
             $note = null;
             if ($booked->isNotEmpty()) {
                 $state = 'rented';
-            } elseif ($due?->overdue || $openService->has($m->id)) {
+            } elseif ($openService->has($m->id)) {
                 $state = 'service';
-                $note = $due?->overdue ? 'PM overdue since '.$due->next_pm_due->format('j M Y').', can\'t be booked until serviced' : 'Open workshop task';
+                $note = 'Open workshop task';
             } else {
                 $state = 'ready';
                 $notes = [];
@@ -70,6 +70,13 @@ class Availability
                     $notes[] = 'Next rental from '.$after->start_date->format('j M Y');
                 }
                 $note = $notes ? implode(' · ', $notes) : null;
+            }
+            if ($due?->next_pm_due && $state !== 'rented') {
+                // PM due before or during the period: bookable, but flagged (PM can be done at site).
+                $pmNote = $due->overdue ? 'PM overdue since '.$due->next_pm_due->format('j M Y') : null;
+                if ($pmNote) {
+                    $note = $note ? $pmNote.' · '.$note : $pmNote;
+                }
             }
             $freeFrom = $booked->isNotEmpty() ? CarbonImmutable::parse($booked->max('end_date'))->addDay() : null;
 

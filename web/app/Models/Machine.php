@@ -24,10 +24,10 @@ class Machine extends Model
         return $this->hasOne(MachineServiceDue::class, 'machine_id');
     }
 
-    /** Machines that can be put on a rental job: own fleet still in use, and cross-rent units. */
+    /** Active machines: the ones availability checks, the schedule and new jobs offer. Inactive = hidden. */
     public function scopeRentable(Builder $q): Builder
     {
-        return $q->where('hidden', false)->where(fn ($w) => $w->where('in_fleet', true)->orWhere('ownership', 'cross_rent'));
+        return $q->where('hidden', false);
     }
 
     /** Days before the PMA expiry date when it shows as near expiry. */

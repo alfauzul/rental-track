@@ -23,8 +23,8 @@
     @if ($job->replacedJob)
       <p class="notice">Replacement machine. This rental continues <a class="link" href="{{ route('rental.show', $job->replacedJob) }}">{{ $job->replacedJob->number() }} ({{ $job->replacedJob->machine->unit_id ?? '–' }})</a> after a breakdown.</p>
     @endif
-    @if ($due?->overdue && in_array($phase, ['on_rent', 'upcoming'], true))
-      <p class="notice warn">Service overdue: the last quarterly PM was {{ $due->last_pm_date?->format('j M Y') ?? 'not recorded' }}, due {{ $due->next_pm_due->format('j M Y') }}.@if ($due->hours_since_pm !== null) {{ number_format($due->hours_since_pm, 0) }} hours since.@endif</p>
+    @if ($due?->next_pm_due && $due->next_pm_due->lte($job->end_date) && in_array($phase, ['on_rent', 'upcoming'], true))
+      <p class="notice warn">{{ $due->overdue ? 'PM overdue' : 'PM due during this rental' }}: the last quarterly PM was {{ $due->last_pm_date?->format('j M Y') ?? 'not recorded' }}, due {{ $due->next_pm_due->format('j M Y') }}.@if ($due->hours_since_pm !== null) {{ number_format($due->hours_since_pm, 0) }} hours since.@endif Plan the PM at site.</p>
     @endif
 
     <div class="grid-2">

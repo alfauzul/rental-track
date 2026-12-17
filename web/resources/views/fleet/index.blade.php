@@ -48,7 +48,7 @@
               <td>{{ $m->model ?? '–' }}</td>
               <td class="wide">{{ FleetController::TYPES[$m->machine_type] ?? '–' }}</td>
               <td class="wide">{{ FleetController::OWNERSHIP[$m->ownership] ?? '–' }}</td>
-              <td><span class="chip {{ ['ready' => 'green', 'rented' => 'orange', 'service' => 'red'][$r->state] }}">{{ Availability::STATES[$r->state] }}</span>
+              <td><span class="chip {{ ['ready' => 'green', 'rented' => 'orange', 'service' => 'red'][$r->state] ?? 'grey' }}">{{ Availability::STATES[$r->state] ?? 'Inactive' }}</span>
                 @if ($r->state === 'rented' && $r->jobs->first())<small>{{ $r->jobs->first()->client->name ?? '' }} · until {{ \App\Models\RentalJob::day($r->jobs->first()->end_date) }}</small>@endif</td>
               <td class="wide num nowrap">{{ $m->current_hourmeter !== null ? number_format($m->current_hourmeter, 1).' h' : '–' }}</td>
               <td class="wide nowrap">{{ $m->pma_expiry ? $m->pma_expiry->format('j M Y') : '–' }}</td>

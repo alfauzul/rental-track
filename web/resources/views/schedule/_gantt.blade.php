@@ -15,7 +15,7 @@
     <div class="g-legend">
       <span><i class="g-key confirmed"></i>Confirmed rental</span>
       <span><i class="g-key tentative"></i>Tentative</span>
-      <span><i class="g-key pm"></i>PM due / overdue (can't book)</span>
+      <span><i class="g-key pm"></i>PM due / overdue</span>
       <span><i class="g-key svc"></i>Open workshop task</span>
       <span><span class="pma-flag near">⚠</span> PMA near expiry</span>
       <span><span class="pma-flag expired">✕</span> PMA expired</span>
@@ -50,7 +50,7 @@
             </div>
             <div class="g-track" @if ($canBook) data-machine="{{ $m->id }}" data-busy='@json($busy)' data-pm="{{ $r->pmDue?->toDateString() }}" @endif>
               @if ($pmFrom !== null)
-                <span class="g-pm" style="left: calc(var(--w) * {{ $pmFrom }}); width: calc(var(--w) * {{ $days - $pmFrom }})" title="PM due {{ $r->pmDue->format('j M Y') }}: can't be booked until serviced">{{ $r->pmDue->lt($from) ? 'PM overdue' : 'PM due' }}</span>
+                <span class="g-pm" style="left: calc(var(--w) * {{ $pmFrom }}); width: calc(var(--w) * {{ $days - $pmFrom }})" title="PM due {{ $r->pmDue->format('j M Y') }}. Can still be booked; PM can be done at site">{{ $r->pmDue->lt($from) ? 'PM overdue' : 'PM due' }}</span>
               @endif
               @foreach ($r->jobs as $j)
                 @php
@@ -88,22 +88,20 @@
         const base = @json(route('rental.create'));
         document.querySelectorAll('.g-track[data-machine]').forEach((track) => {
           track.addEventListener('click', (e) => {
-            if (e.target.closest('a, .g-pm')) return;
+            if (e.target.closest('a')) return;
             const day = new Date(from); day.setDate(day.getDate() + Math.floor((e.clientX - track.getBoundingClientRect().left) / W()));
             const d = iso(day);
             const busy = JSON.parse(track.dataset.busy || '[]');
             // Inside the period being booked and free for all of it: book exactly those dates.
             const ps = @json($period ? $period[0]->toDateString() : null), pe = @json($period ? $period[1]->toDateString() : null);
-            if (ps && d >= ps && d <= pe && !busy.some(([s, en]) => s <= pe && en >= ps) && !(track.dataset.pm && track.dataset.pm <= pe)) {
+            if (ps && d >= ps && d <= pe && !busy.some(([s, en]) => s <= pe && en >= ps) ) {
               window.location = base + '?' + new URLSearchParams({ machine: track.dataset.machine, start: ps, end: pe });
               return;
             }
             if (busy.some(([s, en]) => d >= s && d <= en)) return;
-            if (track.dataset.pm && d >= track.dataset.pm) return;
             // Up to a month, ending the day before the next booking or PM due.
             const end = new Date(day); end.setDate(end.getDate() + 29);
             const limits = busy.map(([s]) => s).filter((s) => s > d);
-            if (track.dataset.pm) limits.push(track.dataset.pm);
             limits.sort();
             if (limits.length) { const stop = new Date(limits[0] + 'T00:00:00'); stop.setDate(stop.getDate() - 1); if (stop < end) end.setTime(stop.getTime()); }
             window.location = base + '?' + new URLSearchParams({ machine: track.dataset.machine, start: d, end: iso(end) });

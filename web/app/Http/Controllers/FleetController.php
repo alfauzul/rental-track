@@ -13,7 +13,7 @@ use Illuminate\Validation\Rule;
 /** Fleet: every machine with its status today, PMA and service due; details, add and edit. */
 class FleetController extends Controller
 {
-    public const TABS = ['all' => 'All', 'ready' => 'Rental ready', 'rented' => 'On rental', 'service' => 'In service'];
+    public const TABS = ['all' => 'All active', 'ready' => 'Rental ready', 'rented' => 'On rental', 'service' => 'In service', 'inactive' => 'Inactive'];
 
     public const TYPES = ['boom_lift' => 'Boom lift', 'scissor_lift' => 'Scissor lift', 'other' => 'Other'];
 
@@ -32,11 +32,14 @@ class FleetController extends Controller
         $today = CarbonImmutable::today();
 
         $all = Availability::check($today, $today, null);
+        $inactive = Machine::where('hidden', true)->with('serviceDue')->orderBy('unit_id')->get()
+            ->map(fn ($m) => (object) ['machine' => $m, 'state' => 'inactive', 'jobs' => collect(), 'freeFrom' => null, 'note' => null]);
         $counts = $all->countBy('state');
         $counts['all'] = $all->count();
+        $counts['inactive'] = $inactive->count();
 
-        $rows = $all
-            ->when($tab !== 'all', fn ($c) => $c->where('state', $tab))
+        $rows = ($tab === 'inactive' ? $inactive : $all)
+            ->when(! in_array($tab, ['all', 'inactive'], true), fn ($c) => $c->where('state', $tab))
             ->when($type, fn ($c) => $c->filter(fn ($r) => $r->machine->machine_type === $type))
             ->when($owner, fn ($c) => $c->filter(fn ($r) => $r->machine->ownership === $owner))
             ->when($model, fn ($c) => $c->filter(fn ($r) => $r->machine->model === $model))
@@ -50,7 +53,7 @@ class FleetController extends Controller
                 'model' => strtolower((string) $r->machine->model),
                 'type' => $r->machine->machine_type,
                 'owner' => $r->machine->ownership,
-                'status' => $order[$r->state],
+                'status' => $order[$r->state] ?? 9,
                 'hours' => (float) $r->machine->current_hourmeter,
                 'pma' => $r->machine->pma_expiry?->format('Ymd') ?? '99999999',
                 'pm' => $r->machine->serviceDue?->next_pm_due?->format('Ymd') ?? '99999999',
@@ -126,9 +129,12 @@ class FleetController extends Controller
             'parts_manual_url' => ['nullable', 'url:http,https', 'max:2000'],
             'service_manual_url' => ['nullable', 'url:http,https', 'max:2000'],
             'in_fleet' => ['nullable', 'boolean'],
+            'active' => ['required', 'boolean'],
         ], ['unit_id.unique' => 'Another machine already has this ID.', '*.url' => 'This must be a web link (https://...).']);
         $data['unit_id'] = trim($data['unit_id']);
         $data['in_fleet'] = $request->boolean('in_fleet');
+        $data['hidden'] = ! $request->boolean('active');
+        unset($data['active']);
 
         return $data;
     }

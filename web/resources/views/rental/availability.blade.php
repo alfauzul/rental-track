@@ -50,7 +50,7 @@
           @php
             $m = $r->machine;
             $overdue = (bool) $m->serviceDue?->overdue;
-            $pick = $r->state !== 'rented' && ! $overdue ? $q(['machine' => $m->id]) : null;
+            $pick = $r->state !== 'rented' ? $q(['machine' => $m->id]) : null;
             $later = $r->freeFrom ? $q(['machine' => $m->id, 'start' => $r->freeFrom->toDateString(), 'end' => $r->freeFrom->addDays($days)->toDateString()]) : null;
           @endphp
           <div class="avail-row {{ $r->state }}">

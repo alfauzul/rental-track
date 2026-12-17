@@ -65,14 +65,15 @@ class RentalAndMovesTest extends TestCase
         $this->actingAs($sales)->get('/rental?tab=upcoming')->assertSee($m->unit_id);
     }
 
-    public function test_machine_overdue_for_service_cannot_be_booked(): void
+    public function test_machine_with_pm_overdue_can_be_booked_and_is_flagged(): void
     {
         $sales = $this->person('sales');
         $m = $this->machine('OD', now()->subMonths(4)->toDateString());
-        $this->actingAs($sales)->from('/rental/new')->post('/rental', $this->jobInput($m))
-            ->assertRedirect('/rental/new')->assertSessionHasErrors(['machine_id' => 'This machine is overdue for service (due '.now()->subMonth()->format('j M Y').') and cannot be booked until it is serviced.']);
-        $this->assertSame(0, RentalJob::where('machine_id', $m->id)->count());
-        $this->actingAs($sales)->get('/rental/new?skip=1')->assertSee('service overdue, cannot book');
+        $this->actingAs($sales)->get('/rental/new?skip=1')->assertSee('PM overdue')->assertDontSee('cannot book');
+        $this->actingAs($sales)->post('/rental', $this->jobInput($m))->assertSessionHasNoErrors();
+        $job = RentalJob::where('machine_id', $m->id)->firstOrFail();
+        $this->actingAs($sales)->get('/rental?tab=upcoming&q='.$m->unit_id)->assertSee('class="due"', false)->assertSee('PM overdue');
+        $this->actingAs($sales)->get("/rental/{$job->id}")->assertSee('Plan the PM at site');
     }
 
     public function test_double_booking_is_refused(): void
@@ -95,12 +96,10 @@ class RentalAndMovesTest extends TestCase
     public function test_on_rent_machine_falling_due_is_flagged_orange(): void
     {
         $m = $this->machine('OR', now()->subMonths(4)->toDateString());
-        DB::statement('SET @skip_overdue_check = 1');
         $job = RentalJob::create(['machine_id' => $m->id, 'client_id' => Client::create(['name' => 'X CO'])->id, 'status' => 'confirmed',
             'start_date' => today()->subDays(5), 'end_date' => today()->addDays(20), 'rental_type' => 'monthly', 'rate' => 1000]);
-        DB::statement('SET @skip_overdue_check = 0');
-        $this->actingAs($this->person('sales'))->get('/rental?q='.$m->unit_id)->assertSee('class="due"', false)->assertSee('Service due');
-        $this->actingAs($this->person('sales'))->get("/rental/{$job->id}")->assertSee('Service overdue');
+        $this->actingAs($this->person('sales'))->get('/rental?q='.$m->unit_id)->assertSee('class="due"', false)->assertSee('PM overdue');
+        $this->actingAs($this->person('sales'))->get("/rental/{$job->id}")->assertSee('PM overdue');
     }
 
     public function test_view_only_cannot_create_or_edit_and_no_access_cannot_see(): void
@@ -155,9 +154,16 @@ class RentalAndMovesTest extends TestCase
 
         $this->actingAs($sales)->get('/rental/new')->assertOk()->assertSee('Check availability')->assertDontSee('name="client_name"', false);
         $res = $this->actingAs($sales)->get('/rental/new?'.http_build_query(['start' => $start->toDateString(), 'end' => $start->copy()->addDays(20)->toDateString(), 'model' => $model]));
-        $res->assertOk()->assertSeeInOrder([$ready->unit_id, 'In service', $overdue->unit_id, 'PM overdue', 'On rental', $rented->unit_id, $booked->number(), 'Free from '.$start->copy()->addDays(11)->format('j M Y')])
+        DB::table('service_tasks')->insert(['machine_id' => $overdue->id, 'item' => 'Fix hose', 'done' => false]);
+        $res = $this->actingAs($sales)->get('/rental/new?'.http_build_query(['start' => $start->toDateString(), 'end' => $start->copy()->addDays(20)->toDateString(), 'model' => $model]));
+        $res->assertOk()->assertSeeInOrder([$ready->unit_id, 'In service', $overdue->unit_id, 'PM overdue', 'Open workshop task', 'On rental', $rented->unit_id, $booked->number(), 'Free from '.$start->copy()->addDays(11)->format('j M Y')])
             ->assertDontSee('<strong>'.$other->unit_id.'</strong>', false)
             ->assertSee('1 rental ready, 1 in service, 1 on rental');
+        // Inactive machines are left out.
+        $ready->update(['hidden' => true]);
+        $this->actingAs($sales)->get('/rental/new?'.http_build_query(['start' => $start->toDateString(), 'end' => $start->copy()->addDays(20)->toDateString(), 'model' => $model]))
+            ->assertDontSee('<strong>'.$ready->unit_id.'</strong>', false)->assertSee('0 rental ready');
+        $ready->update(['hidden' => false]);
 
         // Book opens the form with the machine and dates filled in.
         $this->actingAs($sales)->get('/rental/new?'.http_build_query(['machine' => $ready->id, 'start' => $start->toDateString(), 'end' => $start->copy()->addDays(20)->toDateString()]))
@@ -456,6 +462,7 @@ class RentalAndMovesTest extends TestCase
         $broken = $this->machine('BR');
         $spare = $this->machine('SP');
         $overdue = $this->machine('OD', now()->subMonths(5)->toDateString());
+        DB::table('service_tasks')->insert(['machine_id' => $overdue->id, 'item' => 'Broken', 'done' => false]); // in the workshop: not offered
         $this->actingAs($sales)->post('/rental', $this->jobInput($broken, ['start_date' => today()->subDays(10)->toDateString(), 'end_date' => today()->addDays(20)->toDateString()]));
         $job = RentalJob::latest('id')->first();
         // Accounts already invoiced the current month.

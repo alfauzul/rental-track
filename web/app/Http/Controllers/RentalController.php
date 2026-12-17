@@ -324,13 +324,7 @@ class RentalController extends Controller
             $data['sales_pic'] = $request->user()->name;
         }
 
-        $machineChanged = (int) $job->machine_id !== (int) $data['machine_id'];
-        if ($machineChanged && $data['status'] !== 'cancelled') {
-            $due = MachineServiceDue::find($data['machine_id']);
-            if ($due?->overdue) {
-                throw ValidationException::withMessages(['machine_id' => 'This machine is overdue for service (due '.$due->next_pm_due->format('j M Y').') and cannot be booked until it is serviced.']);
-            }
-        }
+        // PM due or overdue doesn't stop a booking (PM can be done at site); the job is highlighted instead.
         if ($data['status'] === 'confirmed') {
             $clash = RentalJob::live()->with('client')->where('machine_id', $data['machine_id'])->where('status', 'confirmed')
                 ->where('id', '!=', $job->id ?? 0)
@@ -359,7 +353,8 @@ class RentalController extends Controller
             });
         } catch (QueryException $e) {
             if (str_contains($e->getMessage(), 'overdue for service')) {
-                throw ValidationException::withMessages(['machine_id' => 'This machine is overdue for service and cannot be booked until it is serviced.']);
+                // The database rule from before update 32 is still there: update-32 SQL not run yet.
+                throw ValidationException::withMessages(['machine_id' => 'The server still refuses PM-overdue machines. Please run update-32-pm-bookable-inactive.sql in phpMyAdmin.']);
             }
             throw $e;
         }
@@ -444,7 +439,7 @@ class RentalController extends Controller
         return $job->status === 'confirmed' && $job->end_date->gt($job->start_date) && $job->end_date->gte(today()->subDays(31));
     }
 
-    /** Rental-ready machines for the rest of the job: in the fleet, not overdue for service, free from the swap date to the end date. */
+    /** Machines for the rest of the job: active, no open workshop task, free from the swap date to the end date. PM due is allowed. */
     private function readyMachines(RentalJob $job, \DateTimeInterface $from)
     {
         $busy = RentalJob::live()->where('status', 'confirmed')->where('id', '!=', $job->id)
@@ -452,7 +447,8 @@ class RentalController extends Controller
             ->pluck('machine_id');
 
         return Machine::rentable()->with('serviceDue')->where('id', '!=', $job->machine_id)->whereNotIn('id', $busy)
-            ->orderBy('unit_id')->get()->reject(fn ($m) => $m->serviceDue?->overdue)->values();
+            ->whereNotIn('id', DB::table('service_tasks')->whereNull('deleted_at')->where('done', false)->whereNotNull('machine_id')->pluck('machine_id'))
+            ->orderBy('unit_id')->get()->values();
     }
 
     /** Keep the planned MOB and DEMOB in step with the job. Done ones are history and stay as they are. */
