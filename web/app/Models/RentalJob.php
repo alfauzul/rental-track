@@ -10,7 +10,8 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class RentalJob extends Model
 {
-    protected $guarded = ['id'];
+    // No column filter: a value for a column the database lacks (an update SQL not run yet) fails loudly instead of being dropped.
+    protected $guarded = [];
 
     public const TYPES = ['daily' => 'Daily', 'weekly' => 'Weekly', 'monthly' => 'Monthly'];
 

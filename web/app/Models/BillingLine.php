@@ -15,7 +15,8 @@ class BillingLine extends Model
 
     public const CREATED_AT = null;
 
-    protected $guarded = ['id'];
+    // No column filter: a value for a column the database lacks (an update SQL not run yet) fails loudly instead of being dropped.
+    protected $guarded = [];
 
     protected function casts(): array
     {

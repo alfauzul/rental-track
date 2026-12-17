@@ -36,7 +36,7 @@
           <div><dt>Invoice no.</dt><dd>{{ $b->invoice_no ?: '–' }}</dd></div>
           <div><dt>Invoice date</dt><dd>{{ $d($b->invoice_date) }}</dd></div>
           <div><dt>Invoiced by</dt><dd>{{ $b->issued_by ?: '–' }}</dd></div>
-          <div><dt>Added</dt><dd>{{ $b->created_by ?: 'Glide' }} · {{ $d($b->created_at) }}</dd></div>
+          <div><dt>Added</dt><dd>{{ $b->glide_row_id ? 'From Glide' : ($b->created_by ?: '–') }} · {{ $d($b->created_at) }}</dd></div>
         </dl>
       </section>
     </div>

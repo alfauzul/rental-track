@@ -207,6 +207,11 @@ class BillingAndAccountsTest extends TestCase
         $this->actingAs($acc)->post("/accounts/{$line->id}/cn", ['cn_no' => 'CN-9', 'cn_date' => today()->toDateString(), 'cn_amount' => '300', 'cn_remarks' => 'Breakdown 3 days'])
             ->assertRedirect("/credit-notes/{$line->id}");
         $this->actingAs($acc)->get("/credit-notes/{$line->id}")->assertOk()->assertSee('CN-9')->assertSee('Breakdown 3 days')->assertSee('2,700.00');
+        // Edited later: the new reason is kept and shown on both pages.
+        $this->actingAs($acc)->post("/accounts/{$line->id}/cn", ['cn_no' => 'CN-9', 'cn_date' => today()->toDateString(), 'cn_amount' => '300', 'cn_remarks' => 'Breakdown 4 days, revised']);
+        $this->assertSame('Breakdown 4 days, revised', $line->fresh()->cn_remarks);
+        $this->actingAs($acc)->get("/credit-notes/{$line->id}")->assertSee('Breakdown 4 days, revised');
+        $this->actingAs($acc)->get("/credit-notes/{$line->id}/edit")->assertSee('Breakdown 4 days, revised');
         $this->actingAs($acc)->get("/accounts/{$line->id}")->assertSee("/credit-notes/{$line->id}", false);
         $this->actingAs($acc)->get('/credit-notes')->assertSee("/credit-notes/{$line->id}", false);
     }
