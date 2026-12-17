@@ -130,6 +130,9 @@
             <h2>Change {{ $label }}</h2>
             <p class="muted" style="margin:0">Now {{ $job->{$f.'_date'}->format('j M Y') }}.</p>
             <label class="field">New {{ $label }}<input type="date" name="date" value="{{ $job->{$f.'_date'}->format('Y-m-d') }}" required></label>
+            @if ($f === 'end' && ($nx = \App\Models\RentalJob::nextJobsSoon([$job])[$job->id] ?? null))
+              <p class="notice error">{{ $nx->number() }} ({{ $nx->client->name ?? '–' }}) starts on this machine {{ $nx->start_date->format('j M Y') }}. Without another machine for that job, the end date can't go past {{ $nx->start_date->copy()->subDay()->format('j M Y') }}.</p>
+            @endif
             @if ($f === 'end')
               <p class="notice warn early-warning" hidden>The new end date is earlier than the current end date. For early DEMOB, a CN will be generated.</p>
             @endif

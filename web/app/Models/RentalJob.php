@@ -117,4 +117,36 @@ class RentalJob extends Model
 
         return $d->format('Y') === today()->format('Y') ? $d->format('j M') : $d->format('j M Y');
     }
+
+    /** Days ahead in which a next booking on the same machine is flagged (zul 17 Dec). */
+    public const NEXT_JOB_DAYS = 14;
+
+    /**
+     * For each running or upcoming job: the next booking (confirmed or tentative) on the same machine
+     * that starts within NEXT_JOB_DAYS from today, so the sales PIC knows the end date can't be extended
+     * (or another machine must serve that next job). Keyed by job id.
+     *
+     * @param  iterable<RentalJob>  $jobs
+     * @return array<int, RentalJob>
+     */
+    public static function nextJobsSoon(iterable $jobs): array
+    {
+        $jobs = collect($jobs instanceof \Illuminate\Contracts\Pagination\Paginator ? $jobs->items() : $jobs)->filter(fn ($j) => in_array($j->phase(), ['on_rent', 'upcoming'], true));
+        if ($jobs->isEmpty()) {
+            return [];
+        }
+        $soon = self::live()->with('client')->whereIn('machine_id', $jobs->pluck('machine_id')->unique())
+            ->whereIn('status', ['confirmed', 'tentative'])
+            ->whereBetween('start_date', [today()->toDateString(), today()->addDays(self::NEXT_JOB_DAYS)->toDateString()])
+            ->orderBy('start_date')->get();
+        $out = [];
+        foreach ($jobs as $j) {
+            $next = $soon->first(fn ($n) => $n->machine_id === $j->machine_id && $n->id !== $j->id && $n->start_date->gt($j->start_date));
+            if ($next) {
+                $out[$j->id] = $next;
+            }
+        }
+
+        return $out;
+    }
 }

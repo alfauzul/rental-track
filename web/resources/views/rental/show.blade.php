@@ -28,6 +28,14 @@
       <p class="notice warn">{{ $due->overdue ? 'PM overdue' : 'PM due during this rental' }}: the last quarterly PM was {{ $due->last_pm_date?->format('j M Y') ?? 'not recorded' }}, due {{ $due->next_pm_due->format('j M Y') }}.@if ($due->hours_since_pm !== null && $due->hours_since_pm >= 0) {{ number_format($due->hours_since_pm, 0) }} hours since.@endif Plan the PM at site.</p>
     @endif
 
+    @php $next = \App\Models\RentalJob::nextJobsSoon([$job])[$job->id] ?? null; @endphp
+    @if ($next)
+      @php $nextIn = (int) today()->diffInDays($next->start_date); @endphp
+      <p class="notice error">Next rental lined up for this machine: <a class="link" href="{{ route('rental.show', $next) }}">{{ $next->number() }}</a>
+        ({{ $next->client->name ?? '–' }}{{ $next->status === 'tentative' ? ', tentative' : '' }}) starts {{ $next->start_date->format('j M Y') }}, {{ $nextIn === 0 ? 'today' : 'in '.$nextIn.' '.\Illuminate\Support\Str::plural('day', $nextIn) }}.
+        This rental can't be extended past {{ $next->start_date->copy()->subDay()->format('j M Y') }} with this machine. To extend it, find another machine for {{ $next->number() }}.</p>
+    @endif
+
     <div class="grid-2">
       <div class="panel">
         <h2>Job</h2>

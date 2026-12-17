@@ -493,6 +493,24 @@ class RentalAndMovesTest extends TestCase
         $this->assertTrue($copy->remarksLog()->where('body', 'like', 'Duplicated from '.$src->number().'%')->exists());
     }
 
+    public function test_job_with_next_rental_within_14_days_is_flagged(): void
+    {
+        $sales = $this->person('sales');
+        $m = $this->machine('NX');
+        $this->actingAs($sales)->post('/rental', $this->jobInput($m, ['start_date' => today()->subDays(5)->toDateString(), 'end_date' => today()->addDays(6)->toDateString(), 'site_name' => 'NX Site']));
+        $cur = RentalJob::latest('id')->first();
+        $this->actingAs($sales)->post('/rental', $this->jobInput($m, ['start_date' => today()->addDays(10)->toDateString(), 'end_date' => today()->addDays(40)->toDateString(), 'site_name' => 'NX Site']));
+        $next = RentalJob::latest('id')->first();
+
+        $this->actingAs($sales)->get("/rental/{$cur->id}")->assertSee('Next rental lined up')->assertSee($next->number())->assertSee('in 10 days')
+            ->assertSee("can't be extended past ".today()->addDays(9)->format('j M Y'), false);
+        $this->actingAs($sales)->get("/rental/{$next->id}")->assertDontSee('Next rental lined up');
+        $this->actingAs($sales)->get('/rental?q=NX+Site')->assertSee('Next job in 10d');
+        // Further than 14 days out: no alert.
+        $next->fresh()->update(['start_date' => today()->addDays(20)->toDateString()]);
+        $this->actingAs($sales)->get("/rental/{$cur->id}")->assertDontSee('Next rental lined up');
+    }
+
     public function test_machine_swap_after_breakdown(): void
     {
         $sales = $this->person('sales');
