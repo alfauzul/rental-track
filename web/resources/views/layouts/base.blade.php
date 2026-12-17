@@ -18,7 +18,7 @@
       document.documentElement.dataset.theme = t;
     })();
   </script>
-  <link rel="stylesheet" href="{{ asset('css/app.css') }}?v=30">
+  <link rel="stylesheet" href="{{ asset('css/app.css') }}?v=31">
 </head>
 <body>
   @hasSection('frame')
