@@ -2,7 +2,7 @@
 @php
   use App\Models\BackCharge;
   $day = fn ($d) => $d ? \Carbon\Carbon::parse($d)->format('d/m/Y') : '–';
-  $keep = ['q' => $f['q'] ?: null, 'client' => $f['client'] ?: null, 'from' => $f['from'], 'to' => $f['to'], 'per' => $f['per'] !== 30 ? $f['per'] : null];
+  $keep = ['q' => $f['q'] ?: null, 'client' => $f['client'] ?: null, 'from' => $f['from'], 'to' => $f['to'], 'per' => $f['per'] !== 30 ? $f['per'] : null, 'sort' => request('sort'), 'dir' => request('dir')];
 @endphp
 
 @section('content')
@@ -16,7 +16,7 @@
       <div class="table-wrap flat">
         <table class="jobs ledger">
           <thead>
-            <tr><th>Invoice no.</th><th class="wide">Date</th><th>Client</th><th class="wide">Machine</th><th class="wide">Remarks</th><th class="num">Amount (RM)</th><th class="wide">Status</th><th class="wide act">Action</th></tr>
+            <tr><x-sort-th key="no" label="Invoice no." /><x-sort-th key="date" label="Date" class="wide" /><x-sort-th key="client" label="Client" /><x-sort-th key="machine" label="Machine" class="wide" /><x-sort-th key="remarks" label="Remarks" class="wide" /><x-sort-th key="amount" label="Amount (RM)" class="num" /><x-sort-th key="status" label="Status" class="wide" /><th class="wide act">Action</th></tr>
           </thead>
           <tbody>
             @forelse ($rows as $b)

@@ -24,6 +24,21 @@ trait ListFilters
         ];
     }
 
+    /**
+     * Sorts by the column the person clicked (?sort=key&dir=asc|desc), from $columns (key => SQL); else $default.
+     * Ties keep a stable order by id.
+     */
+    protected function applySort($query, Request $request, array $columns, \Closure $default, string $idCol = 'id')
+    {
+        $key = $request->query('sort');
+        if (! is_string($key) || ! array_key_exists($key, $columns)) {
+            return $default($query);
+        }
+        $dir = $request->query('dir') === 'desc' ? 'DESC' : 'ASC';
+
+        return $query->orderByRaw($columns[$key].' '.$dir)->orderBy($idCol, $dir);
+    }
+
     /** Applies the date range to $dateSql, search to $searchCols, and the client to $clientCol. */
     protected function applyFilters($query, array $f, string $dateSql, array $searchCols, string $clientCol = 'client_name')
     {

@@ -7,6 +7,8 @@ use App\Billing\MonthlyReport;
 use App\Http\Controllers\Concerns\ListFilters;
 use App\Models\BillingLine;
 use App\Models\InvoiceLine;
+use App\Models\Payment;
+use App\Models\RentalJob;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -22,6 +24,14 @@ class AccountsController extends Controller
     /** What an invoice line is dated by in the lists: its invoice date once invoiced, else the day it is due. */
     private const INVOICE_DATE = 'CASE WHEN invoiced THEN COALESCE(invoice_date, due_date) ELSE due_date END';
 
+    /** Sortable columns of the Invoices list. */
+    private const INVOICE_SORT = [
+        'no' => 'invoice_no', 'date' => self::INVOICE_DATE, 'client' => 'client_name', 'machine' => 'machine_unit_id',
+        'amount' => 'CASE WHEN invoiced THEN invoiced_amount ELSE amount_to_invoice END',
+        'balance' => 'CASE WHEN payment_received THEN 0 WHEN invoiced THEN net_amount - paid_amount ELSE amount_to_invoice END',
+        'status' => "FIELD(stage, 'to_be_invoiced', 'pending_payment', 'payment_overdue', 'payment_received')",
+    ];
+
     public function index(Request $request)
     {
         Billing::syncAllOncePerDay();
@@ -33,10 +43,13 @@ class AccountsController extends Controller
         $lines = $base()->with('job')
             ->when($flagged, fn ($w) => $w->whereNotNull('flag_note')->whereNull('flag_ack_at')->orderByDesc('flag_at'),
                 fn ($w) => $tab === 'all' ? $w->invoices() : $w->atStage($tab))
-            ->when($tab === 'all', fn ($w) => $w->orderByRaw(self::INVOICE_DATE.' DESC')->orderByDesc('id'))
-            ->when($tab === 'to_be_invoiced', fn ($w) => $w->orderBy('due_date')->orderBy('id'))
-            ->when(in_array($tab, ['pending_payment', 'payment_overdue'], true), fn ($w) => $w->orderBy('payment_due_date')->orderBy('id'))
-            ->when($tab === 'payment_received', fn ($w) => $w->orderByDesc('payment_date')->orderByDesc('id'))
+            ->tap(fn ($w) => $this->applySort($w, $request, self::INVOICE_SORT, fn ($w) => match (true) {
+                $flagged => $w,
+                $tab === 'all' => $w->orderByRaw(self::INVOICE_DATE.' DESC')->orderByDesc('id'),
+                $tab === 'to_be_invoiced' => $w->orderBy('due_date')->orderBy('id'),
+                $tab === 'payment_received' => $w->orderByDesc('payment_date')->orderByDesc('id'),
+                default => $w->orderBy('payment_due_date')->orderBy('id'),
+            }))
             ->paginate($f['per'])->withQueryString();
 
         $counts = [];
@@ -58,7 +71,12 @@ class AccountsController extends Controller
         $f = $this->filterValues($request);
         $base = fn () => $this->applyFilters(InvoiceLine::query(), $f, 'COALESCE(cn_date, due_date)', ['machine_unit_id', 'client_name', 'invoice_no', 'cn_no']);
         $lines = $base()->with('job')->creditNotes($cn)
-            ->when($cn === 'to_issue', fn ($w) => $w->orderBy('due_date')->orderBy('id'), fn ($w) => $w->orderByRaw('cn_no IS NOT NULL')->orderByRaw('COALESCE(cn_date, due_date) DESC')->orderByDesc('id'))
+            ->tap(fn ($w) => $this->applySort($w, $request, [
+                'no' => 'cn_no', 'date' => 'COALESCE(cn_date, due_date)', 'client' => 'client_name', 'invoice' => 'invoice_no',
+                'machine' => 'machine_unit_id', 'amount' => 'COALESCE(cn_amount, ABS(amount_to_invoice))',
+                'status' => 'CASE WHEN credit_for_id IS NULL THEN cn_issued ELSE cn_no IS NOT NULL END',
+            ], fn ($w) => $cn === 'to_issue' ? $w->orderBy('due_date')->orderBy('id')
+                : $w->orderByRaw('cn_no IS NOT NULL')->orderByRaw('COALESCE(cn_date, due_date) DESC')->orderByDesc('id')))
             ->paginate($f['per'])->withQueryString();
         // Invoice numbers of the invoices that the app's credit lines credit.
         $creditedNos = InvoiceLine::whereIn('id', $lines->pluck('credit_for_id')->filter())->pluck('invoice_no', 'id');
@@ -72,30 +90,36 @@ class AccountsController extends Controller
         return view('credit-notes.index', compact('cn', 'f', 'lines', 'counts', 'creditedNos', 'clients'));
     }
 
-    /** Payments received from clients, newest first. */
+    /** Payment records, newest first. */
     public function payments(Request $request)
     {
         $tabs = ['all' => 'All', 'this_month' => 'This month', 'last_month' => 'Last month'];
         $tab = array_key_exists($request->query('tab'), $tabs) ? $request->query('tab') : 'all';
         $f = $this->filterValues($request);
-        $month = match ($tab) {
+        $monthOf = fn ($key) => match ($key) {
             'this_month' => CarbonImmutable::today()->startOfMonth(),
             'last_month' => CarbonImmutable::today()->subMonthNoOverflow()->startOfMonth(),
             default => null,
         };
-        $base = fn () => $this->applyFilters(InvoiceLine::query(), $f, 'payment_date', ['machine_unit_id', 'client_name', 'invoice_no', 'cn_no'])
-            ->atStage('payment_received')->whereNull('credit_for_id');
-        $inMonth = fn ($w, $m) => $w->whereBetween('payment_date', [$m->toDateString(), $m->endOfMonth()->toDateString()]);
-        $lines = $base()->with('job')->when($month, fn ($w) => $inMonth($w, $month))
-            ->orderByDesc('payment_date')->orderByDesc('id')->paginate($f['per'])->withQueryString();
+        $base = fn ($key) => $this->applyFilters(
+            Payment::from('payments as p')->join('invoice_status as l', 'l.id', '=', 'p.line_id')->whereNull('p.deleted_at'),
+            $f, 'p.payment_date', ['l.machine_unit_id', 'l.client_name', 'l.invoice_no', 'p.reference'], 'l.client_name')
+            ->when($monthOf($key), fn ($w, $m) => $w->whereBetween('p.payment_date', [$m->toDateString(), $m->endOfMonth()->toDateString()]));
+        $rows = $base($tab)
+            ->select('p.*', 'l.invoice_no', 'l.client_name', 'l.machine_unit_id', 'l.job_id')
+            ->tap(fn ($w) => $this->applySort($w, $request, [
+                'no' => 'l.invoice_no', 'date' => 'p.payment_date', 'client' => 'l.client_name', 'machine' => 'l.machine_unit_id',
+                'amount' => 'p.amount', 'reference' => 'p.reference', 'by' => 'p.created_by',
+            ], fn ($w) => $w->orderByDesc('p.payment_date')->orderByDesc('p.id'), 'p.id'))
+            ->paginate($f['per'])->withQueryString();
+        $jobs = RentalJob::whereIn('id', $rows->pluck('job_id')->filter()->unique())->get()->keyBy('id');
         $counts = [];
-        foreach ($tabs as $key => $label) {
-            $m = $key === 'this_month' ? CarbonImmutable::today()->startOfMonth() : ($key === 'last_month' ? CarbonImmutable::today()->subMonthNoOverflow()->startOfMonth() : null);
-            $counts[$key] = $base()->when($m, fn ($w) => $inMonth($w, $m))->selectRaw('COUNT(*) n, COALESCE(SUM(net_amount), 0) total')->first();
+        foreach (array_keys($tabs) as $key) {
+            $counts[$key] = $base($key)->selectRaw('COUNT(*) n, COALESCE(SUM(p.amount), 0) total')->first();
         }
         $clients = $this->clientNames();
 
-        return view('payments.index', compact('tab', 'tabs', 'f', 'lines', 'counts', 'clients'));
+        return view('payments.index', compact('tab', 'tabs', 'f', 'rows', 'jobs', 'counts', 'clients'));
     }
 
     /** @return Collection<int, string> */
@@ -104,13 +128,61 @@ class AccountsController extends Controller
         return InvoiceLine::whereNotNull('client_name')->where('client_name', '!=', '')->distinct()->orderBy('client_name')->pluck('client_name');
     }
 
+    /** The invoice, to read: details, amounts, and the payments received. */
     public function show(int $line)
     {
-        $l = InvoiceLine::with('job.client', 'job.machine')->findOrFail($line);
-        // Credit notes made for this invoice (early end), so accounts can go from one to the other.
+        $l = InvoiceLine::with('job.client', 'job.machine', 'payments')->findOrFail($line);
+        // Credit notes made for this invoice (early end), and for a credit line the invoice it credits.
         $credits = InvoiceLine::where('credit_for_id', $l->id)->orderBy('id')->get();
+        $creditFor = $l->credit_for_id ? InvoiceLine::find($l->credit_for_id) : null;
 
-        return view('accounts.show', ['l' => $l, 'credits' => $credits]);
+        return view('accounts.show', compact('l', 'credits', 'creditFor'));
+    }
+
+    /** Record or change the invoice and credit note. */
+    public function edit(int $line)
+    {
+        $l = InvoiceLine::with('job.client', 'job.machine')->findOrFail($line);
+        $creditFor = $l->credit_for_id ? InvoiceLine::find($l->credit_for_id) : null;
+
+        return view('accounts.edit', compact('l', 'creditFor'));
+    }
+
+    public function paymentForm(int $line)
+    {
+        $l = InvoiceLine::with('job.client')->findOrFail($line);
+        abort_unless($l->invoiced && ! $l->credit_for_id, 404);
+        if ($l->balance() <= 0) {
+            return redirect()->route('accounts.show', $l->id)->with('status', 'This invoice is fully paid.');
+        }
+
+        return view('accounts.payment', compact('l'));
+    }
+
+    public function storePayment(Request $request, BillingLine $line)
+    {
+        abort_if($line->deleted_at || ! $line->invoiced || $line->credit_for_id, 404);
+        $balance = InvoiceLine::findOrFail($line->id)->balance();
+        $data = $request->validate([
+            'payment_date' => ['required', 'date', 'before_or_equal:'.today()->addDays(7)->toDateString()],
+            'amount' => ['required', 'numeric', 'min:0.01', 'max:'.max(0.01, $balance)],
+            'reference' => ['nullable', 'string', 'max:255'],
+            'remarks' => ['nullable', 'string', 'max:2000'],
+        ], ['amount.max' => 'The amount is more than the balance of RM '.number_format($balance, 2).'.']);
+        Payment::create($data + ['line_id' => $line->id, 'created_by' => $request->user()->name, 'created_at' => now()]);
+        $line->refreshPaid($request->user()->name);
+
+        return redirect()->route('accounts.show', $line->id)->with('status', 'Payment of RM '.number_format((float) $data['amount'], 2).' recorded.'
+            .($line->payment_received ? ' The invoice is fully paid.' : ''));
+    }
+
+    public function destroyPayment(Request $request, BillingLine $line, Payment $payment)
+    {
+        abort_if((int) $payment->line_id !== (int) $line->id || $payment->deleted_at, 404);
+        $payment->update(['deleted_at' => now(), 'deleted_by' => $request->user()->name]);
+        $line->refreshPaid($request->user()->name);
+
+        return redirect()->route('accounts.show', $line->id)->with('status', 'Payment removed.');
     }
 
     /** The monthly report (same columns as the one accounts sent from Glide), for any month. */
@@ -147,8 +219,8 @@ class AccountsController extends Controller
             'invoice_no.required' => 'Enter the invoice number.', 'invoiced_amount.required' => 'Enter the invoiced amount.',
             'invoice_date.required' => 'Enter the invoice date.',
         ]);
-        if (! $issued && $line->payment_received) {
-            return back()->withInput()->with('error', 'A payment is recorded on this line. Clear the payment first.');
+        if (! $issued && Payment::where('line_id', $line->id)->whereNull('deleted_at')->exists()) {
+            return back()->withInput()->with('error', 'A payment is recorded on this invoice. Remove the payment first.');
         }
 
         $line->update(array_merge($data, [
@@ -157,21 +229,11 @@ class AccountsController extends Controller
             'invoice_first_at' => $line->invoice_first_at ?? ($issued ? now() : null),
         ]));
 
-        return back()->with('status', $issued
+        $line->refreshPaid($request->user()->name);
+
+        return redirect()->route('accounts.show', $line->id)->with('status', $issued
             ? 'Invoice '.$data['invoice_no'].' recorded as issued.'
             : 'Saved. Not issued yet, so it stays in To invoice.');
-    }
-
-    public function payment(Request $request, BillingLine $line)
-    {
-        abort_if($line->deleted_at || ! $line->invoiced, 404);
-        $data = $request->validate([
-            'payment_date' => ['required', 'date'],
-            'payment_remarks' => ['nullable', 'string', 'max:2000'],
-        ]);
-        $line->update($data + ['payment_received' => true, 'payment_received_by' => $request->user()->name, 'updated_by' => $request->user()->name, 'payment_updated_at' => now()]);
-
-        return back()->with('status', 'Payment recorded.');
     }
 
     public function creditNote(Request $request, BillingLine $line)
@@ -187,10 +249,14 @@ class AccountsController extends Controller
             // A credit-note line (early end date): the CN goes on the invoice it credits, so its net amount is right.
             $invoice = BillingLine::whereNull('deleted_at')->findOrFail($line->credit_for_id);
             $invoice->update($values);
+            $invoice->refreshPaid($request->user()->name);
         }
         $line->update($values);
+        if (! $line->credit_for_id) {
+            $line->refreshPaid($request->user()->name);
+        }
 
-        return back()->with('status', 'Credit note '.$data['cn_no'].' recorded.');
+        return redirect()->route('accounts.show', $line->id)->with('status', 'Credit note '.$data['cn_no'].' recorded.');
     }
 
     /** Accounts have seen a flagged line (e.g. machine swapped) and dealt with it: the highlight goes. */
@@ -223,17 +289,10 @@ class AccountsController extends Controller
     {
         abort_if($line->deleted_at, 404);
         $by = ['updated_by' => $request->user()->name];
-        switch ($what) {
-            case 'payment':
-                $line->update(['payment_received' => false, 'payment_date' => null, 'payment_received_by' => null, 'payment_updated_at' => null] + $by);
-                break;
-            case 'cn':
-                $line->update(['cn_issued' => false, 'cn_no' => null, 'cn_date' => null, 'cn_amount' => null] + $by);
-                break;
-            default:
-                abort(404);
-        }
+        abort_unless($what === 'cn', 404);
+        $line->update(['cn_issued' => false, 'cn_no' => null, 'cn_date' => null, 'cn_amount' => null] + $by);
+        $line->refreshPaid($request->user()->name);
 
-        return back()->with('status', 'Cleared.');
+        return redirect()->route('accounts.show', $line->id)->with('status', 'Credit note cleared.');
     }
 }

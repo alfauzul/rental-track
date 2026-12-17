@@ -292,11 +292,29 @@ CREATE TABLE invoice_lines (
   FOREIGN KEY (job_id) REFERENCES rental_jobs (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- Net amount and stage, as the four Invoice lists show them.
+-- Payments received against an invoice line (one invoice can be paid in parts).
+CREATE TABLE payments (
+  id            BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  line_id       BIGINT UNSIGNED NOT NULL,
+  payment_date  DATE,                        -- blank only on Glide payments that had no date
+  amount        DECIMAL(12,2) NOT NULL,
+  reference     VARCHAR(255),
+  remarks       TEXT,
+  created_by    VARCHAR(255),
+  created_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  deleted_at    DATETIME,
+  deleted_by    VARCHAR(255),
+  KEY (line_id),
+  KEY (payment_date),
+  FOREIGN KEY (line_id) REFERENCES invoice_lines (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Net amount, amount paid and stage, as the Invoice lists show them.
 CREATE VIEW invoice_status AS
 SELECT l.*,
   COALESCE(l.invoiced_amount, 0) - COALESCE(l.cn_amount, 0) AS net_amount,
   DATE_ADD(l.invoice_date, INTERVAL COALESCE(l.payment_term_days, 0) DAY) AS payment_due_date,
+  COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.line_id = l.id AND p.deleted_at IS NULL), 0) AS paid_amount,
   CASE
     WHEN NOT l.invoiced THEN 'to_be_invoiced'
     WHEN l.payment_received THEN 'payment_received'

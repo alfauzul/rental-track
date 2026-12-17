@@ -28,7 +28,10 @@ class BackChargeController extends Controller
         $lists = ['all' => fn ($w) => $w, 'to_issue' => fn ($w) => $w->where('b.issued', false), 'issued' => fn ($w) => $w->where('b.issued', true)];
         $rows = $lists[$tab]($base())
             ->select('b.*', 'c.name as job_client', 'm.unit_id as job_unit')
-            ->orderByRaw('b.issued')->orderByRaw(self::DATE.' DESC')->orderByDesc('b.id')
+            ->tap(fn ($w) => $this->applySort($w, $request, [
+                'no' => 'b.invoice_no', 'date' => self::DATE, 'client' => 'COALESCE(c.name, b.client_name)', 'machine' => 'COALESCE(m.unit_id, b.machine_unit_id)',
+                'remarks' => 'b.sales_remarks', 'amount' => 'b.amount', 'status' => 'b.issued',
+            ], fn ($w) => $w->orderByRaw('b.issued')->orderByRaw(self::DATE.' DESC')->orderByDesc('b.id'), 'b.id'))
             ->paginate($f['per'])->withQueryString();
         $counts = [];
         foreach ($lists as $key => $scope) {

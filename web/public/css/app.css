@@ -419,3 +419,56 @@ a.btn-view:hover { border-color: var(--brand); color: var(--brand-ink) !importan
   .acc-title h1 { font-size: 20px; }
 }
 table.ledger .narrow-chips .chip { height: auto; min-height: 20px; line-height: 1.3; padding: 2px 7px; }
+table.ledger th .sort-h { display: inline-flex; align-items: center; gap: 6px; color: inherit; text-decoration: none; }
+table.ledger th.num .sort-h { flex-direction: row; }
+table.ledger th .sort-h:hover { color: var(--brand-ink); }
+.sort-arrows { display: inline-flex; flex-direction: column; gap: 2px; }
+.sort-arrows i { width: 0; height: 0; border-left: 4px solid transparent; border-right: 4px solid transparent; }
+.sort-arrows i.up { border-bottom: 5px solid var(--field-line); }
+.sort-arrows i.down { border-top: 5px solid var(--field-line); }
+.sort-arrows i.up.on { border-bottom-color: var(--brand); }
+.sort-arrows i.down.on { border-top-color: var(--brand); }
+table.ledger th.sorted { background: var(--line-soft); }
+
+/* ---------- Invoice view (Bukku-style document) ---------- */
+.acc-title .acc-back { display: inline-grid; place-items: center; color: var(--ink); margin-right: 2px; align-self: center; }
+.acc-title .acc-back:hover { color: var(--brand-ink); }
+.acc-title > div:first-child { align-items: center; }
+.acc-title > div:first-child .st { align-self: center; }
+.acc-card.doc { padding-bottom: 8px; }
+.doc-tabs { position: sticky; top: 0; background: var(--card); z-index: 2; }
+.doc-tabs a { font-size: 13px; }
+.doc-sec { display: grid; grid-template-columns: minmax(200px, 300px) 1fr; gap: 12px 32px; padding: 20px 0; border-bottom: 1px solid var(--line); scroll-margin-top: 60px; }
+.doc-sec:last-of-type { border-bottom: 0; }
+.doc-sec h2 { margin: 0 0 4px; font-size: 15px; }
+.doc-sec p { margin: 0; font-size: 13px; color: var(--muted); }
+.doc-sec.wide-sec { grid-template-columns: 1fr; }
+.doc-sec .sec-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; }
+.ro-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 20px; margin: 0; }
+.ro-grid > div { min-width: 0; }
+.ro-grid .span-2 { grid-column: 1 / -1; }
+.ro-grid dt { font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+.ro-grid dd { margin: 0; min-height: 34px; box-sizing: border-box; padding: 7px 10px; background: var(--ground); border: 1px solid var(--line); border-radius: 6px; font-size: 13px; overflow-wrap: anywhere; }
+.ro-grid dd a { color: var(--brand-ink); text-decoration: none; }
+.ro-grid dd a:hover { text-decoration: underline; }
+.ro-grid .field > span, .ro-grid .field { font-size: 13px; font-weight: 600; }
+.ro-grid .field input { font-weight: 400; }
+i.req { color: var(--danger); font-style: normal; }
+small.err { color: var(--danger); font-weight: 500; }
+table.totals { margin-left: auto; width: min(100%, 420px); border-collapse: collapse; font-size: 13px; border: 1px solid var(--line); }
+table.totals th, table.totals td { padding: 9px 12px; border-bottom: 1px solid var(--line); text-align: left; font-weight: 400; }
+table.totals td:last-child { text-align: right; }
+table.totals td:nth-child(2) { width: 30px; color: var(--muted); }
+table.totals tr.total th, table.totals tr.total td { font-weight: 700; }
+table.ledger tfoot th { background: none; border-top: 1px solid var(--line); padding: 10px 12px; }
+.paid-ok { display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: #52c41a; color: #fff; font-size: 11px; margin-left: 4px; }
+button.icon-del { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--field-line); background: var(--card); color: var(--ink); cursor: pointer; }
+button.icon-del:hover { border-color: var(--danger); color: var(--danger); }
+.doc-actions { padding: 16px 0 8px; justify-content: flex-end; }
+@media (max-width: 760px) {
+  .doc-sec { grid-template-columns: 1fr; }
+  .ro-grid { grid-template-columns: 1fr; }
+  .acc-actions { width: 100%; }
+  .acc-actions .btn { flex: 1; justify-content: center; }
+}
+.doc .field input, .doc .field select { height: 34px; border-radius: 6px; font-size: 13px; padding: 0 10px; }

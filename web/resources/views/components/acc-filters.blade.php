@@ -3,6 +3,7 @@
 <form @class(['filters', 'open' => $more]) method="get" action="{{ route($route) }}" role="search">
   @foreach ($keep as $k => $v)@if ($v !== null)<input type="hidden" name="{{ $k }}" value="{{ $v }}">@endif @endforeach
   <input type="hidden" name="per" value="{{ $f['per'] }}">
+  @if (in_array(request('dir'), ['asc', 'desc'], true) && is_string(request('sort')))<input type="hidden" name="sort" value="{{ request('sort') }}"><input type="hidden" name="dir" value="{{ request('dir') }}">@endif
   <label class="f-range f-more">Date range
     <span class="range">
       <input type="date" name="from" value="{{ $f['from'] }}" aria-label="Start date">

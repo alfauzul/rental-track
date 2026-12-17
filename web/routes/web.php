@@ -67,11 +67,14 @@ Route::middleware('auth')->group(function () {
         Route::get('/accounts/{line}', [AccountsController::class, 'show'])->whereNumber('line')->name('accounts.show');
         Route::middleware('module:accounts,edit')->group(function () {
             Route::post('/accounts/{line}/invoice', [AccountsController::class, 'invoice'])->name('accounts.invoice');
-            Route::post('/accounts/{line}/payment', [AccountsController::class, 'payment'])->name('accounts.payment');
+            Route::get('/accounts/{line}/edit', [AccountsController::class, 'edit'])->whereNumber('line')->name('accounts.edit');
+            Route::get('/accounts/{line}/payments/new', [AccountsController::class, 'paymentForm'])->whereNumber('line')->name('accounts.payment.new');
+            Route::post('/accounts/{line}/payments', [AccountsController::class, 'storePayment'])->name('accounts.payment.store');
+            Route::delete('/accounts/{line}/payments/{payment}', [AccountsController::class, 'destroyPayment'])->name('accounts.payment.destroy');
             Route::post('/accounts/{line}/cn', [AccountsController::class, 'creditNote'])->name('accounts.cn');
             Route::delete('/accounts/{line}', [AccountsController::class, 'destroy'])->name('accounts.destroy');
             Route::post('/accounts/{line}/acknowledge', [AccountsController::class, 'acknowledge'])->name('accounts.ack');
-            Route::post('/accounts/{line}/clear/{what}', [AccountsController::class, 'clear'])->whereIn('what', ['payment', 'cn'])->name('accounts.clear');
+            Route::post('/accounts/{line}/clear/{what}', [AccountsController::class, 'clear'])->whereIn('what', ['cn'])->name('accounts.clear');
         });
     });
 

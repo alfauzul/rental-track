@@ -30,4 +30,28 @@ class BillingLine extends Model
     {
         return $this->belongsTo(RentalJob::class, 'job_id');
     }
+
+    /** Net amount to be paid: the invoiced amount less any credit note. */
+    public function netAmount(): float
+    {
+        return (float) ($this->invoiced_amount ?? $this->amount_to_invoice) - (float) ($this->cn_amount ?? 0);
+    }
+
+    /**
+     * Sets "payment received" from the payment records: received once they add up to the net amount, dated
+     * by the latest payment. Called after a payment or credit note is added or removed.
+     */
+    public function refreshPaid(string $by): void
+    {
+        $live = Payment::where('line_id', $this->id)->whereNull('deleted_at');
+        $paid = (float) (clone $live)->sum('amount');
+        $last = (clone $live)->orderByDesc('payment_date')->orderByDesc('id')->first();
+        $full = $this->invoiced && $paid > 0 && $paid >= $this->netAmount() - 0.005;
+        $this->update([
+            'payment_received' => $full,
+            'payment_date' => $full ? $last?->payment_date : null,
+            'payment_received_by' => $full ? $last?->created_by : null,
+            'payment_updated_at' => now(), 'updated_by' => $by,
+        ]);
+    }
 }

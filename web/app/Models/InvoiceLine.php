@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /** Billing lines with their stage and net amount, from the invoice_status view (read-only; write through BillingLine). */
 class InvoiceLine extends Model
@@ -39,7 +40,12 @@ class InvoiceLine extends Model
             return 0.0;
         }
 
-        return $this->invoiced ? (float) $this->net_amount : (float) $this->amount_to_invoice;
+        return $this->invoiced ? round((float) $this->net_amount - (float) $this->paid_amount, 2) : (float) $this->amount_to_invoice;
+    }
+
+    public function payments(): HasMany
+    {
+        return $this->hasMany(Payment::class, 'line_id')->whereNull('deleted_at')->orderBy('payment_date')->orderBy('id');
     }
 
     /**

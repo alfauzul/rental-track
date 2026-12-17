@@ -11,6 +11,7 @@ use App\Mail\MonthlyInvoiceSummary;
 use App\Models\BillingLine;
 use App\Models\InvoiceLine;
 use App\Models\Machine;
+use App\Models\Payment;
 use App\Models\RentalJob;
 use App\Models\Staff;
 use App\Support\Settings;
@@ -111,7 +112,8 @@ class BillingAndAccountsTest extends TestCase
         $acc = $this->person('accounts');
 
         $this->actingAs($acc)->get('/accounts')->assertOk()->assertSee($job->machine->unit_id)->assertSee('Due today');
-        $this->actingAs($acc)->get("/accounts/{$line->id}")->assertOk()->assertSee('Save invoice');
+        $this->actingAs($acc)->get("/accounts/{$line->id}")->assertOk()->assertSee('View Invoice')->assertSee('Record invoice')->assertDontSee('Save invoice')->assertDontSee('Add Payment');
+        $this->actingAs($acc)->get("/accounts/{$line->id}/edit")->assertOk()->assertSee('Save invoice');
 
         $this->actingAs($acc)->from("/accounts/{$line->id}")->post("/accounts/{$line->id}/invoice", ['invoiced' => '1'])->assertSessionHasErrors(['invoice_no', 'invoiced_amount']);
 
@@ -130,10 +132,26 @@ class BillingAndAccountsTest extends TestCase
         $this->actingAs($acc)->get('/accounts?tab=payment_overdue')->assertSee('TIV1226/099');
 
         $this->actingAs($acc)->post("/accounts/{$line->id}/cn", ['cn_no' => 'CN-1', 'cn_date' => today()->toDateString(), 'cn_amount' => '200']);
-        $this->actingAs($acc)->post("/accounts/{$line->id}/payment", ['payment_date' => today()->toDateString()]);
+        // Paid in two parts: Add Payment shows until the balance is zero.
+        $this->actingAs($acc)->get("/accounts/{$line->id}")->assertSee('Add Payment')->assertSee('No payment recorded yet');
+        $this->actingAs($acc)->get("/accounts/{$line->id}/payments/new")->assertOk()->assertSee('2800.00');
+        $this->actingAs($acc)->post("/accounts/{$line->id}/payments", ['payment_date' => today()->toDateString(), 'amount' => '3000'])->assertSessionHasErrors('amount');
+        $this->actingAs($acc)->post("/accounts/{$line->id}/payments", ['payment_date' => today()->toDateString(), 'amount' => '1000', 'reference' => 'IBG-111'])
+            ->assertRedirect("/accounts/{$line->id}");
+        $this->assertFalse($line->fresh()->payment_received);
+        $this->actingAs($acc)->get('/accounts?tab=payment_overdue')->assertSee('1,800.00'); // balance
+        $this->actingAs($acc)->get("/accounts/{$line->id}")->assertSee('Partially paid')->assertSee('IBG-111')->assertSee('Add Payment');
+        $this->actingAs($acc)->post("/accounts/{$line->id}/payments", ['payment_date' => today()->toDateString(), 'amount' => '1800', 'reference' => 'IBG-222']);
+        $this->assertTrue($line->fresh()->payment_received);
+        $this->assertSame(today()->toDateString(), $line->fresh()->payment_date->toDateString());
+        $this->actingAs($acc)->get("/accounts/{$line->id}")->assertSee('Paid')->assertDontSee('Add Payment')->assertSee('IBG-222');
         $this->actingAs($acc)->get('/accounts?tab=payment_received')->assertSee('TIV1226/099')->assertSee('CN RM 200.00');
         $this->assertEquals(2800, DB::table('invoice_status')->where('id', $line->id)->value('net_amount'));
-        $this->actingAs($acc)->get('/payments')->assertOk()->assertSee('TIV1226/099')->assertSee('2,800.00');
+        $this->actingAs($acc)->get('/payments')->assertOk()->assertSee('TIV1226/099')->assertSee('1,800.00')->assertSee('IBG-222');
+        $this->actingAs($acc)->get('/payments?sort=amount&dir=asc')->assertOk()->assertSeeInOrder(['IBG-111', 'IBG-222']);
+        $this->actingAs($acc)->get('/payments?sort=amount&dir=desc&q=IBG')->assertOk()->assertSeeInOrder(['IBG-222', 'IBG-111']);
+        $this->actingAs($acc)->get('/accounts?tab=all&sort=balance&dir=desc')->assertOk();
+        $this->actingAs($acc)->get('/accounts?sort=bogus')->assertOk();
         $this->actingAs($acc)->get('/payments?tab=this_month&q=TIV1226/099')->assertOk()->assertSee('TIV1226/099');
         $this->actingAs($acc)->get('/payments?from=2000-01-01&to=2000-01-31')->assertOk()->assertDontSee('TIV1226/099');
         $this->actingAs($acc)->get('/accounts?tab=all&client='.urlencode((string) $line->fresh()->client_name))->assertOk()->assertSee('TIV1226/099');
@@ -143,12 +161,16 @@ class BillingAndAccountsTest extends TestCase
         $this->actingAs($this->person('logistics'))->get('/back-charges')->assertForbidden();
 
         $this->actingAs($acc)->post("/accounts/{$line->id}/invoice", ['invoiced' => '0', 'invoice_no' => 'TIV1226/099'])->assertSessionHas('error'); // payment first
-        $this->actingAs($acc)->post("/accounts/{$line->id}/clear/payment");
+        foreach (Payment::where('line_id', $line->id)->get() as $p) {
+            $this->actingAs($acc)->delete("/accounts/{$line->id}/payments/{$p->id}")->assertRedirect("/accounts/{$line->id}");
+        }
+        $this->assertFalse($line->fresh()->payment_received);
         $this->actingAs($acc)->post("/accounts/{$line->id}/invoice", ['invoiced' => '0', 'invoice_no' => 'TIV1226/099']);
         $this->assertFalse($line->fresh()->invoiced);
 
         $sales = $this->person('sales'); // view only on accounts
-        $this->actingAs($sales)->get("/accounts/{$line->id}")->assertOk()->assertDontSee('Save invoice');
+        $this->actingAs($sales)->get("/accounts/{$line->id}")->assertOk()->assertDontSee('Record invoice')->assertDontSee('Add Payment');
+        $this->actingAs($sales)->get("/accounts/{$line->id}/edit")->assertForbidden();
         $this->actingAs($sales)->post("/accounts/{$line->id}/invoice", ['invoice_no' => 'X'])->assertForbidden();
         $this->actingAs($this->person('logistics'))->get('/accounts')->assertForbidden();
     }

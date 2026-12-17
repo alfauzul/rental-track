@@ -412,6 +412,14 @@ class Importer:
             if rows[-1]["job_id"] is None:
                 self.warn["invoice line without job link"] += 1
         self.insert("invoice_lines", rows)
+        # Each line Glide marked paid becomes one payment record for the full net amount.
+        with self.conn.cursor() as cur:
+            cur.execute("""
+                insert into payments (line_id, payment_date, amount, remarks, created_by, created_at)
+                select id, payment_date, coalesce(invoiced_amount, amount_to_invoice, 0) - coalesce(cn_amount, 0),
+                       concat_ws(' ', 'From Glide.', payment_remarks), coalesce(payment_received_by, 'Glide'),
+                       coalesce(payment_updated_at, now())
+                from invoice_lines where payment_received = 1 and deleted_at is null""")
         rows = [dict(
             job_id=job.get(s(r.get("Rent Row ID"))), client_name=s(r.get("Client")),
             machine_unit_id=s(r.get("Equipment ID")), sales_remarks=s(r.get("Remarks from Sales PIC")),

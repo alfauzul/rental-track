@@ -41,6 +41,7 @@ $paths = [
   'pay' => 'M2 7h20v12H2zM2 11h20M6 15h3M15 5l3-2 3 2',
   'chev' => 'M6 9l6 6 6-6',
   'filter' => 'M3 5h18l-7 8v6l-4 2v-8z',
+  'trash' => 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6',
 ];
 @endphp
 <svg width="{{ $size }}" height="{{ $size }}" viewBox="0 0 24 24" fill="none" stroke="{{ $color }}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ $paths[$name] }}"/></svg>
