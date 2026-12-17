@@ -9,32 +9,47 @@
       @endforeach
     </nav>
     <x-flash />
-    <div class="job-list">
-      @forelse ($items as $m)
-        <div @class(['job-card', 'card', 'due' => $m->isLate()])>
-          <a href="{{ $m->job ? route('rental.show', $m->job) : '#' }}" class="job-top">
-            <strong>{{ $m->machine->unit_id ?? '–' }}</strong>
-            <span class="muted">{{ $m->status === 'done' ? 'Done '.($m->done_at ?? $m->planned_date)?->format('j M Y') : ($m->planned_date?->isToday() ? 'Today' : $m->planned_date?->format('D').', '.\App\Models\RentalJob::day($m->planned_date)) }}</span>
-          </a>
-          <div class="job-client">{{ $m->job->client->name ?? '–' }}</div>
-          @php $place = $kind === 'mob' ? ($m->to_location ?? $m->job?->site_name) : ($m->from_location ?? $m->job?->site_name); @endphp
-          @if ($place)<div class="muted clamp">{{ $kind === 'mob' ? 'To' : 'From' }}: {{ $place }}</div>@endif
-          <div class="job-meta">
-            <span>{{ \App\Models\RentalJob::TRANSPORT[$m->transport] ?? 'Transport not set' }}</span>
-            @if ($m->status === 'done')<span>{{ $m->hourmeter !== null ? number_format($m->hourmeter, 1).' h' : 'No hourmeter' }}{{ $m->driver ? ' · '.$m->driver->name : '' }}</span>@endif
-          </div>
-          <div class="chips">
-            @if ($m->isLate())<span class="chip orange">Late, planned {{ \App\Models\RentalJob::day($m->planned_date) }}</span>@endif
-            @if ($m->status === 'planned')
-              @can('module', ['move', 'edit'])<a class="btn small" href="{{ route('moves.edit', $m) }}">Mark done</a>@endcan
-            @elseif ($m->canUndo())
-              @can('module', ['move', 'edit'])<form method="post" action="{{ route('moves.undo', $m) }}" class="inline" onsubmit="return confirm('Undo this {{ \App\Models\Movement::KINDS[$m->kind] }}? It goes back to planned.')">@csrf<button class="btn ghost small" type="submit">Undo</button></form>@endcan
-            @endif
-          </div>
-        </div>
-      @empty
-        <p class="muted empty">Nothing here.</p>
-      @endforelse
+    <div class="table-wrap">
+      <table class="jobs">
+        <thead>
+          <tr><th>Unit</th><th>Client</th><th class="wide">{{ $kind === 'mob' ? 'To' : 'From' }}</th><th class="wide">{{ $tab === 'done' ? 'Done' : 'Date' }}</th><th class="wide">{{ $tab === 'done' ? 'Hourmeter / driver' : 'Transport' }}</th><th></th></tr>
+        </thead>
+        <tbody>
+          @forelse ($items as $m)
+            @php
+              $place = $kind === 'mob' ? ($m->to_location ?? $m->job?->site_name) : ($m->from_location ?? $m->job?->site_name);
+              $when = $m->status === 'done' ? \App\Models\RentalJob::day($m->done_at ?? $m->planned_date) : ($m->planned_date?->isToday() ? 'Today' : $m->planned_date?->format('D').', '.\App\Models\RentalJob::day($m->planned_date));
+            @endphp
+            <tr @if ($m->job) data-href="{{ route('rental.show', $m->job) }}" @endif @class(['due' => $m->isLate()])>
+              <td class="nowrap">@if ($m->job)<a href="{{ route('rental.show', $m->job) }}"><strong>{{ $m->machine->unit_id ?? '–' }}</strong></a>@else<strong>{{ $m->machine->unit_id ?? '–' }}</strong>@endif<small>{{ $m->job?->number() }}</small></td>
+              <td class="client">{{ $m->job->client->name ?? '–' }}
+                <small class="narrow-only">{{ $when }}</small>
+                @if ($m->isLate())<span class="narrow-chips"><span class="chip orange">Late</span></span>@endif
+              </td>
+              <td class="wide clip-cell">{{ $place ?? '–' }}</td>
+              <td class="nowrap wide">{{ $when }}</td>
+              <td class="wide">
+                @if ($m->status === 'done'){{ $m->hourmeter !== null ? number_format($m->hourmeter, 1).' h' : 'No hourmeter' }}{{ $m->driver ? ' · '.$m->driver->name : '' }}
+                @else{{ \App\Models\RentalJob::TRANSPORT[$m->transport] ?? 'Not set' }}@endif
+              </td>
+              <td class="nowrap num">
+                @can('module', ['move', 'edit'])
+                  @if ($m->status === 'planned')<a class="btn small" href="{{ route('moves.edit', $m) }}"><span class="wide-inline">Mark done</span><span class="narrow-inline">Done</span></a>
+                  @elseif ($m->canUndo())<form method="post" action="{{ route('moves.undo', $m) }}" class="inline" onsubmit="return confirm('Undo this {{ \App\Models\Movement::KINDS[$m->kind] }}? It goes back to planned.')">@csrf<button class="btn ghost small" type="submit">Undo</button></form>@endif
+                @endcan
+              </td>
+            </tr>
+          @empty
+            <tr><td colspan="6" class="muted empty">Nothing here.</td></tr>
+          @endforelse
+        </tbody>
+      </table>
     </div>
+    <script>
+      document.addEventListener('click', (e) => {
+        const row = e.target.closest('tr[data-href]');
+        if (row && !e.target.closest('a, button, form')) window.location = row.dataset.href;
+      });
+    </script>
   </div>
 @endsection

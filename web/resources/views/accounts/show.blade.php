@@ -23,6 +23,12 @@
         <p class="notice">{{ $l->flag_note }} Acknowledged by {{ $l->flag_ack_by }} on {{ $l->flag_ack_at->format('j M Y') }}.</p>
       @endif
     @endif
+    @foreach ($credits as $c)
+      <a class="notice flag-row cn-link" href="{{ route('accounts.show', $c->id) }}">
+        <span><strong>Credit note {{ $c->cn_no ? $c->cn_no : 'to issue' }}:</strong> RM {{ number_format(abs((float) $c->amount_to_invoice), 2) }} for {{ $d($c->period_start) }} – {{ $d($c->period_end) }}</span>
+        <span>Open ›</span>
+      </a>
+    @endforeach
     <div class="grid-2">
       <div class="panel">
         <h2>Billing</h2>
@@ -45,6 +51,33 @@
         @unless ($l->glide_row_id)<p class="muted" style="margin:0;font-size:13px">Made by the app's billing rules. Until it is invoiced it follows changes to the job.</p>@endunless
       </div>
 
+      @if ($l->credit_for_id)
+        @php $invoice = \App\Models\InvoiceLine::find($l->credit_for_id); @endphp
+        <div class="panel">
+          <h2>Credit note to issue</h2>
+          <dl class="facts">
+            <dt>For invoice</dt><dd>@if ($invoice)<a class="link" href="{{ route('accounts.show', $invoice->id) }}">{{ $invoice->invoice_no ?: '#'.$invoice->id }}</a> · RM {{ number_format((float) $invoice->invoiced_amount, 2) }}@else – @endif</dd>
+            <dt>Days not used</dt><dd>{{ $d($l->period_start) }} – {{ $d($l->period_end) }}</dd>
+            <dt>Refund</dt><dd><strong>{{ $rm(-$l->amount_to_invoice) }}</strong></dd>
+            @if ($l->cn_issued)<dt>CN</dt><dd><strong>{{ $l->cn_no }}</strong> · {{ $d($l->cn_date) }} · {{ $rm($l->cn_amount) }}</dd>@endif
+          </dl>
+          @if ($canEdit)
+            <form method="post" action="{{ route('accounts.cn', $l->id) }}" class="form" novalidate>
+              @csrf
+              <div class="field-grid">
+                <label class="field">CN no.<input name="cn_no" value="{{ old('cn_no', $l->cn_no) }}" required autocomplete="off"></label>
+                <label class="field">CN date<input type="date" name="cn_date" value="{{ old('cn_date', ($l->cn_date ?? today())->format('Y-m-d')) }}" required></label>
+                <label class="field">Amount (RM)<input type="number" step="0.01" min="0" name="cn_amount" value="{{ old('cn_amount', $l->cn_amount ?? -$l->amount_to_invoice) }}" required></label>
+              </div>
+              <p class="muted" style="margin:0;font-size:13px">Saved on the invoice above too, so its net amount drops by the credit.</p>
+              <div class="form-actions plain">
+                @unless ($l->cn_issued)<button class="btn danger" type="submit" formaction="{{ route('accounts.destroy', $l->id) }}" formmethod="post" name="_method" value="DELETE" onclick="return confirm('No credit note needed? This line is deleted.')">No CN needed</button>@endunless
+                <button class="btn" type="submit">{{ $l->cn_issued ? 'Save credit note' : 'Record credit note' }}</button>
+              </div>
+            </form>
+          @endif
+        </div>
+      @else
       <div class="panel">
         <h2>Invoice</h2>
         @if ($l->invoiced || $l->invoice_no)
@@ -84,6 +117,8 @@
           <p class="muted">Not invoiced yet.</p>
         @endif
       </div>
+
+      @endif
 
       @if ($l->invoiced)
         <div class="panel">

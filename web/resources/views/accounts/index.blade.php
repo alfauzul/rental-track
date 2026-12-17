@@ -60,7 +60,8 @@
               <td class="client">{{ $l->client_name ?: '–' }}
                 <span class="narrow-chips">
                   <span @class(['chip', 'orange' => $late || $stage === 'payment_overdue', 'green' => $stage === 'payment_received'])>{{ $when }}</span>
-                  @if ($l->needsAttention())<span class="chip red">Machine swapped · check</span>@endif
+                  @if ($l->credit_for_id)<span class="chip">Credit note {{ $l->cn_issued ? $l->cn_no : 'to issue' }}</span>@endif
+                  @if ($l->needsAttention())<span class="chip red">{{ str_contains((string) $l->flag_note, 'swapped') ? 'Machine swapped' : 'End date changed' }} · check</span>@endif
                   @if (! $l->invoiced && $l->invoice_no)<span class="chip">Not issued · {{ $l->invoice_no }}</span>@endif
                   @if ($l->cn_issued)<span class="chip grey">CN RM {{ number_format((float) $l->cn_amount, 2) }}</span>@endif
                 </span>

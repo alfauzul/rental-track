@@ -203,6 +203,8 @@ CREATE TABLE job_remarks (
   author     VARCHAR(255),
   body       TEXT NOT NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  edited_at  DATETIME,
+  edited_by  VARCHAR(255),
   deleted_at DATETIME,
   FOREIGN KEY (job_id) REFERENCES rental_jobs (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -275,6 +277,7 @@ CREATE TABLE invoice_lines (
   cn_no             VARCHAR(255),
   cn_date           DATE,
   remarks           TEXT,
+  credit_for_id     BIGINT UNSIGNED,         -- credit note to issue (early end date): the issued invoice line it credits
   flag_note         TEXT,                    -- e.g. machine swapped: invoice may need amending; shown until accounts acknowledge
   flag_at           DATETIME,
   flag_ack_at       DATETIME,

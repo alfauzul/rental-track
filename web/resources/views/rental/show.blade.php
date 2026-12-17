@@ -107,8 +107,19 @@
       </form>
       @forelse ($job->remarksLog as $r)
         <div class="row column">
-          <small>{{ $r->author ?? 'Someone' }} · {{ $r->created_at?->format('j M Y, g:i a') }}</small>
-          <div class="pre">{{ $r->body }}</div>
+          <small>{{ $r->author ?? 'Someone' }} · {{ $r->created_at?->format('j M Y, g:i a') }}@if ($r->edited_at) · edited {{ $r->edited_at->format('j M, g:i a') }}@if ($r->edited_by && $r->edited_by !== $r->author) by {{ $r->edited_by }}@endif @endif</small>
+          @if ($r->canEdit(auth()->user()))
+            <details class="remark-edit">
+              <summary><span class="pre">{{ $r->body }}</span> <span class="link small-link">Edit</span></summary>
+              <form method="post" action="{{ route('rental.remark.update', [$job, $r]) }}" class="remark-form">
+                @csrf @method('PUT')
+                <textarea name="body" rows="3" required maxlength="2000">{{ $r->body }}</textarea>
+                <button class="btn" type="submit">Save</button>
+              </form>
+            </details>
+          @else
+            <div class="pre">{{ $r->body }}</div>
+          @endif
         </div>
       @empty
         <p class="muted">No remarks yet.</p>

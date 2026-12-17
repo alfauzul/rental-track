@@ -42,8 +42,10 @@ class AccountsController extends Controller
     public function show(int $line)
     {
         $l = InvoiceLine::with('job.client', 'job.machine')->findOrFail($line);
+        // Credit notes made for this invoice (early end), so accounts can go from one to the other.
+        $credits = InvoiceLine::where('credit_for_id', $l->id)->orderBy('id')->get();
 
-        return view('accounts.show', ['l' => $l]);
+        return view('accounts.show', ['l' => $l, 'credits' => $credits]);
     }
 
     /** The monthly report (same columns as the one accounts sent from Glide), for any month. */
@@ -109,13 +111,19 @@ class AccountsController extends Controller
 
     public function creditNote(Request $request, BillingLine $line)
     {
-        abort_if($line->deleted_at || ! $line->invoiced, 404);
+        abort_if($line->deleted_at || (! $line->invoiced && ! $line->credit_for_id), 404);
         $data = $request->validate([
             'cn_no' => ['required', 'string', 'max:255'],
             'cn_date' => ['required', 'date'],
             'cn_amount' => ['required', 'numeric', 'min:0', 'max:99999999'],
         ], ['cn_no.required' => 'Enter the credit note number.']);
-        $line->update($data + ['cn_issued' => true, 'updated_by' => $request->user()->name]);
+        $values = $data + ['cn_issued' => true, 'updated_by' => $request->user()->name];
+        if ($line->credit_for_id) {
+            // A credit-note line (early end date): the CN goes on the invoice it credits, so its net amount is right.
+            $invoice = BillingLine::whereNull('deleted_at')->findOrFail($line->credit_for_id);
+            $invoice->update($values);
+        }
+        $line->update($values);
 
         return back()->with('status', 'Credit note '.$data['cn_no'].' recorded.');
     }

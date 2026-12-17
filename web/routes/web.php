@@ -38,6 +38,8 @@ Route::middleware('auth')->group(function () {
         Route::get('/rental/{job}/edit', [RentalController::class, 'edit'])->middleware('module:rental,edit')->name('rental.edit');
         Route::put('/rental/{job}', [RentalController::class, 'update'])->middleware('module:rental,edit')->name('rental.update');
         Route::post('/rental/{job}/remarks', [RentalController::class, 'remark'])->name('rental.remark');
+        Route::put('/rental/{job}/remarks/{remark}', [RentalController::class, 'updateRemark'])->name('rental.remark.update');
+        Route::post('/rental/{job}/dates', [RentalController::class, 'changeDates'])->name('rental.dates');
         Route::get('/rental/{job}/swap', [RentalController::class, 'swapForm'])->middleware('module:rental,edit')->name('rental.swap');
         Route::post('/rental/{job}/swap', [RentalController::class, 'swap'])->middleware('module:rental,edit')->name('rental.swap.store');
         Route::get('/clients/{client}', [ClientController::class, 'show'])->name('clients.show');

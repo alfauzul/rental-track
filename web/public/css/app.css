@@ -305,3 +305,23 @@ table.jobs .narrow-chips .chip { height: 20px; font-size: 11px; padding: 0 7px; 
 table.jobs tr.flagged td { background: rgba(217, 45, 32, 0.06); }
 table.jobs tr.flagged td:first-child { box-shadow: inset 4px 0 0 #d92d20; }
 table.jobs tbody tr.flagged[data-href]:hover td { background: rgba(217, 45, 32, 0.12); }
+/* remark edit */
+details.remark-edit summary { list-style: none; cursor: pointer; }
+details.remark-edit summary::-webkit-details-marker { display: none; }
+details.remark-edit[open] summary .pre { display: none; }
+.small-link { font-size: 12px; margin-left: 6px; }
+details.remark-edit[open] .small-link::after { content: ' (cancel)'; }
+.date-lock { display: flex; align-items: center; gap: 8px; height: 48px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--seg); color: var(--ink); font-size: 15px; }
+.date-lock .pencil { margin-left: auto; border: 0; background: none; color: var(--brand-ink); cursor: pointer; padding: 6px; display: inline-flex; }
+a.notice.cn-link { text-decoration: none; color: inherit; border: 1px solid var(--line, #dbe3f0); }
+a.notice.cn-link:hover { border-color: var(--brand, #1f5bd0); }
+table.jobs .narrow-only { display: none; }
+@media (max-width: 760px) {
+  table.jobs .narrow-only { display: block; margin-top: 2px; }
+  table.jobs .wide-inline { display: none; }
+}
+table.jobs .narrow-inline { display: none; }
+@media (max-width: 760px) {
+  table.jobs .narrow-inline { display: inline; }
+  table.jobs td.num .btn.small { padding: 0 10px; }
+}

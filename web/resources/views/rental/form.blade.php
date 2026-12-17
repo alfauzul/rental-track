@@ -48,8 +48,22 @@
 
       <h2>Period and rate</h2>
       <div class="field-grid">
-        <label class="field">Start date<input type="date" name="start_date" value="{{ $v('start_date') }}" required></label>
-        <label class="field">End date<input type="date" name="end_date" value="{{ $v('end_date') }}" required></label>
+        @if ($job->exists)
+          @foreach (['start' => 'Start date', 'end' => 'End date'] as $f => $label)
+            <div class="field">{{ $label }}
+              <div class="date-lock">
+                {{ $job->{$f.'_date'}->format('j M Y') }}
+                @if ($canDates ?? false)
+                  <button type="button" class="pencil" aria-label="Change {{ strtolower($label) }}" onclick="document.getElementById('dlg-{{ $f }}').showModal()"><x-icon name="pencil" :size="18" color="currentColor" /></button>
+                @endif
+              </div>
+              @unless ($canDates ?? false)<small class="hint">Only the sales PIC ({{ $job->sales_pic ?: 'not set' }}) can change this.</small>@endunless
+            </div>
+          @endforeach
+        @else
+          <label class="field">Start date<input type="date" name="start_date" value="{{ $v('start_date') }}" required></label>
+          <label class="field">End date<input type="date" name="end_date" value="{{ $v('end_date') }}" required></label>
+        @endif
         <label class="field">MOB date<input type="date" name="mob_date" value="{{ $v('mob_date') }}"><small class="hint">Blank = start date</small></label>
         <label class="field">DEMOB date<input type="date" name="demob_date" value="{{ $v('demob_date') }}"><small class="hint">Blank = end date</small></label>
         <label class="field">Rental type
@@ -88,5 +102,39 @@
         <button class="btn" type="submit">{{ $job->exists ? 'Save changes' : 'Create job' }}</button>
       </div>
     </form>
+
+    @if ($job->exists && ($canDates ?? false))
+      @foreach (['start' => 'start date', 'end' => 'end date'] as $f => $label)
+        <dialog id="dlg-{{ $f }}" class="sheet">
+          <form method="post" action="{{ route('rental.dates', $job) }}" class="form" data-current="{{ $job->{$f.'_date'}->format('Y-m-d') }}">
+            @csrf
+            <input type="hidden" name="field" value="{{ $f }}">
+            <input type="hidden" name="confirm_early" value="0">
+            <h2>Change {{ $label }}</h2>
+            <p class="muted" style="margin:0">Now {{ $job->{$f.'_date'}->format('j M Y') }}.</p>
+            <label class="field">New {{ $label }}<input type="date" name="date" value="{{ $job->{$f.'_date'}->format('Y-m-d') }}" required></label>
+            @if ($f === 'end')
+              <p class="notice warn early-warning" hidden>The new end date is earlier than the current end date. For early DEMOB, a CN will be generated.</p>
+            @endif
+            <div class="form-actions plain">
+              <button class="btn ghost" type="button" onclick="this.closest('dialog').close()">Cancel</button>
+              <button class="btn" type="submit">Save</button>
+            </div>
+          </form>
+        </dialog>
+      @endforeach
+      <script>
+        document.querySelectorAll('dialog form[data-current]').forEach((f) => {
+          const date = f.querySelector('input[name=date]'), warn = f.querySelector('.early-warning'), btn = f.querySelector('button[type=submit]');
+          const check = () => {
+            const early = !!warn && date.value && date.value < f.dataset.current;
+            if (warn) warn.hidden = !early;
+            f.querySelector('input[name=confirm_early]').value = early ? '1' : '0';
+            btn.textContent = early ? 'Confirm early end' : 'Save';
+          };
+          date.addEventListener('input', check); check();
+        });
+      </script>
+    @endif
   </div>
 @endsection
