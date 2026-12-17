@@ -188,6 +188,11 @@ class RentalAndMovesTest extends TestCase
             ->assertSee($m->unit_id)->assertSee($later->number())->assertSee('class="g-bar confirmed', false);
         $this->actingAs($sales)->get('/schedule?weeks=12&type=scissor_lift&q='.urlencode($m->unit_id))->assertOk()->assertSee($m->unit_id);
         $this->actingAs($sales)->get('/schedule?from=not-a-date')->assertOk();
+        // Availability step, calendar view: same chart with the period band.
+        $this->actingAs($sales)->get('/rental/new?'.http_build_query(['start' => today()->addDays(3)->toDateString(), 'end' => today()->addDays(8)->toDateString(), 'model' => $m->model, 'view' => 'calendar']))
+            ->assertOk()->assertSee('class="g-period"', false)->assertSee($m->unit_id)->assertSee('Your rental period')->assertSee('view-toggle', false);
+        $this->actingAs($sales)->get('/rental/new?'.http_build_query(['start' => today()->addDays(3)->toDateString(), 'end' => today()->addDays(8)->toDateString(), 'model' => $m->model]))
+            ->assertOk()->assertDontSee('class="g-period"', false)->assertSee('On rental');
     }
 
     public function test_rental_list_sorts_by_logged_date_and_columns_and_shows_pma(): void

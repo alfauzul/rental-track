@@ -101,11 +101,20 @@ class RentalController extends Controller
             $model = trim((string) $request->query('model', '')) ?: null;
             $searched = $request->has('start') && ! $error;
 
-            return view('rental.availability', [
-                'start' => $start, 'end' => $end, 'model' => $model, 'error' => $error, 'searched' => $searched,
-                'models' => Availability::models(),
-                'rows' => $searched ? Availability::check($start, $end, $model) : collect(),
-            ]);
+            $view = $request->query('view') === 'calendar' ? 'calendar' : 'list';
+            $data = ['start' => $start, 'end' => $end, 'model' => $model, 'error' => $error, 'searched' => $searched, 'view' => $view,
+                'models' => Availability::models(), 'rows' => collect()];
+            if ($searched && $view === 'list') {
+                $data['rows'] = Availability::check($start, $end, $model);
+            } elseif ($searched) {
+                // Calendar: from the Monday a week before the start to two weeks after the end, whole weeks.
+                $from = $start->startOfWeek(CarbonImmutable::MONDAY)->subWeek();
+                $weeks = max(4, (int) ceil(($from->diffInDays($end->addWeeks(2)) + 1) / 7));
+                $data += ['from' => $from, 'to' => $from->addWeeks(min($weeks, 26))->subDay()];
+                $data['rows'] = \App\Http\Controllers\ScheduleController::rows($data['from'], $data['to'], $model);
+            }
+
+            return view('rental.availability', $data);
         }
 
         $job = new RentalJob(['status' => 'confirmed', 'rental_type' => 'monthly', 'transport' => 'delivery',

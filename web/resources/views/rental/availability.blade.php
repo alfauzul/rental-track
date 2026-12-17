@@ -1,7 +1,7 @@
 @extends('layouts.app', ['title' => 'New rental job'])
 @php
   use App\Support\Availability;
-  $q = fn (array $extra) => route('rental.create', array_filter(['start' => $start->toDateString(), 'end' => $end->toDateString(), 'model' => $model] + $extra));
+  $q = fn (array $extra) => route('rental.create', array_filter(['start' => $start->toDateString(), 'end' => $end->toDateString(), 'model' => $model, 'view' => $view === 'calendar' ? 'calendar' : null] + $extra));
   $days = $start->diffInDays($end);
   $counts = $rows->countBy('state');
 @endphp
@@ -12,6 +12,7 @@
   </x-page-header>
   <div class="section lift">
     <form method="get" action="{{ route('rental.create') }}" class="panel avail-form">
+      <input type="hidden" name="view" value="{{ $view }}">
       <div class="field-grid">
         <label class="field">Start date<input type="date" name="start" value="{{ $start->toDateString() }}" required></label>
         <label class="field">End date<input type="date" name="end" value="{{ $end->toDateString() }}" required></label>
@@ -27,7 +28,17 @@
       </div>
     </form>
 
-    @if ($searched)
+    <div class="view-toggle-wrap">
+      <nav class="view-toggle" aria-label="View">
+        <a href="{{ $q(['view' => null]) }}" @class(['on' => $view === 'list'])><x-icon name="rental" :size="16" color="currentColor" />List</a>
+        <a href="{{ $q(['view' => 'calendar']) }}" @class(['on' => $view === 'calendar'])><x-icon name="cal" :size="16" color="currentColor" />Calendar</a>
+      </nav>
+    </div>
+
+    @if ($searched && $view === 'calendar')
+      <p class="muted avail-sum">{{ $start->format('j M Y') }} – {{ $end->format('j M Y') }} ({{ $days + 1 }} days){{ $model ? ' · '.$model : ' · all models' }} · {{ $rows->count() }} machines</p>
+      @include('schedule._gantt', ['period' => [$start, $end]])
+    @elseif ($searched)
       <p class="muted avail-sum">{{ $start->format('j M Y') }} – {{ $end->format('j M Y') }} ({{ $days + 1 }} days){{ $model ? ' · '.$model : ' · all models' }}:
         {{ $counts->get('ready', 0) }} rental ready, {{ $counts->get('service', 0) }} in service, {{ $counts->get('rented', 0) }} on rental.</p>
       <div class="panel avail-list">

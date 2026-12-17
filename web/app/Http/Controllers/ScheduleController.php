@@ -28,6 +28,17 @@ class ScheduleController extends Controller
         $q = trim((string) $request->query('q', '')) ?: null;
         $free = $request->boolean('free');
 
+        $rows = self::rows($from, $to, $model, $type, $q, $free);
+
+        return view('schedule.index', [
+            'from' => $from, 'to' => $to, 'weeks' => $weeks, 'model' => $model, 'type' => $type, 'q' => $q, 'free' => $free,
+            'models' => Availability::models(), 'rows' => $rows,
+        ]);
+    }
+
+    /** One row per machine: its rentals in the window, open workshop task, PM due date. */
+    public static function rows(CarbonImmutable $from, CarbonImmutable $to, ?string $model, ?string $type = null, ?string $q = null, bool $free = false)
+    {
         $machines = Machine::rentable()->with('serviceDue')
             ->when($model, fn ($w) => $w->where('model', $model))
             ->when($type, fn ($w) => $w->where('machine_type', $type))
@@ -62,9 +73,6 @@ class ScheduleController extends Controller
             })->values();
         }
 
-        return view('schedule.index', [
-            'from' => $from, 'to' => $to, 'weeks' => $weeks, 'model' => $model, 'type' => $type, 'q' => $q, 'free' => $free,
-            'models' => Availability::models(), 'rows' => $rows,
-        ]);
+        return $rows;
     }
 }
