@@ -1,7 +1,7 @@
 @extends('layouts.app', ['title' => 'New rental job'])
 @php
   use App\Support\Availability;
-  $q = fn (array $extra) => route('rental.create', array_filter($extra + ['start' => $start->toDateString(), 'end' => $end->toDateString(), 'model' => $model, 'unit' => $unit, 'view' => $view === 'calendar' ? 'calendar' : null]));
+  $q = fn (array $extra) => route('rental.create', array_filter($extra + ['start' => $start->toDateString(), 'end' => $end->toDateString(), 'model' => $model, 'unit' => $unit, 'owner' => $owner === 'own_fleet' ? null : $owner, 'view' => $view === 'calendar' ? 'calendar' : null]));
   $days = $start->diffInDays($end);
   $counts = $rows->countBy('state');
 @endphp
@@ -25,6 +25,11 @@
           <datalist id="units">@foreach ($units as $u)<option value="{{ $u }}">@endforeach</datalist>
         </label>
       </div>
+      <div class="owner-toggle" role="radiogroup" aria-label="Machines">
+          @foreach (\App\Support\Availability::OWNERS as $k => $l)
+            <label><input type="radio" name="owner" value="{{ $k }}" @checked($owner === $k) onchange="this.form.submit()"><span>{{ $l }}</span></label>
+          @endforeach
+        </div>
       @if ($error)<p class="err" style="margin:0">{{ $error }}</p>@endif
       <div class="form-actions">
         @if ($model || $unit)<a class="btn ghost" href="{{ $q(['model' => null, 'unit' => null]) }}">Clear</a>@endif

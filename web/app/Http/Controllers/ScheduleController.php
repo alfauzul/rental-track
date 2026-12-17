@@ -27,20 +27,22 @@ class ScheduleController extends Controller
         $type = array_key_exists($request->query('type'), self::TYPES) ? $request->query('type') : null;
         $q = trim((string) $request->query('q', '')) ?: null;
         $free = $request->boolean('free');
+        $owner = Availability::owner($request->query('owner'));
 
-        $rows = self::rows($from, $to, $model, $type, $q, $free);
+        $rows = self::rows($from, $to, $model, $type, $q, $free, $owner);
 
         return view('schedule.index', [
-            'from' => $from, 'to' => $to, 'weeks' => $weeks, 'model' => $model, 'type' => $type, 'q' => $q, 'free' => $free,
+            'from' => $from, 'to' => $to, 'weeks' => $weeks, 'model' => $model, 'type' => $type, 'q' => $q, 'free' => $free, 'owner' => $owner,
             'models' => Availability::models(), 'rows' => $rows,
         ]);
     }
 
     /** One row per machine: its rentals in the window, open workshop task, PM due date. */
-    public static function rows(CarbonImmutable $from, CarbonImmutable $to, ?string $model, ?string $type = null, ?string $q = null, bool $free = false)
+    public static function rows(CarbonImmutable $from, CarbonImmutable $to, ?string $model, ?string $type = null, ?string $q = null, bool $free = false, ?string $owner = null)
     {
         $machines = Machine::rentable()->with('serviceDue')
             ->when($model, fn ($w) => $w->where('model', $model))
+            ->when($owner, fn ($w) => $w->where('ownership', $owner))
             ->when($type, fn ($w) => $w->where('machine_type', $type))
             ->when($q, fn ($w) => $w->where('unit_id', 'like', '%'.$q.'%'))
             ->orderBy('model')->orderBy('unit_id')->get();

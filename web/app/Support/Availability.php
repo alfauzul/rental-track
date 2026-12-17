@@ -17,6 +17,14 @@ class Availability
 {
     public const STATES = ['ready' => 'Rental ready', 'service' => 'In service', 'rented' => 'On rental'];
 
+    public const OWNERS = ['own_fleet' => 'Own fleet', 'cross_rent' => 'Cross rent'];
+
+    /** Own fleet (default) or cross rent, from ?owner=. */
+    public static function owner(?string $value): string
+    {
+        return array_key_exists((string) $value, self::OWNERS) ? $value : 'own_fleet';
+    }
+
     public static function units(): Collection
     {
         return Machine::rentable()->orderBy('unit_id')->pluck('unit_id');
@@ -28,10 +36,11 @@ class Availability
     }
 
     /** @return Collection<int, object{machine: Machine, state: string, jobs: Collection, freeFrom: ?CarbonImmutable, note: ?string}> */
-    public static function check(CarbonImmutable $start, CarbonImmutable $end, ?string $model, ?string $unit = null): Collection
+    public static function check(CarbonImmutable $start, CarbonImmutable $end, ?string $model, ?string $unit = null, ?string $owner = null): Collection
     {
         $machines = Machine::rentable()->with('serviceDue')
             ->when($model, fn ($q) => $q->where('model', $model))
+            ->when($owner, fn ($q) => $q->where('ownership', $owner))
             ->when($unit, fn ($q) => $q->where('unit_id', 'like', '%'.str_replace(['%', '_'], ['\\%', '\\_'], $unit).'%'))
             ->orderBy('unit_id')->get();
         $ids = $machines->pluck('id');

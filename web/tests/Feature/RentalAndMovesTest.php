@@ -159,6 +159,16 @@ class RentalAndMovesTest extends TestCase
         $res->assertOk()->assertSeeInOrder([$ready->unit_id, 'In service', $overdue->unit_id, 'PM overdue', 'Open workshop task', 'On rental', $rented->unit_id, $booked->number(), 'Free from '.$start->copy()->addDays(11)->format('j M Y')])
             ->assertDontSee('<strong>'.$other->unit_id.'</strong>', false)
             ->assertSee('1 rental ready, 1 in service, 1 on rental');
+        // Own fleet by default; cross rent only when chosen.
+        $cross = $this->machine('CR', now()->subMonth()->toDateString());
+        $cross->update(['model' => $model, 'ownership' => 'cross_rent']);
+        $q = ['start' => $start->toDateString(), 'end' => $start->copy()->addDays(20)->toDateString(), 'model' => $model];
+        $this->actingAs($sales)->get('/rental/new?'.http_build_query($q))->assertDontSee('<strong>'.$cross->unit_id.'</strong>', false);
+        $this->actingAs($sales)->get('/rental/new?'.http_build_query($q + ['owner' => 'cross_rent']))->assertSee('<strong>'.$cross->unit_id.'</strong>', false)->assertDontSee('<strong>'.$ready->unit_id.'</strong>', false);
+        $this->actingAs($sales)->get('/rental/new?'.http_build_query($q + ['owner' => 'cross_rent', 'view' => 'calendar']))->assertSee($cross->unit_id)->assertDontSee('<strong>'.$ready->unit_id.'</strong>', false);
+        $this->actingAs($sales)->get('/schedule?model='.urlencode($model))->assertSee('<strong>'.$ready->unit_id.'</strong>', false)->assertDontSee('<strong>'.$cross->unit_id.'</strong>', false);
+        $this->actingAs($sales)->get('/schedule?owner=cross_rent&model='.urlencode($model))->assertSee('<strong>'.$cross->unit_id.'</strong>', false)->assertDontSee('<strong>'.$ready->unit_id.'</strong>', false);
+        $cross->update(['hidden' => true]);
         // Inactive machines are left out.
         $ready->update(['hidden' => true]);
         $this->actingAs($sales)->get('/rental/new?'.http_build_query(['start' => $start->toDateString(), 'end' => $start->copy()->addDays(20)->toDateString(), 'model' => $model]))

@@ -3,11 +3,11 @@
   use Carbon\CarbonImmutable;
   $days = $from->diffInDays($to) + 1;
   $today = CarbonImmutable::today();
-  $nav = fn (array $extra) => route('schedule', array_filter($extra + ['from' => $from->toDateString(), 'weeks' => $weeks, 'model' => $model, 'type' => $type, 'q' => $q, 'free' => $free ? 1 : null], fn ($v) => $v !== null && $v !== ''));
+  $nav = fn (array $extra) => route('schedule', array_filter($extra + ['from' => $from->toDateString(), 'weeks' => $weeks, 'model' => $model, 'type' => $type, 'q' => $q, 'free' => $free ? 1 : null, 'owner' => $owner === 'own_fleet' ? null : $owner], fn ($v) => $v !== null && $v !== ''));
 @endphp
 
 @section('content')
-  <x-page-header title="Schedule" :sub="$from->format('j M').' – '.$to->format('j M Y').' · '.$rows->count().' machines'" />
+  <x-page-header title="Schedule" :sub="$from->format('j M').' – '.$to->format('j M Y').' · '.$rows->count().' '.strtolower(\App\Support\Availability::OWNERS[$owner]).' machines'" />
   <div class="section lift">
     <form method="get" action="{{ route('schedule') }}" class="panel g-tools">
       <div class="g-nav">
@@ -27,6 +27,11 @@
       <label class="field">Show
         <select name="weeks">@foreach (\App\Http\Controllers\ScheduleController::WEEKS as $w)<option value="{{ $w }}" @selected($weeks === $w)>{{ $w }} weeks</option>@endforeach</select>
       </label>
+      <div class="owner-toggle" role="radiogroup" aria-label="Machines">
+          @foreach (\App\Support\Availability::OWNERS as $k => $l)
+            <label><input type="radio" name="owner" value="{{ $k }}" @checked($owner === $k) onchange="this.form.submit()"><span>{{ $l }}</span></label>
+          @endforeach
+        </div>
       <label class="check"><input type="checkbox" name="free" value="1" @checked($free)> Only machines with free days</label>
       <button class="btn small" type="submit">Apply</button>
     </form>

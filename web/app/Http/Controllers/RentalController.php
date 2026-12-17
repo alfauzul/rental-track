@@ -100,19 +100,20 @@ class RentalController extends Controller
             $error = $end->lt($start) ? 'The end date cannot be before the start date.' : null;
             $model = trim((string) $request->query('model', '')) ?: null;
             $unit = trim((string) $request->query('unit', '')) ?: null;
+            $owner = Availability::owner($request->query('owner'));
             $searched = $request->has('start') && ! $error;
 
             $view = $request->query('view') === 'calendar' ? 'calendar' : 'list';
             $data = ['start' => $start, 'end' => $end, 'model' => $model, 'error' => $error, 'searched' => $searched, 'view' => $view,
-                'unit' => $unit, 'units' => Availability::units(), 'models' => Availability::models(), 'rows' => collect()];
+                'unit' => $unit, 'owner' => $owner, 'units' => Availability::units(), 'models' => Availability::models(), 'rows' => collect()];
             if ($searched && $view === 'list') {
-                $data['rows'] = Availability::check($start, $end, $model, $unit);
+                $data['rows'] = Availability::check($start, $end, $model, $unit, $owner);
             } elseif ($searched) {
                 // Calendar: from the Monday a week before the start to two weeks after the end, whole weeks.
                 $from = $start->startOfWeek(CarbonImmutable::MONDAY)->subWeek();
                 $weeks = max(4, (int) ceil(($from->diffInDays($end->addWeeks(2)) + 1) / 7));
                 $data += ['from' => $from, 'to' => $from->addWeeks(min($weeks, 26))->subDay()];
-                $data['rows'] = \App\Http\Controllers\ScheduleController::rows($data['from'], $data['to'], $model, null, $unit);
+                $data['rows'] = \App\Http\Controllers\ScheduleController::rows($data['from'], $data['to'], $model, null, $unit, false, $owner);
             }
 
             return view('rental.availability', $data);
