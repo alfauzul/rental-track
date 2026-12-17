@@ -1,0 +1,65 @@
+<?php
+
+namespace App\Support;
+
+use App\Models\Machine;
+use App\Models\RentalJob;
+use Carbon\CarbonImmutable;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * Which machines can take a new rental for a period: rental ready first, then in service
+ * (open workshop task or PM overdue), then on rental (booked on a confirmed job in the period),
+ * each with the bookings that block it and the day it is free again.
+ */
+class Availability
+{
+    public const STATES = ['ready' => 'Rental ready', 'service' => 'In service', 'rented' => 'On rental'];
+
+    public static function models(): Collection
+    {
+        return Machine::rentable()->whereNotNull('model')->where('model', '!=', '')->distinct()->orderBy('model')->pluck('model');
+    }
+
+    /** @return Collection<int, object{machine: Machine, state: string, jobs: Collection, freeFrom: ?CarbonImmutable, note: ?string}> */
+    public static function check(CarbonImmutable $start, CarbonImmutable $end, ?string $model): Collection
+    {
+        $machines = Machine::rentable()->with('serviceDue')
+            ->when($model, fn ($q) => $q->where('model', $model))
+            ->orderBy('unit_id')->get();
+        $ids = $machines->pluck('id');
+
+        $jobs = RentalJob::live()->with('client')->where('status', 'confirmed')->whereIn('machine_id', $ids)
+            ->where('start_date', '<=', $end->toDateString())->where('end_date', '>=', $start->toDateString())
+            ->orderBy('start_date')->get()->groupBy('machine_id');
+        $openService = DB::table('service_tasks')->whereIn('machine_id', $ids)->whereNull('deleted_at')->where('done', false)
+            ->pluck('machine_id')->flip();
+        // A machine on rent today but back before the new start date is still ready for the period; say so.
+        $onRentNow = RentalJob::live()->where('status', 'confirmed')->whereIn('machine_id', $ids)
+            ->where('start_date', '<=', today()->toDateString())->where('end_date', '>=', today()->toDateString())
+            ->get()->keyBy('machine_id');
+
+        $order = array_flip(array_keys(self::STATES));
+
+        return $machines->map(function (Machine $m) use ($jobs, $openService, $onRentNow) {
+            $booked = $jobs->get($m->id, collect());
+            $due = $m->serviceDue;
+            $note = null;
+            if ($booked->isNotEmpty()) {
+                $state = 'rented';
+            } elseif ($due?->overdue || $openService->has($m->id)) {
+                $state = 'service';
+                $note = $due?->overdue ? 'PM overdue since '.$due->next_pm_due->format('j M Y').', can\'t be booked until serviced' : 'Open workshop task';
+            } else {
+                $state = 'ready';
+                if ($now = $onRentNow->get($m->id)) {
+                    $note = 'On rental now, back '.$now->end_date->format('j M Y');
+                }
+            }
+            $freeFrom = $booked->isNotEmpty() ? CarbonImmutable::parse($booked->max('end_date'))->addDay() : null;
+
+            return (object) ['machine' => $m, 'state' => $state, 'jobs' => $booked, 'freeFrom' => $freeFrom, 'note' => $note];
+        })->sortBy(fn ($r) => [$order[$r->state], $r->machine->unit_id])->values();
+    }
+}

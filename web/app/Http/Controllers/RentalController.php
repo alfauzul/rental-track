@@ -13,6 +13,7 @@ use App\Models\Movement;
 use App\Models\RentalJob;
 use App\Models\Staff;
 use App\Support\Access;
+use App\Support\Availability;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
@@ -66,9 +67,37 @@ class RentalController extends Controller
         return view('rental.show', compact('job', 'lines', 'charges', 'canSwap'));
     }
 
-    public function create()
+    /**
+     * A new job starts with the availability check: dates and model give the machines that are
+     * rental ready, in service or on rental for that period. Picking one opens the form with the
+     * machine and dates filled in; "skip" goes straight to the form.
+     */
+    public function create(Request $request)
     {
-        return view('rental.form', ['job' => new RentalJob(['status' => 'confirmed', 'rental_type' => 'monthly', 'transport' => 'delivery', 'start_date' => today()]), ...$this->formLists()]);
+        $date = fn (string $key) => rescue(fn () => $request->filled($key) ? CarbonImmutable::parse($request->query($key))->startOfDay() : null, null, false);
+        $start = $date('start');
+        $end = $date('end');
+
+        if (! $request->filled('machine') && ! $request->boolean('skip')) {
+            $start ??= CarbonImmutable::today();
+            $end ??= $start->addMonthNoOverflow()->subDay();
+            $error = $end->lt($start) ? 'The end date cannot be before the start date.' : null;
+            $model = trim((string) $request->query('model', '')) ?: null;
+            $searched = $request->has('start') && ! $error;
+
+            return view('rental.availability', [
+                'start' => $start, 'end' => $end, 'model' => $model, 'error' => $error, 'searched' => $searched,
+                'models' => Availability::models(),
+                'rows' => $searched ? Availability::check($start, $end, $model) : collect(),
+            ]);
+        }
+
+        $job = new RentalJob(['status' => 'confirmed', 'rental_type' => 'monthly', 'transport' => 'delivery',
+            'start_date' => $start ?? today(), 'end_date' => $end, 'machine_id' => $request->integer('machine') ?: null]);
+
+        return view('rental.form', ['job' => $job, 'availabilityBack' => route('rental.create', array_filter([
+            'start' => $start?->toDateString(), 'end' => $end?->toDateString(), 'model' => $request->query('model'),
+        ])), ...$this->formLists()]);
     }
 
     public function edit(RentalJob $job)

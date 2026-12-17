@@ -42,7 +42,7 @@
               </option>
             @endforeach
           </select>
-          <small class="hint">Machines overdue for service are greyed out until they are serviced.</small>
+          <small class="hint">Machines overdue for service are greyed out until they are serviced.@isset($availabilityBack) <a class="link" href="{{ $availabilityBack }}">Check availability ›</a>@endisset</small>
         </label>
       @endif
 

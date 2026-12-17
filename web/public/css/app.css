@@ -489,3 +489,24 @@ table.jobs td a.btn:not(.ghost) { color: #fff; }
 .panel .transporter > div { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .panel .transporter small { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
 .panel .transporter span { color: var(--ink); font-size: 13px; }
+
+/* New job, step 1: machine availability */
+.avail-form .field-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.avail-form .field input { min-width: 0; width: 100%; box-sizing: border-box; }
+.avail-form .avail-model { grid-column: 1 / -1; }
+.avail-sum { margin: 14px 4px 8px; font-size: 13px; }
+.avail-list { gap: 0; padding: 4px 16px; }
+.avail-row { display: flex; align-items: center; gap: 14px; padding: 12px 0; border-top: 1px solid var(--line-soft); }
+.avail-row:first-child { border-top: 0; }
+.avail-dot { flex: none; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; background: #3fa46a; }
+.avail-row.service .avail-dot { background: #d64545; }
+.avail-row.rented .avail-dot { background: #ef8f2f; }
+.avail-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.avail-main strong { font-size: 15px; }
+.avail-main small { font-size: 12px; }
+.avail-state { font-size: 11px !important; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: #2f8a55; }
+.avail-row.service .avail-state { color: #c03a3a; }
+.avail-row.rented .avail-state { color: #c86a12; }
+.avail-free { color: var(--ink); font-weight: 600; }
+.avail-act { flex: none; }
+@media (max-width: 420px) { .avail-row { flex-wrap: wrap; } .avail-act { width: 100%; padding-left: 58px; } }

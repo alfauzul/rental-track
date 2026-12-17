@@ -1,0 +1,64 @@
+@extends('layouts.app', ['title' => 'New rental job'])
+@php
+  use App\Support\Availability;
+  $q = fn (array $extra) => route('rental.create', array_filter(['start' => $start->toDateString(), 'end' => $end->toDateString(), 'model' => $model] + $extra));
+  $days = $start->diffInDays($end);
+  $counts = $rows->countBy('state');
+@endphp
+
+@section('content')
+  <x-page-header title="New rental job" sub="Step 1: check which machines are free" :back="route('rental')">
+    <a href="{{ route('rental.create', ['skip' => 1]) }}" class="btn white ghostish">Skip</a>
+  </x-page-header>
+  <div class="section lift">
+    <form method="get" action="{{ route('rental.create') }}" class="panel avail-form">
+      <div class="field-grid">
+        <label class="field">Start date<input type="date" name="start" value="{{ $start->toDateString() }}" required></label>
+        <label class="field">End date<input type="date" name="end" value="{{ $end->toDateString() }}" required></label>
+        <label class="field avail-model">Model
+          <input name="model" list="models" value="{{ $model }}" autocomplete="off" placeholder="All models (type to search)">
+          <datalist id="models">@foreach ($models as $mo)<option value="{{ $mo }}">@endforeach</datalist>
+        </label>
+      </div>
+      @if ($error)<p class="err" style="margin:0">{{ $error }}</p>@endif
+      <div class="form-actions">
+        @if ($model)<a class="btn ghost" href="{{ $q(['model' => null]) }}">Clear model</a>@endif
+        <button class="btn" type="submit">Check availability</button>
+      </div>
+    </form>
+
+    @if ($searched)
+      <p class="muted avail-sum">{{ $start->format('j M Y') }} – {{ $end->format('j M Y') }} ({{ $days + 1 }} days){{ $model ? ' · '.$model : ' · all models' }}:
+        {{ $counts->get('ready', 0) }} rental ready, {{ $counts->get('service', 0) }} in service, {{ $counts->get('rented', 0) }} on rental.</p>
+      <div class="panel avail-list">
+        @forelse ($rows as $r)
+          @php
+            $m = $r->machine;
+            $overdue = (bool) $m->serviceDue?->overdue;
+            $pick = $r->state !== 'rented' && ! $overdue ? $q(['machine' => $m->id]) : null;
+            $later = $r->freeFrom ? $q(['machine' => $m->id, 'start' => $r->freeFrom->toDateString(), 'end' => $r->freeFrom->addDays($days)->toDateString()]) : null;
+          @endphp
+          <div class="avail-row {{ $r->state }}">
+            <span class="avail-dot" aria-hidden="true"><x-icon name="fleet" :size="22" color="#fff" /></span>
+            <div class="avail-main">
+              <small class="avail-state">{{ Availability::STATES[$r->state] }}</small>
+              <div><strong>{{ $m->unit_id }}</strong> <span class="muted">{{ $m->model }}{{ $m->ownership === 'cross_rent' ? ' · cross rent' : '' }}</span></div>
+              @if ($r->note)<small class="muted">{{ $r->note }}</small>@endif
+              @foreach ($r->jobs as $j)
+                <small><a class="link-inline" href="{{ route('rental.show', $j) }}">{{ $j->number() }}</a> · {{ $j->client->name ?? '–' }} · {{ $j->start_date->format('j M') }} – {{ $j->end_date->format('j M Y') }}</small>
+              @endforeach
+              @if ($r->freeFrom)<small class="avail-free">Free from {{ $r->freeFrom->format('j M Y') }}</small>@endif
+            </div>
+            <div class="avail-act">
+              @if ($pick)<a class="btn small" href="{{ $pick }}">{{ $r->state === 'ready' ? 'Book' : 'Book anyway' }}</a>
+              @elseif ($later)<a class="btn ghost small" href="{{ $later }}">Book from {{ $r->freeFrom->format('j M') }}</a>
+              @endif
+            </div>
+          </div>
+        @empty
+          <p class="muted">No machines{{ $model ? ' of model '.$model : '' }}.</p>
+        @endforelse
+      </div>
+    @endif
+  </div>
+@endsection

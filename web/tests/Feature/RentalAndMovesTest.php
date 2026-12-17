@@ -72,7 +72,7 @@ class RentalAndMovesTest extends TestCase
         $this->actingAs($sales)->from('/rental/new')->post('/rental', $this->jobInput($m))
             ->assertRedirect('/rental/new')->assertSessionHasErrors(['machine_id' => 'This machine is overdue for service (due '.now()->subMonth()->format('j M Y').') and cannot be booked until it is serviced.']);
         $this->assertSame(0, RentalJob::where('machine_id', $m->id)->count());
-        $this->actingAs($sales)->get('/rental/new')->assertSee('service overdue, cannot book');
+        $this->actingAs($sales)->get('/rental/new?skip=1')->assertSee('service overdue, cannot book');
     }
 
     public function test_double_booking_is_refused(): void
@@ -136,6 +136,34 @@ class RentalAndMovesTest extends TestCase
         $this->assertSame('done', $mob->status);
         $this->assertSame(123.5, $m->fresh()->current_hourmeter);
         $this->actingAs($log)->get('/mob?tab=done')->assertSee('123.5 h');
+    }
+
+    public function test_new_job_starts_with_availability_by_model(): void
+    {
+        $sales = $this->person('sales');
+        $model = 'AV-'.uniqid();
+        $ready = $this->machine('AR', now()->subMonth()->toDateString());
+        $overdue = $this->machine('AO', now()->subMonths(5)->toDateString());
+        $rented = $this->machine('AN', now()->subMonth()->toDateString());
+        $other = $this->machine('AX', now()->subMonth()->toDateString());
+        foreach ([$ready, $overdue, $rented] as $m) {
+            $m->update(['model' => $model]);
+        }
+        $start = today()->addDays(5);
+        $this->actingAs($sales)->post('/rental', $this->jobInput($rented, ['start_date' => today()->toDateString(), 'end_date' => $start->copy()->addDays(10)->toDateString()]));
+        $booked = RentalJob::latest('id')->first();
+
+        $this->actingAs($sales)->get('/rental/new')->assertOk()->assertSee('Check availability')->assertDontSee('name="client_name"', false);
+        $res = $this->actingAs($sales)->get('/rental/new?'.http_build_query(['start' => $start->toDateString(), 'end' => $start->copy()->addDays(20)->toDateString(), 'model' => $model]));
+        $res->assertOk()->assertSeeInOrder([$ready->unit_id, 'In service', $overdue->unit_id, 'PM overdue', 'On rental', $rented->unit_id, $booked->number(), 'Free from '.$start->copy()->addDays(11)->format('j M Y')])
+            ->assertDontSee($other->unit_id)
+            ->assertSee('1 rental ready, 1 in service, 1 on rental');
+
+        // Book opens the form with the machine and dates filled in.
+        $this->actingAs($sales)->get('/rental/new?'.http_build_query(['machine' => $ready->id, 'start' => $start->toDateString(), 'end' => $start->copy()->addDays(20)->toDateString()]))
+            ->assertOk()->assertSee('name="client_name"', false)
+            ->assertSee('value="'.$ready->id.'" selected', false)
+            ->assertSee('value="'.$start->toDateString().'"', false);
     }
 
     public function test_transporter_from_lists_or_typed_in(): void
