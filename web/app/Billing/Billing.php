@@ -84,7 +84,8 @@ class Billing
     public static function sync(RentalJob $job, ?CarbonImmutable $today = null): int
     {
         $today ??= CarbonImmutable::today();
-        $lines = BillingLine::where('job_id', $job->id)->whereNull('glide_row_id')->whereNull('credit_for_id')->whereNull('deleted_at')->orderBy('period_start')->get();
+        // Lines from Glide, credit lines and lines added by hand are not the engine's to change.
+        $lines = BillingLine::where('job_id', $job->id)->whereNull('glide_row_id')->whereNull('credit_for_id')->where('manual', false)->whereNull('deleted_at')->orderBy('period_start')->get();
         $billable = $job->status === 'confirmed' && ! $job->deleted_at;
 
         // Imported job: Glide made its lines up to its last alert, and its data is messy (start dates
@@ -103,7 +104,7 @@ class Billing
         }
 
         // Periods accounts deleted on purpose (e.g. after a machine swap, to keep one invoice) are not made again.
-        $removed = BillingLine::where('job_id', $job->id)->whereNull('glide_row_id')->whereNull('credit_for_id')->whereNotNull('deleted_at')
+        $removed = BillingLine::where('job_id', $job->id)->whereNull('glide_row_id')->whereNull('credit_for_id')->where('manual', false)->whereNotNull('deleted_at')
             ->where('deleted_by', '!=', 'Billing')->pluck('period_start')->map(fn ($d) => CarbonImmutable::parse($d)->toDateString())->all();
 
         $fixed = $lines->where('invoiced', true)->map(fn ($l) => [CarbonImmutable::parse($l->period_start), CarbonImmutable::parse($l->period_end)])->values()->all();

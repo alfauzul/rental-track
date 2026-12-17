@@ -26,8 +26,8 @@
                 $late = ! $issued && $since && $since->lt(today()->subDays(7));
                 $invNo = $l->credit_for_id ? ($creditedNos[$l->credit_for_id] ?? null) : $l->invoice_no;
               @endphp
-              <tr data-href="{{ route('accounts.show', $l->id) }}" @class(['due' => $late, 'flagged' => $l->needsAttention()])>
-                <td class="nowrap"><a href="{{ route('accounts.show', $l->id) }}">{{ $l->cn_no ?: '—' }}</a></td>
+              <tr data-href="{{ route('credit-notes.show', $l->id) }}" @class(['due' => $late, 'flagged' => $l->needsAttention()])>
+                <td class="nowrap"><a href="{{ route('credit-notes.show', $l->id) }}">{{ $l->cn_no ?: '—' }}</a></td>
                 <td class="wide nowrap">{{ $day($since) }}</td>
                 <td class="client">
                   @if ($l->job?->client_id)<a href="{{ route('clients.show', $l->job->client_id) }}">{{ $l->client_name ?: '–' }}</a>@else{{ $l->client_name ?: '–' }}@endif
@@ -36,11 +36,11 @@
                     @if ($l->credit_for_id)<span class="chip">Early end</span>@endif
                   </span>
                 </td>
-                <td class="wide nowrap">{{ $invNo ?: '–' }}</td>
+                <td class="wide nowrap">@if ($invNo)<a href="{{ route('accounts.show', $l->credit_for_id ?: $l->id) }}">{{ $invNo }}</a>@else – @endif</td>
                 <td class="wide nowrap">{{ $l->machine_unit_id ?: '–' }}<small>{{ $l->job ? $l->job->number() : '' }}</small></td>
                 <td class="num nowrap">{{ number_format($l->cnAmount(), 2) }}</td>
                 <td class="wide nowrap"><span class="st {{ $issued ? 'green' : 'orange' }}">{{ $issued ? 'Issued' : 'To issue' }}</span></td>
-                <td class="wide act"><a class="btn-view" href="{{ route('accounts.show', $l->id) }}">View</a></td>
+                <td class="wide act"><a class="btn-view" href="{{ route('credit-notes.show', $l->id) }}">View</a></td>
               </tr>
             @empty
               <tr><td colspan="8" class="muted empty">No data{{ $f['q'] ? ' for "'.$f['q'].'"' : '' }}.</td></tr>

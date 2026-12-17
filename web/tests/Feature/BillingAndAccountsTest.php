@@ -175,6 +175,42 @@ class BillingAndAccountsTest extends TestCase
         $this->actingAs($this->person('logistics'))->get('/accounts')->assertForbidden();
     }
 
+    public function test_hand_made_invoice_delete_and_cn_page(): void
+    {
+        $job = $this->job(['start_date' => today()->toDateString(), 'end_date' => today()->addMonths(2)->toDateString()]);
+        Billing::sync($job);
+        $acc = $this->person('accounts');
+        $this->actingAs($acc)->get('/accounts/new')->assertOk()->assertSee('New Invoice');
+        $this->actingAs($acc)->get('/accounts/new?job='.$job->number())->assertOk()->assertSee($job->number());
+        $this->actingAs($acc)->post('/accounts', ['job' => 'RJ-99999999', 'due_date' => today()->toDateString(), 'amount' => '100', 'remarks' => 'x'])->assertSessionHasErrors('job');
+        $this->actingAs($acc)->post('/accounts', ['job' => $job->number(), 'due_date' => today()->toDateString(), 'amount' => '350', 'remarks' => 'Extra transport'])->assertSessionHas('status');
+        $manual = BillingLine::where('job_id', $job->id)->where('manual', true)->firstOrFail();
+        $this->assertEquals(350, $manual->amount_to_invoice);
+
+        // The billing engine leaves it alone, even when the job changes.
+        $job->update(['end_date' => today()->addMonths(3)->toDateString(), 'rate' => 5000]);
+        Billing::sync($job->fresh());
+        $this->assertEquals(350, $manual->fresh()->amount_to_invoice);
+        $this->assertNull($manual->fresh()->deleted_at);
+
+        // To invoice: can be deleted from the view page.
+        $this->actingAs($acc)->get("/accounts/{$manual->id}")->assertSee('Delete')->assertSee('Extra transport');
+        $this->actingAs($acc)->delete("/accounts/{$manual->id}")->assertRedirect()->assertSessionHas('status');
+        $this->assertNotNull($manual->fresh()->deleted_at);
+
+        // Issue CN from the invoice: entered on the credit note page, not on the invoice edit page.
+        $line = BillingLine::where('job_id', $job->id)->where('manual', false)->whereNull('deleted_at')->firstOrFail();
+        $this->actingAs($acc)->post("/accounts/{$line->id}/invoice", ['invoiced' => '1', 'invoice_no' => 'TIV-CN', 'invoice_date' => today()->toDateString(), 'invoiced_amount' => '3000']);
+        $this->actingAs($acc)->get("/accounts/{$line->id}/edit")->assertSee('Issue CN')->assertDontSee('name="cn_no"', false);
+        $this->actingAs($acc)->get("/credit-notes/{$line->id}")->assertRedirect("/credit-notes/{$line->id}/edit");
+        $this->actingAs($acc)->post("/accounts/{$line->id}/cn", ['cn_no' => 'CN-9', 'cn_date' => today()->toDateString(), 'cn_amount' => '5000'])->assertSessionHasErrors('cn_amount');
+        $this->actingAs($acc)->post("/accounts/{$line->id}/cn", ['cn_no' => 'CN-9', 'cn_date' => today()->toDateString(), 'cn_amount' => '300', 'cn_remarks' => 'Breakdown 3 days'])
+            ->assertRedirect("/credit-notes/{$line->id}");
+        $this->actingAs($acc)->get("/credit-notes/{$line->id}")->assertOk()->assertSee('CN-9')->assertSee('Breakdown 3 days')->assertSee('2,700.00');
+        $this->actingAs($acc)->get("/accounts/{$line->id}")->assertSee("/credit-notes/{$line->id}", false);
+        $this->actingAs($acc)->get('/credit-notes')->assertSee("/credit-notes/{$line->id}", false);
+    }
+
     public function test_early_end_makes_a_credit_line_and_flags_the_invoice(): void
     {
         $sales = $this->person('sales');
@@ -203,8 +239,10 @@ class BillingAndAccountsTest extends TestCase
         $this->actingAs($acc)->get('/accounts?flagged=1')->assertSee('Credit note to issue');
         $this->actingAs($acc)->get('/accounts')->assertDontSee('Credit note to issue');
         $this->actingAs($acc)->get('/credit-notes')->assertOk()->assertSee('To issue')->assertSee('TIV-EARLY')->assertSee(number_format(-$credit->amount_to_invoice, 2));
-        $this->actingAs($acc)->get("/accounts/{$line->id}")->assertSee("/accounts/{$credit->id}", false);
-        $this->actingAs($acc)->get("/accounts/{$credit->id}")->assertOk()->assertSee('TIV-EARLY');
+        $this->actingAs($acc)->get("/accounts/{$line->id}")->assertSee("/credit-notes/{$credit->id}", false);
+        $this->actingAs($acc)->get("/accounts/{$credit->id}")->assertRedirect("/credit-notes/{$credit->id}");
+        $this->actingAs($acc)->get("/credit-notes/{$credit->id}")->assertOk()->assertSee('View Credit Note')->assertSee('TIV-EARLY')->assertSee('Issue CN');
+        $this->actingAs($acc)->get("/credit-notes/{$credit->id}/edit")->assertOk()->assertSee('Issue Credit Note');
         $this->actingAs($acc)->post("/accounts/{$credit->id}/cn", ['cn_no' => 'CN-EARLY', 'cn_date' => today()->toDateString(), 'cn_amount' => (string) -$credit->amount_to_invoice]);
         $this->assertSame('CN-EARLY', $line->fresh()->cn_no);
         $this->assertSame(0, InvoiceLine::atStage('to_be_invoiced')->where('id', $credit->id)->count(), 'off To invoice once the CN is recorded');

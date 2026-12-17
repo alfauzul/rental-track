@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Http\Controllers\Concerns\ListFilters;
 use App\Models\BackCharge;
+use App\Support\JobPicker;
 use Illuminate\Http\Request;
 
 /** Back charges: charges to the client on top of the rental (repairs, fuel, extra MOB...). */
@@ -27,7 +28,7 @@ class BackChargeController extends Controller
             $f, self::DATE, ['b.invoice_no', 'b.sales_remarks', 'b.client_name', 'c.name', 'b.machine_unit_id', 'm.unit_id'], 'c.name');
         $lists = ['all' => fn ($w) => $w, 'to_issue' => fn ($w) => $w->where('b.issued', false), 'issued' => fn ($w) => $w->where('b.issued', true)];
         $rows = $lists[$tab]($base())
-            ->select('b.*', 'c.name as job_client', 'm.unit_id as job_unit')
+            ->select('b.*', 'c.name as job_client', 'c.id as job_client_id', 'm.unit_id as job_unit')
             ->tap(fn ($w) => $this->applySort($w, $request, [
                 'no' => 'b.invoice_no', 'date' => self::DATE, 'client' => 'COALESCE(c.name, b.client_name)', 'machine' => 'COALESCE(m.unit_id, b.machine_unit_id)',
                 'remarks' => 'b.sales_remarks', 'amount' => 'b.amount', 'status' => 'b.issued',
@@ -41,5 +42,93 @@ class BackChargeController extends Controller
             ->whereNull('b.deleted_at')->distinct()->orderBy('c.name')->pluck('c.name');
 
         return view('back-charges.index', compact('tab', 'f', 'rows', 'counts', 'clients'));
+    }
+
+    public function show(BackCharge $charge)
+    {
+        abort_if($charge->deleted_at, 404);
+        $charge->load('job.client', 'job.machine');
+
+        return view('back-charges.show', ['b' => $charge]);
+    }
+
+    public function create(Request $request)
+    {
+        $job = JobPicker::find($request->query('job'));
+
+        return view('back-charges.form', ['b' => new BackCharge(['issued' => false]), 'job' => $job, 'jobs' => $job ? collect() : JobPicker::options()]);
+    }
+
+    public function store(Request $request)
+    {
+        $data = $this->validated($request, true);
+        $job = JobPicker::find($data['job']);
+        if (! $job) {
+            return back()->withInput()->withErrors(['job' => 'No rental job '.$data['job'].'. Type the job no., e.g. RJ-00123.']);
+        }
+        $job->loadMissing('client', 'machine');
+        unset($data['job']);
+        $b = BackCharge::create($data + [
+            'job_id' => $job->id, 'client_name' => $job->client?->name, 'machine_unit_id' => $job->machine?->unit_id,
+            'created_by' => $request->user()->name, 'created_at' => now(),
+        ] + $this->issuedBy($data, null, $request));
+
+        return redirect()->route('back-charges.show', $b)->with('status', 'Backcharge added.');
+    }
+
+    public function edit(BackCharge $charge)
+    {
+        abort_if($charge->deleted_at, 404);
+
+        return view('back-charges.form', ['b' => $charge->load('job.client', 'job.machine'), 'job' => $charge->job, 'jobs' => collect()]);
+    }
+
+    public function update(Request $request, BackCharge $charge)
+    {
+        abort_if($charge->deleted_at, 404);
+        $data = $this->validated($request, false);
+        $charge->update($data + ['updated_by' => $request->user()->name, 'updated_at' => now()] + $this->issuedBy($data, $charge, $request));
+
+        return redirect()->route('back-charges.show', $charge)->with('status', 'Backcharge saved.');
+    }
+
+    public function destroy(Request $request, BackCharge $charge)
+    {
+        abort_if($charge->deleted_at, 404);
+        if ($charge->issued) {
+            return back()->with('error', 'This backcharge is already invoiced. Set Invoiced? to No first if the invoice was never sent.');
+        }
+        $charge->update(['deleted_at' => now(), 'updated_by' => $request->user()->name, 'updated_at' => now()]);
+
+        return redirect()->route($charge->job_id ? 'rental.show' : 'back-charges', $charge->job_id ? [$charge->job_id] : [])->with('status', 'Backcharge deleted.');
+    }
+
+    private function validated(Request $request, bool $creating): array
+    {
+        $issued = $request->input('issued') === '1';
+        $data = $request->validate([
+            'job' => [$creating ? 'required' : 'prohibited', 'string', 'max:40'],
+            'amount' => ['required', 'numeric', 'min:0', 'max:99999999'],
+            'sales_remarks' => ['required', 'string', 'max:4000'],
+            'issued' => ['required', 'in:0,1'],
+            'invoice_no' => [$issued ? 'required' : 'nullable', 'string', 'max:255'],
+            'invoice_date' => [$issued ? 'required' : 'nullable', 'date'],
+        ], [
+            'job.required' => 'Choose the rental job.', 'sales_remarks.required' => 'Say what is charged and why.',
+            'invoice_no.required' => 'Enter the invoice number.', 'invoice_date.required' => 'Enter the invoice date.',
+        ]);
+        $data['issued'] = $issued;
+
+        return $data;
+    }
+
+    /** Who issued it: set when it is first marked invoiced. */
+    private function issuedBy(array $data, ?BackCharge $was, Request $request): array
+    {
+        if (! $data['issued']) {
+            return ['issued_by' => null];
+        }
+
+        return ['issued_by' => $was?->issued ? $was->issued_by : $request->user()->name];
     }
 }

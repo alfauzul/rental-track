@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Billing\Billing;
+use App\Models\BackCharge;
 use App\Models\BillingLine;
 use App\Models\Client;
 use App\Models\JobRemark;
@@ -57,10 +58,12 @@ class RentalController extends Controller
         abort_if($job->deleted_at, 404);
         $job->load(['machine.serviceDue', 'client', 'movements.driver', 'movements.vehicle', 'remarksLog', 'replacedJob.machine', 'replacement.machine']);
         $lines = Access::allows($request->user(), 'accounts') ? $job->invoiceLines()->get() : null;
+        $charges = Access::allows($request->user(), 'back_charge')
+            ? BackCharge::where('job_id', $job->id)->whereNull('deleted_at')->orderByDesc('created_at')->get() : null;
 
         $canSwap = $this->canSwap($job);
 
-        return view('rental.show', compact('job', 'lines', 'canSwap'));
+        return view('rental.show', compact('job', 'lines', 'charges', 'canSwap'));
     }
 
     public function create()

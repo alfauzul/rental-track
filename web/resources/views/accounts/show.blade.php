@@ -35,6 +35,7 @@
         @if ($isCredit)
           <a class="btn {{ $l->cn_no ? 'ghost' : '' }} small" href="{{ route('accounts.edit', $l->id) }}"><x-icon name="pencil" :size="16" color="currentColor" />{{ $l->cn_no ? 'Edit' : 'Record credit note' }}</a>
         @elseif (! $l->invoiced)
+          <form method="post" action="{{ route('accounts.destroy', $l->id) }}" class="inline" onsubmit="return confirm('Delete this invoice? It will not be made again.')">@csrf @method('DELETE')<button class="btn danger small" type="submit"><x-icon name="trash" :size="16" color="currentColor" />Delete</button></form>
           <a class="btn small" href="{{ route('accounts.edit', $l->id) }}"><x-icon name="pencil" :size="16" color="currentColor" />Record invoice</a>
         @else
           <a class="btn ghost small" href="{{ route('accounts.edit', $l->id) }}"><x-icon name="pencil" :size="16" color="currentColor" />Edit</a>
@@ -56,7 +57,7 @@
       @endif
     @endif
     @foreach ($credits as $c)
-      <a class="notice flag-row cn-link" href="{{ route('accounts.show', $c->id) }}">
+      <a class="notice flag-row cn-link" href="{{ route('credit-notes.show', $c->id) }}">
         <span><strong>Credit note {{ $c->cn_no ? $c->cn_no : 'to issue' }}:</strong> RM {{ number_format(abs((float) $c->amount_to_invoice), 2) }} for {{ $d($c->period_start) }} – {{ $d($c->period_end) }}</span>
         <span>Open ›</span>
       </a>
@@ -96,7 +97,7 @@
             <div><dt>Due to invoice</dt><dd>{{ $d($l->due_date) }}</dd></div>
             <div><dt>Payment term</dt><dd>{{ $l->payment_term_days !== null ? $l->payment_term_days.' days' : 'Not set' }}@if ($l->invoiced && $l->payment_due_date) · pay by {{ $d($l->payment_due_date) }}@endif</dd></div>
             <div><dt>Invoiced by</dt><dd>{{ $l->invoiced_by ?: '–' }}</dd></div>
-            <div><dt>Credit note</dt><dd>@if ($l->cn_issued){{ $l->cn_no ?: 'CN' }} · {{ $d($l->cn_date) }} · RM {{ $money($l->cn_amount) }}@else – @endif</dd></div>
+            <div><dt>Credit note</dt><dd>@if ($l->cn_issued)<a href="{{ route('credit-notes.show', $l->id) }}">{{ $l->cn_no ?: 'CN' }}</a> · {{ $d($l->cn_date) }} · RM {{ $money($l->cn_amount) }}@else – @endif</dd></div>
             @if ($l->remarks)<div class="span-2"><dt>Remarks</dt><dd>{{ $l->remarks }}</dd></div>@endif
           </dl>
         @endif
@@ -120,7 +121,7 @@
         </div>
         <table class="totals">
           <tr><th>Sub Total</th><td>RM</td><td>{{ $money($amount) }}</td></tr>
-          @if (! $isCredit && $l->cn_issued)<tr><th>Credit note {{ $l->cn_no }}</th><td>RM</td><td>-{{ $money($l->cn_amount) }}</td></tr>@endif
+          @if (! $isCredit && $l->cn_issued)<tr><th>Credit note <a href="{{ route('credit-notes.show', $l->id) }}">{{ $l->cn_no }}</a></th><td>RM</td><td>-{{ $money($l->cn_amount) }}</td></tr>@endif
           <tr class="total"><th>TOTAL</th><td>RM</td><td>{{ $money($isCredit ? $amount : ($l->invoiced ? $l->net_amount : $amount)) }}</td></tr>
           @unless ($isCredit)
             @if ($l->invoiced)

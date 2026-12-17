@@ -9,9 +9,11 @@ use App\Models\BillingLine;
 use App\Models\InvoiceLine;
 use App\Models\Payment;
 use App\Models\RentalJob;
+use App\Support\JobPicker;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Gate;
 
 /** Accounts: invoices, credit notes and payments lists, and recording invoice, payment and credit note on a billing line. */
 class AccountsController extends Controller
@@ -75,8 +77,7 @@ class AccountsController extends Controller
                 'no' => 'cn_no', 'date' => 'COALESCE(cn_date, due_date)', 'client' => 'client_name', 'invoice' => 'invoice_no',
                 'machine' => 'machine_unit_id', 'amount' => 'COALESCE(cn_amount, ABS(amount_to_invoice))',
                 'status' => 'CASE WHEN credit_for_id IS NULL THEN cn_issued ELSE cn_no IS NOT NULL END',
-            ], fn ($w) => $cn === 'to_issue' ? $w->orderBy('due_date')->orderBy('id')
-                : $w->orderByRaw('cn_no IS NOT NULL')->orderByRaw('COALESCE(cn_date, due_date) DESC')->orderByDesc('id')))
+            ], fn ($w) => $w->orderByRaw('COALESCE(cn_date, due_date) DESC')->orderByDesc('id')))
             ->paginate($f['per'])->withQueryString();
         // Invoice numbers of the invoices that the app's credit lines credit.
         $creditedNos = InvoiceLine::whereIn('id', $lines->pluck('credit_for_id')->filter())->pluck('invoice_no', 'id');
@@ -132,6 +133,9 @@ class AccountsController extends Controller
     public function show(int $line)
     {
         $l = InvoiceLine::with('job.client', 'job.machine', 'payments')->findOrFail($line);
+        if ($l->credit_for_id) {
+            return redirect()->route('credit-notes.show', $l->id);
+        }
         // Credit notes made for this invoice (early end), and for a credit line the invoice it credits.
         $credits = InvoiceLine::where('credit_for_id', $l->id)->orderBy('id')->get();
         $creditFor = $l->credit_for_id ? InvoiceLine::find($l->credit_for_id) : null;
@@ -139,13 +143,73 @@ class AccountsController extends Controller
         return view('accounts.show', compact('l', 'credits', 'creditFor'));
     }
 
-    /** Record or change the invoice and credit note. */
+    /** Record or change the invoice. (Credit notes are entered on the credit note page.) */
     public function edit(int $line)
     {
         $l = InvoiceLine::with('job.client', 'job.machine')->findOrFail($line);
+        if ($l->credit_for_id) {
+            return redirect()->route('credit-notes.edit', $l->id);
+        }
         $creditFor = $l->credit_for_id ? InvoiceLine::find($l->credit_for_id) : null;
 
         return view('accounts.edit', compact('l', 'creditFor'));
+    }
+
+    /** New invoice added by hand (extra charges, a period the rules do not cover...). */
+    public function create(Request $request)
+    {
+        $job = JobPicker::find($request->query('job'));
+
+        return view('accounts.create', ['job' => $job, 'jobs' => $job ? collect() : JobPicker::options()]);
+    }
+
+    public function store(Request $request)
+    {
+        $data = $request->validate([
+            'job' => ['required', 'string', 'max:40'],
+            'due_date' => ['required', 'date'],
+            'period_start' => ['nullable', 'date'],
+            'period_end' => ['nullable', 'date', 'after_or_equal:period_start'],
+            'amount' => ['required', 'numeric', 'min:0.01', 'max:99999999'],
+            'payment_term_days' => ['nullable', 'integer', 'min:0', 'max:365'],
+            'remarks' => ['required', 'string', 'max:2000'],
+        ], ['job.required' => 'Choose the rental job.', 'remarks.required' => 'Say what this invoice is for.']);
+        $job = JobPicker::find($data['job']);
+        if (! $job) {
+            return back()->withInput()->withErrors(['job' => 'No rental job '.$data['job'].'. Type the job no., e.g. RJ-00123.']);
+        }
+        $job->loadMissing('client', 'machine');
+        $line = BillingLine::create([
+            'job_id' => $job->id, 'manual' => true, 'due_date' => $data['due_date'],
+            'period_start' => $data['period_start'] ?? null, 'period_end' => $data['period_end'] ?? null,
+            'rental_type' => $job->rental_type, 'rate' => $job->rate, 'amount_to_invoice' => $data['amount'],
+            'machine_unit_id' => $job->machine?->unit_id, 'client_name' => $job->client?->name,
+            'payment_term_days' => $data['payment_term_days'] ?? $job->payment_term_days ?? $job->client?->payment_term_days,
+            'remarks' => $data['remarks'], 'updated_by' => $request->user()->name,
+        ]);
+
+        return redirect()->route('accounts.show', $line->id)->with('status', 'Invoice added to To invoice. Record the invoice no. when it is issued.');
+    }
+
+    /** A credit note: on an invoice (cn_* fields), or the app's credit line for an early end date. */
+    public function creditNoteShow(int $line)
+    {
+        $l = InvoiceLine::with('job.client', 'job.machine')->findOrFail($line);
+        if (! $l->credit_for_id && ! $l->cn_issued) {
+            return redirect()->route(Gate::allows('module', ['accounts', 'edit']) && $l->invoiced ? 'credit-notes.edit' : 'accounts.show', $l->id);
+        }
+        $invoice = $l->credit_for_id ? InvoiceLine::find($l->credit_for_id) : $l;
+
+        return view('credit-notes.show', compact('l', 'invoice'));
+    }
+
+    public function creditNoteEdit(int $line)
+    {
+        $l = InvoiceLine::with('job.client', 'job.machine')->findOrFail($line);
+        abort_unless($l->credit_for_id || $l->invoiced, 404);
+        $invoice = $l->credit_for_id ? InvoiceLine::find($l->credit_for_id) : $l;
+
+        return view('credit-notes.edit', compact('l', 'invoice'));
     }
 
     public function paymentForm(int $line)
@@ -242,8 +306,9 @@ class AccountsController extends Controller
         $data = $request->validate([
             'cn_no' => ['required', 'string', 'max:255'],
             'cn_date' => ['required', 'date'],
-            'cn_amount' => ['required', 'numeric', 'min:0', 'max:99999999'],
-        ], ['cn_no.required' => 'Enter the credit note number.']);
+            'cn_amount' => ['required', 'numeric', 'min:0.01', 'max:'.max(0.01, (float) ($line->credit_for_id ? 99999999 : ($line->invoiced_amount ?? $line->amount_to_invoice)))],
+            'cn_remarks' => ['nullable', 'string', 'max:2000'],
+        ], ['cn_no.required' => 'Enter the credit note number.', 'cn_amount.max' => 'The credit note is more than the invoice amount.']);
         $values = $data + ['cn_issued' => true, 'updated_by' => $request->user()->name];
         if ($line->credit_for_id) {
             // A credit-note line (early end date): the CN goes on the invoice it credits, so its net amount is right.
@@ -256,7 +321,7 @@ class AccountsController extends Controller
             $line->refreshPaid($request->user()->name);
         }
 
-        return redirect()->route('accounts.show', $line->id)->with('status', 'Credit note '.$data['cn_no'].' recorded.');
+        return redirect()->route('credit-notes.show', $line->id)->with('status', 'Credit note '.$data['cn_no'].' recorded.');
     }
 
     /** Accounts have seen a flagged line (e.g. machine swapped) and dealt with it: the highlight goes. */
@@ -280,8 +345,12 @@ class AccountsController extends Controller
         }
         $line->update(['deleted_at' => now(), 'deleted_by' => $request->user()->name, 'updated_by' => $request->user()->name]);
 
+        if ($line->credit_for_id) {
+            return redirect()->route('credit-notes')->with('status', 'Credit note for '.$line->machine_unit_id.' removed: no CN needed.');
+        }
+
         return redirect()->route('accounts', ['flagged' => $line->flag_note && ! $line->flag_ack_at ? 1 : null])
-            ->with('status', 'Billing line for '.$line->machine_unit_id.' deleted.');
+            ->with('status', 'Invoice for '.$line->machine_unit_id.' (due '.$line->due_date?->format('j M Y').') deleted.');
     }
 
     /** Takes back a step recorded by mistake: the payment or the credit note. (An invoice is taken back with Invoiced? No.) */
@@ -290,7 +359,7 @@ class AccountsController extends Controller
         abort_if($line->deleted_at, 404);
         $by = ['updated_by' => $request->user()->name];
         abort_unless($what === 'cn', 404);
-        $line->update(['cn_issued' => false, 'cn_no' => null, 'cn_date' => null, 'cn_amount' => null] + $by);
+        $line->update(['cn_issued' => false, 'cn_no' => null, 'cn_date' => null, 'cn_amount' => null, 'cn_remarks' => null] + $by);
         $line->refreshPaid($request->user()->name);
 
         return redirect()->route('accounts.show', $line->id)->with('status', 'Credit note cleared.');

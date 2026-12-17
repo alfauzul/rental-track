@@ -78,23 +78,49 @@
       @endforelse
     </div>
 
-    @if ($lines !== null)
-      <div class="panel">
-        <h2>Billing</h2>
-        @forelse ($lines as $l)
-          <a class="row" href="{{ route('accounts.show', $l->id) }}">
-            <div>
-              <strong>{{ $l->due_date->format('j M Y') }}</strong>
-              <small>{{ $l->period_start?->format('j M') }}@if ($l->period_end) – {{ $l->period_end->format('j M') }}@endif @if ($l->invoice_no) · {{ $l->invoice_no }}@endif</small>
-            </div>
-            <div class="right">
-              <strong>RM {{ number_format($l->amount(), 2) }}</strong>
-              <small>@if ($l->needsAttention())<span class="chip red">Check</span> @endif<span class="chip {{ $l->stageClass() }}">{{ \App\Models\InvoiceLine::STAGES[$l->stage] ?? $l->stage }}</span></small>
-            </div>
-          </a>
-        @empty
-          <p class="muted">No billing lines yet.</p>
-        @endforelse
+    @if ($lines !== null || $charges !== null)
+      <div class="panel" id="billing">
+        <div class="bill-head">
+          <h2>Billing</h2>
+          <div class="bill-actions">
+            @if ($lines !== null)@can('module', ['accounts', 'edit'])<a class="btn ghost small" href="{{ route('accounts.create', ['job' => $job->number()]) }}">+ Invoice</a>@endcan @endif
+            @if ($charges !== null)@can('module', ['back_charge', 'edit'])<a class="btn ghost small" href="{{ route('back-charges.create', ['job' => $job->number()]) }}">+ Backcharge</a>@endcan @endif
+          </div>
+        </div>
+        @if ($lines !== null)
+          @if ($charges !== null)<h3 class="sub">Invoices</h3>@endif
+          @forelse ($lines as $l)
+            <a class="row" href="{{ $l->credit_for_id ? route('credit-notes.show', $l->id) : route('accounts.show', $l->id) }}">
+              <div>
+                <strong>{{ $l->credit_for_id ? 'Credit note' : $l->due_date->format('j M Y') }}</strong>
+                <small>{{ $l->period_start?->format('j M') }}@if ($l->period_end) – {{ $l->period_end->format('j M') }}@endif @if ($l->invoice_no) · {{ $l->invoice_no }}@endif @if ($l->manual) · added by hand @endif</small>
+              </div>
+              <div class="right">
+                <strong>RM {{ number_format($l->amount(), 2) }}</strong>
+                <small>@if ($l->needsAttention())<span class="chip red">Check</span> @endif<span class="chip {{ $l->stageClass() }}">{{ $l->credit_for_id ? ($l->cn_no ? 'CN '.$l->cn_no : 'CN to issue') : (\App\Models\InvoiceLine::STAGES[$l->stage] ?? $l->stage) }}</span></small>
+              </div>
+            </a>
+          @empty
+            <p class="muted">No invoices yet.</p>
+          @endforelse
+        @endif
+        @if ($charges !== null)
+          <h3 class="sub">Backcharges</h3>
+          @forelse ($charges as $c)
+            <a class="row" href="{{ route('back-charges.show', $c) }}">
+              <div>
+                <strong>{{ Str::limit((string) $c->sales_remarks, 60) ?: 'Backcharge' }}</strong>
+                <small>{{ $c->invoice_date?->format('j M Y') ?? $c->created_at?->format('j M Y') }}@if ($c->invoice_no) · {{ $c->invoice_no }}@endif</small>
+              </div>
+              <div class="right">
+                <strong>RM {{ number_format((float) $c->amount, 2) }}</strong>
+                <small><span class="chip {{ $c->issued ? 'green' : 'orange' }}">{{ $c->issued ? 'Invoiced' : 'To issue' }}</span></small>
+              </div>
+            </a>
+          @empty
+            <p class="muted">No backcharges.</p>
+          @endforelse
+        @endif
       </div>
     @endif
 

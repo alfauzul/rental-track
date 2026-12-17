@@ -9,7 +9,8 @@
 @section('content')
   <div class="acc-page">
     <x-acc-head title="Invoices" desc="Rental billing to your clients.">
-      <a href="#report" class="btn small" onclick="document.getElementById('report').showModal(); return false;"><x-icon name="down" :size="16" color="#fff" />Monthly report</a>
+      @can('module', ['accounts', 'edit'])<a href="{{ route('accounts.create') }}" class="btn small"><x-icon name="add" :size="16" color="#fff" />New</a>@endcan
+      <a href="#report" class="btn ghost small" onclick="document.getElementById('report').showModal(); return false;"><x-icon name="down" :size="16" color="currentColor" />Monthly report</a>
     </x-acc-head>
     <dialog id="report" class="sheet">
       <form method="get" action="{{ route('accounts.report') }}" class="form">
@@ -63,10 +64,10 @@
                   @if ($l->job?->client_id)<a href="{{ route('clients.show', $l->job->client_id) }}">{{ $l->client_name ?: '–' }}</a>@else{{ $l->client_name ?: '–' }}@endif
                   <span class="narrow-chips">
                     <span @class(['chip', 'only-narrow', 'orange' => $late || $stage === 'payment_overdue', 'green' => $stage === 'payment_received'])>{{ $l->machine_unit_id }} · {{ $when }}</span>
-                    @if ($l->credit_for_id)<span class="chip">Credit note {{ $l->cn_issued ? $l->cn_no : 'to issue' }}</span>@endif
+                    @if ($l->credit_for_id)<a class="chip" href="{{ route('credit-notes.show', $l->id) }}">Credit note {{ $l->cn_issued ? $l->cn_no : 'to issue' }}</a>@endif
                     @if ($l->needsAttention())<span class="chip red">{{ str_contains((string) $l->flag_note, 'swapped') ? 'Machine swapped' : 'End date changed' }} · check</span>@endif
                     @if (! $l->invoiced && $l->invoice_no)<span class="chip">Not issued · {{ $l->invoice_no }}</span>@endif
-                    @if ($l->cn_issued && ! $l->credit_for_id)<span class="chip grey">CN RM {{ number_format((float) $l->cn_amount, 2) }}</span>@endif
+                    @if ($l->cn_issued && ! $l->credit_for_id)<a class="chip grey" href="{{ route('credit-notes.show', $l->id) }}">CN RM {{ number_format((float) $l->cn_amount, 2) }}</a>@endif
                   </span>
                 </td>
                 <td class="wide nowrap">{{ $l->machine_unit_id ?: '–' }}<small>{{ $l->job ? $l->job->number() : '' }}</small></td>

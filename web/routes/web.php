@@ -56,17 +56,31 @@ Route::middleware('auth')->group(function () {
     });
 
     // Back charges (module "back_charge")
-    Route::get('/back-charges', [BackChargeController::class, 'index'])->middleware('module:back_charge')->name('back-charges');
+    Route::middleware('module:back_charge')->group(function () {
+        Route::get('/back-charges', [BackChargeController::class, 'index'])->name('back-charges');
+        Route::get('/back-charges/{charge}', [BackChargeController::class, 'show'])->whereNumber('charge')->name('back-charges.show');
+        Route::middleware('module:back_charge,edit')->group(function () {
+            Route::get('/back-charges/new', [BackChargeController::class, 'create'])->name('back-charges.create');
+            Route::post('/back-charges', [BackChargeController::class, 'store'])->name('back-charges.store');
+            Route::get('/back-charges/{charge}/edit', [BackChargeController::class, 'edit'])->whereNumber('charge')->name('back-charges.edit');
+            Route::put('/back-charges/{charge}', [BackChargeController::class, 'update'])->whereNumber('charge')->name('back-charges.update');
+            Route::delete('/back-charges/{charge}', [BackChargeController::class, 'destroy'])->whereNumber('charge')->name('back-charges.destroy');
+        });
+    });
 
     // Accounts: invoices and payments (module "accounts")
     Route::middleware('module:accounts')->group(function () {
         Route::get('/accounts', [AccountsController::class, 'index'])->name('accounts');
         Route::get('/accounts/report', [AccountsController::class, 'report'])->name('accounts.report');
         Route::get('/credit-notes', [AccountsController::class, 'creditNotes'])->name('credit-notes');
+        Route::get('/credit-notes/{line}', [AccountsController::class, 'creditNoteShow'])->whereNumber('line')->name('credit-notes.show');
         Route::get('/payments', [AccountsController::class, 'payments'])->name('payments');
         Route::get('/accounts/{line}', [AccountsController::class, 'show'])->whereNumber('line')->name('accounts.show');
         Route::middleware('module:accounts,edit')->group(function () {
             Route::post('/accounts/{line}/invoice', [AccountsController::class, 'invoice'])->name('accounts.invoice');
+            Route::get('/accounts/new', [AccountsController::class, 'create'])->name('accounts.create');
+            Route::post('/accounts', [AccountsController::class, 'store'])->name('accounts.store');
+            Route::get('/credit-notes/{line}/edit', [AccountsController::class, 'creditNoteEdit'])->whereNumber('line')->name('credit-notes.edit');
             Route::get('/accounts/{line}/edit', [AccountsController::class, 'edit'])->whereNumber('line')->name('accounts.edit');
             Route::get('/accounts/{line}/payments/new', [AccountsController::class, 'paymentForm'])->whereNumber('line')->name('accounts.payment.new');
             Route::post('/accounts/{line}/payments', [AccountsController::class, 'storePayment'])->name('accounts.payment.store');

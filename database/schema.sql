@@ -276,8 +276,10 @@ CREATE TABLE invoice_lines (
   cn_amount         DECIMAL(12,2),
   cn_no             VARCHAR(255),
   cn_date           DATE,
+  cn_remarks        TEXT,
   remarks           TEXT,
   credit_for_id     BIGINT UNSIGNED,         -- credit note to issue (early end date): the issued invoice line it credits
+  manual            BOOLEAN NOT NULL DEFAULT FALSE, -- added by hand (the billing engine leaves it alone)
   flag_note         TEXT,                    -- e.g. machine swapped: invoice may need amending; shown until accounts acknowledge
   flag_at           DATETIME,
   flag_ack_at       DATETIME,
@@ -336,7 +338,10 @@ CREATE TABLE back_charges (
   invoice_no      VARCHAR(255),
   invoice_date    DATE,
   issued_by       VARCHAR(255),
+  created_by      VARCHAR(255),
+  updated_by      VARCHAR(255),
   created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at      DATETIME,
   glide_row_id    VARCHAR(64) UNIQUE,
   deleted_at      DATETIME,
   FOREIGN KEY (job_id) REFERENCES rental_jobs (id)

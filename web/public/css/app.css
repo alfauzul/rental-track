@@ -472,3 +472,14 @@ button.icon-del:hover { border-color: var(--danger); color: var(--danger); }
   .acc-actions .btn { flex: 1; justify-content: center; }
 }
 .doc .field input, .doc .field select { height: 34px; border-radius: 6px; font-size: 13px; padding: 0 10px; }
+.ro-one { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.ro-one .lbl { font-weight: 600; }
+.ro-one .ro-val { min-height: 34px; box-sizing: border-box; padding: 7px 10px; background: var(--ground); border: 1px solid var(--line); border-radius: 6px; }
+.ro-one .ro-val a { color: var(--brand-ink); text-decoration: none; }
+.doc .field textarea { border-radius: 6px; font-size: 13px; padding: 8px 10px; }
+.doc .seg.yes-no { max-width: 320px; }
+form.inline { display: inline; }
+.panel .bill-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.panel .bill-head h2, .panel .bill-head h3 { margin: 0; }
+.panel .bill-actions { display: flex; gap: 8px; }
+.panel h3.sub { font-size: 14px; margin: 8px 0 0; color: var(--muted); }

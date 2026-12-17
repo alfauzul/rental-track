@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Billing\Billing;
+use App\Models\BackCharge;
 use App\Models\BillingLine;
 use App\Models\Client;
 use App\Models\Driver;
@@ -189,6 +190,28 @@ class RentalAndMovesTest extends TestCase
         $this->actingAs($other)->put("/rental/{$job->id}/remarks/{$remark->id}", ['body' => 'hack'])->assertForbidden();
         $this->actingAs($this->person('admin'))->put("/rental/{$job->id}/remarks/{$remark->id}", ['body' => 'Admin fix'])->assertRedirect();
         $this->assertSame('Admin fix', $remark->fresh()->body);
+    }
+
+    public function test_backcharge_added_from_the_rental_job(): void
+    {
+        $sales = $this->person('sales'); // back charge: edit
+        $m = $this->machine('BC');
+        $this->actingAs($sales)->post('/rental', $this->jobInput($m));
+        $job = RentalJob::latest('id')->first();
+        $this->actingAs($sales)->get("/rental/{$job->id}")->assertSee('+ Backcharge')->assertDontSee('+ Invoice');
+        $this->actingAs($sales)->get('/back-charges/new?job='.$job->number())->assertOk()->assertSee($job->number());
+        $this->actingAs($sales)->post('/back-charges', ['job' => $job->number(), 'amount' => '850', 'sales_remarks' => 'Tyre damage', 'issued' => '0'])->assertRedirect();
+        $b = BackCharge::where('job_id', $job->id)->firstOrFail();
+        $this->assertSame($m->unit_id, $b->machine_unit_id);
+        $this->actingAs($sales)->get("/rental/{$job->id}")->assertSee('Tyre damage');
+        $this->actingAs($sales)->get("/back-charges/{$b->id}")->assertOk()->assertSee('View Backcharge')->assertSee('850.00');
+        $this->actingAs($sales)->put("/back-charges/{$b->id}", ['amount' => '850', 'sales_remarks' => 'Tyre damage', 'issued' => '1'])->assertSessionHasErrors(['invoice_no', 'invoice_date']);
+        $this->actingAs($sales)->put("/back-charges/{$b->id}", ['amount' => '850', 'sales_remarks' => 'Tyre damage', 'issued' => '1', 'invoice_no' => 'TIV-BC1', 'invoice_date' => today()->toDateString()]);
+        $this->assertTrue($b->fresh()->issued);
+        $this->assertSame($sales->name, $b->fresh()->issued_by);
+        $this->actingAs($sales)->delete("/back-charges/{$b->id}")->assertSessionHas('error'); // invoiced
+        $this->actingAs($this->person('logistics'))->get("/back-charges/{$b->id}")->assertForbidden();
+        $this->actingAs($this->person('service'))->post('/back-charges', ['job' => $job->number(), 'amount' => '1', 'sales_remarks' => 'x', 'issued' => '0'])->assertForbidden();
     }
 
     public function test_mob_and_demob_lists_are_tables(): void

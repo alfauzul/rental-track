@@ -7,7 +7,9 @@
 
 @section('content')
   <div class="acc-page">
-    <x-acc-head title="Backcharge" desc="Charges to clients on top of the rental: repairs, fuel, extra trips." />
+    <x-acc-head title="Backcharge" desc="Charges to clients on top of the rental: repairs, fuel, extra trips.">
+      @can('module', ['back_charge', 'edit'])<a href="{{ route('back-charges.create') }}" class="btn small"><x-icon name="add" :size="16" color="#fff" />New</a>@endcan
+    </x-acc-head>
     <x-flash />
     <div class="acc-card">
       <x-acc-tabs route="back-charges" :tabs="BackCharge::LISTS" :current="$tab" :counts="$counts" :keep="$keep" />
@@ -20,18 +22,18 @@
           </thead>
           <tbody>
             @forelse ($rows as $b)
-              @php $href = $b->job_id ? route('rental.show', $b->job_id) : null; @endphp
-              <tr @if ($href) data-href="{{ $href }}" @endif>
-                <td class="nowrap">{{ $b->invoice_no && ! str_starts_with($b->invoice_no, '-') ? $b->invoice_no : '—' }}</td>
+              @php $href = route('back-charges.show', $b->id); @endphp
+              <tr data-href="{{ $href }}">
+                <td class="nowrap"><a href="{{ $href }}">{{ $b->invoice_no && ! str_starts_with($b->invoice_no, '-') ? $b->invoice_no : '—' }}</a></td>
                 <td class="wide nowrap">{{ $day($b->invoice_date ?? $b->created_at) }}</td>
-                <td class="client">{{ $b->job_client ?: $b->client_name ?: '–' }}
+                <td class="client">@if ($b->job_client_id)<a href="{{ route('clients.show', $b->job_client_id) }}">{{ $b->job_client ?: $b->client_name ?: '–' }}</a>@else{{ $b->client_name ?: '–' }}@endif
                   <span class="narrow-chips"><span @class(['chip', 'only-narrow', 'green' => $b->issued, 'orange' => ! $b->issued])>{{ $b->issued ? 'Issued' : 'To issue' }} · {{ $b->job_unit ?: $b->machine_unit_id }}</span></span>
                 </td>
                 <td class="wide nowrap">{{ $b->job_unit ?: $b->machine_unit_id ?: '–' }}</td>
                 <td class="wide clip-cell" title="{{ $b->sales_remarks }}">{{ Str::limit((string) $b->sales_remarks, 80) }}</td>
                 <td class="num nowrap">{{ $b->amount !== null ? number_format((float) $b->amount, 2) : '–' }}</td>
                 <td class="wide nowrap"><span class="st {{ $b->issued ? 'green' : 'orange' }}">{{ $b->issued ? 'Issued' : 'To issue' }}</span></td>
-                <td class="wide act">@if ($href)<a class="btn-view" href="{{ $href }}">View job</a>@endif</td>
+                <td class="wide act"><a class="btn-view" href="{{ $href }}">View</a></td>
               </tr>
             @empty
               <tr><td colspan="8" class="muted empty">No data{{ $f['q'] ? ' for "'.$f['q'].'"' : '' }}.</td></tr>
