@@ -39,37 +39,49 @@
     @if (! $flagged && isset($counts[$tab]))
       <p class="muted" style="margin:0">Total RM {{ number_format((float) $counts[$tab]->total, 2) }}</p>
     @endif
-    <div class="job-list">
-      @forelse ($lines as $l)
-        @php
-          $late = $tab === 'to_be_invoiced' && $l->due_date->lt(today());
-          $when = match ($tab) {
-            'to_be_invoiced' => $l->due_date->isToday() ? 'Due today' : 'Due '.\App\Models\RentalJob::day($l->due_date),
-            'payment_received' => 'Paid '.($l->payment_date ? \App\Models\RentalJob::day($l->payment_date) : ''),
-            default => $l->payment_due_date ? 'Pay by '.\App\Models\RentalJob::day($l->payment_due_date) : 'No payment term',
-          };
-        @endphp
-        <a href="{{ route('accounts.show', $l->id) }}" @class(['job-card', 'card', 'due' => $late || $tab === 'payment_overdue', 'flagged' => $l->needsAttention()])>
-          <div class="job-top">
-            <strong>{{ $l->machine_unit_id ?: '–' }}</strong>
-            <span class="muted">{{ $l->invoice_no ?: ($l->job ? $l->job->number() : '') }}</span>
-          </div>
-          <div class="job-client">{{ $l->client_name ?: '–' }}</div>
-          <div class="job-meta">
-            <span>{{ $l->period_start?->format('j M') }}@if ($l->period_end) – {{ $l->period_end->format('j M Y') }}@endif</span>
-            <strong>RM {{ number_format($l->amount(), 2) }}</strong>
-          </div>
-          <div class="chips">
-            <span @class(['chip', 'orange' => $late || $tab === 'payment_overdue', 'green' => $tab === 'payment_received'])>{{ $when }}</span>
-            @if ($l->needsAttention())<span class="chip red">Machine swapped · check</span>@endif
-            @if (! $l->invoiced && $l->invoice_no)<span class="chip">Not issued · {{ $l->invoice_no }}</span>@endif
-            @if ($l->cn_issued)<span class="chip grey">CN RM {{ number_format((float) $l->cn_amount, 2) }}</span>@endif
-          </div>
-        </a>
-      @empty
-        <p class="muted empty">Nothing here{{ $q ? ' for "'.$q.'"' : '' }}.</p>
-      @endforelse
+    <div class="table-wrap">
+      <table class="jobs">
+        <thead>
+          <tr><th>Unit</th><th>Client</th><th class="wide">Period</th><th class="wide">Invoice no.</th><th class="num">Amount (RM)</th><th class="wide">Job</th></tr>
+        </thead>
+        <tbody>
+          @forelse ($lines as $l)
+            @php
+              $stage = $l->stage;
+              $late = $stage === 'to_be_invoiced' && $l->due_date->lt(today());
+              $when = match ($stage) {
+                'to_be_invoiced' => $l->due_date->isToday() ? 'Due today' : 'Due '.\App\Models\RentalJob::day($l->due_date),
+                'payment_received' => 'Paid '.($l->payment_date ? \App\Models\RentalJob::day($l->payment_date) : ''),
+                default => $l->payment_due_date ? 'Pay by '.\App\Models\RentalJob::day($l->payment_due_date) : 'No payment term',
+              };
+            @endphp
+            <tr data-href="{{ route('accounts.show', $l->id) }}" @class(['due' => $late || $stage === 'payment_overdue', 'flagged' => $l->needsAttention()])>
+              <td class="nowrap"><a href="{{ route('accounts.show', $l->id) }}"><strong>{{ $l->machine_unit_id ?: '–' }}</strong></a></td>
+              <td class="client">{{ $l->client_name ?: '–' }}
+                <span class="narrow-chips">
+                  <span @class(['chip', 'orange' => $late || $stage === 'payment_overdue', 'green' => $stage === 'payment_received'])>{{ $when }}</span>
+                  @if ($l->needsAttention())<span class="chip red">Machine swapped · check</span>@endif
+                  @if (! $l->invoiced && $l->invoice_no)<span class="chip">Not issued · {{ $l->invoice_no }}</span>@endif
+                  @if ($l->cn_issued)<span class="chip grey">CN RM {{ number_format((float) $l->cn_amount, 2) }}</span>@endif
+                </span>
+              </td>
+              <td class="wide nowrap">{{ $l->period_start?->format('j M') }}@if ($l->period_end) – {{ \App\Models\RentalJob::day($l->period_end) }}@endif</td>
+              <td class="wide nowrap">{{ $l->invoice_no ?: '–' }}</td>
+              <td class="num nowrap"><strong>{{ number_format($l->amount(), 2) }}</strong></td>
+              <td class="wide muted nowrap">{{ $l->job ? $l->job->number() : '–' }}</td>
+            </tr>
+          @empty
+            <tr><td colspan="6" class="muted empty">Nothing here{{ $q ? ' for "'.$q.'"' : '' }}.</td></tr>
+          @endforelse
+        </tbody>
+      </table>
     </div>
+    <script>
+      document.addEventListener('click', (e) => {
+        const row = e.target.closest('tr[data-href]');
+        if (row && !e.target.closest('a, button')) window.location = row.dataset.href;
+      });
+    </script>
     @if ($lines->hasPages())
       <nav class="pager">
         @if ($lines->previousPageUrl())<a class="btn ghost" href="{{ $lines->previousPageUrl() }}">‹ Previous</a>@endif

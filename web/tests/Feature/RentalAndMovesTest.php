@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Billing\Billing;
 use App\Models\BillingLine;
 use App\Models\Client;
 use App\Models\Driver;
@@ -9,6 +10,7 @@ use App\Models\Machine;
 use App\Models\Movement;
 use App\Models\RentalJob;
 use App\Models\Staff;
+use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
@@ -244,6 +246,17 @@ class RentalAndMovesTest extends TestCase
         $this->actingAs($acc)->post("/accounts/{$line->id}/acknowledge");
         $this->assertNotNull($line->fresh()->flag_ack_at);
         $this->actingAs($acc)->get('/accounts')->assertDontSee('to check');
+
+        // Next day: the replacement's first line is made and flagged too; accounts delete it to keep the old invoice.
+        Billing::sync($new->fresh(['machine', 'client']), CarbonImmutable::today()->addDay());
+        $newLine = BillingLine::where('job_id', $new->id)->whereNull('deleted_at')->firstOrFail();
+        $this->assertStringContainsString('swapped', $newLine->flag_note);
+        $this->actingAs($acc)->get('/accounts?flagged=1')->assertSee($spare->unit_id);
+        $this->actingAs($acc)->delete("/accounts/{$newLine->id}")->assertRedirect();
+        $this->assertNotNull($newLine->fresh()->deleted_at);
+        Billing::sync($new->fresh(['machine', 'client']), CarbonImmutable::today()->addDays(2));
+        $this->assertSame(0, BillingLine::where('job_id', $new->id)->whereNull('deleted_at')->count(), 'deleted line not made again');
+        $this->actingAs($acc)->delete("/accounts/{$line->id}")->assertSessionHas('error'); // issued: cannot delete
 
         $this->actingAs($sales)->get("/rental/{$job->id}")->assertSee('The rental continues as')->assertSee($new->number());
         $this->actingAs($sales)->get("/rental/{$new->id}")->assertSee('Replacement machine');

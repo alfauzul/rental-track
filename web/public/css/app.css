@@ -302,3 +302,6 @@ table.jobs .narrow-chips { display: none; }
 @media (min-width: 761px) and (max-width: 1300px) { table.jobs .clip-cell { max-width: 160px; } }
 table.jobs .narrow-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
 table.jobs .narrow-chips .chip { height: 20px; font-size: 11px; padding: 0 7px; }
+table.jobs tr.flagged td { background: rgba(217, 45, 32, 0.06); }
+table.jobs tr.flagged td:first-child { box-shadow: inset 4px 0 0 #d92d20; }
+table.jobs tbody tr.flagged[data-href]:hover td { background: rgba(217, 45, 32, 0.12); }

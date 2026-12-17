@@ -129,6 +129,22 @@ class AccountsController extends Controller
         return back()->with('status', 'Acknowledged.');
     }
 
+    /**
+     * Deletes a line not issued yet (e.g. the replacement machine's line after a swap, when the invoice
+     * already issued for the old machine is kept). The billing engine will not make it again.
+     */
+    public function destroy(Request $request, BillingLine $line)
+    {
+        abort_if($line->deleted_at, 404);
+        if ($line->invoiced) {
+            return back()->with('error', 'This invoice is already issued. Set Invoiced? to No first if it was never sent.');
+        }
+        $line->update(['deleted_at' => now(), 'deleted_by' => $request->user()->name, 'updated_by' => $request->user()->name]);
+
+        return redirect()->route('accounts', ['flagged' => $line->flag_note && ! $line->flag_ack_at ? 1 : null])
+            ->with('status', 'Billing line for '.$line->machine_unit_id.' deleted.');
+    }
+
     /** Takes back a step recorded by mistake: the payment or the credit note. (An invoice is taken back with Invoiced? No.) */
     public function clear(Request $request, BillingLine $line, string $what)
     {

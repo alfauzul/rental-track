@@ -61,6 +61,7 @@ Route::middleware('auth')->group(function () {
             Route::post('/accounts/{line}/invoice', [AccountsController::class, 'invoice'])->name('accounts.invoice');
             Route::post('/accounts/{line}/payment', [AccountsController::class, 'payment'])->name('accounts.payment');
             Route::post('/accounts/{line}/cn', [AccountsController::class, 'creditNote'])->name('accounts.cn');
+            Route::delete('/accounts/{line}', [AccountsController::class, 'destroy'])->name('accounts.destroy');
             Route::post('/accounts/{line}/acknowledge', [AccountsController::class, 'acknowledge'])->name('accounts.ack');
             Route::post('/accounts/{line}/clear/{what}', [AccountsController::class, 'clear'])->whereIn('what', ['payment', 'cn'])->name('accounts.clear');
         });

@@ -14,7 +14,7 @@
     @if ($l->flag_note)
       @if ($l->needsAttention())
         <div class="notice flag-banner flag-row">
-          <span><strong>Check this invoice.</strong> {{ $l->flag_note }} It may need amending.</span>
+          <span><strong>Check this {{ $l->invoiced ? 'invoice' : 'line' }}.</strong> {{ $l->flag_note }}@if ($l->invoiced) It may need amending.@endif</span>
           @can('module', ['accounts', 'edit'])
             <form method="post" action="{{ route('accounts.ack', $l->id) }}" class="inline">@csrf<button class="btn small" type="submit">Acknowledge</button></form>
           @endcan
@@ -36,6 +36,12 @@
           @if ($l->remarks)<dt>Remarks</dt><dd>{{ $l->remarks }}</dd>@endif
           @if ($job)<dt>Job</dt><dd><a href="{{ route('rental.show', $job) }}" class="link">{{ $job->number() }}</a> · {{ \App\Models\RentalJob::day($job->start_date) }} – {{ $d($job->end_date) }}</dd>@endif
         </dl>
+        @if (! $l->invoiced && $canEdit)
+          <form method="post" action="{{ route('accounts.destroy', $l->id) }}" onsubmit="return confirm('Delete this billing line? It will not be made again.')">
+            @csrf @method('DELETE')
+            <button class="btn danger small" type="submit">Delete this line</button>
+          </form>
+        @endif
         @unless ($l->glide_row_id)<p class="muted" style="margin:0;font-size:13px">Made by the app's billing rules. Until it is invoiced it follows changes to the job.</p>@endunless
       </div>
 

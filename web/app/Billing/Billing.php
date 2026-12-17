@@ -102,12 +102,18 @@ class Billing
             }
         }
 
+        // Periods accounts deleted on purpose (e.g. after a machine swap, to keep one invoice) are not made again.
+        $removed = BillingLine::where('job_id', $job->id)->whereNull('glide_row_id')->whereNotNull('deleted_at')
+            ->where('deleted_by', '!=', 'Billing')->pluck('period_start')->map(fn ($d) => CarbonImmutable::parse($d)->toDateString())->all();
+
         $fixed = $lines->where('invoiced', true)->map(fn ($l) => [CarbonImmutable::parse($l->period_start), CarbonImmutable::parse($l->period_end)])->values()->all();
-        $periods = $billable ? array_filter(self::periods($job, $from, $fixed), fn ($p) => $p['start']->lte($today)) : [];
+        $periods = $billable ? array_filter(self::periods($job, $from, $fixed),
+            fn ($p) => $p['start']->lte($today) && ! in_array($p['start']->toDateString(), $removed, true)) : [];
+        $swapNote = self::swapNote($job);
 
         $added = 0;
         $keep = [];
-        DB::transaction(function () use ($job, $lines, $periods, &$added, &$keep) {
+        DB::transaction(function () use ($job, $lines, $periods, $swapNote, &$added, &$keep) {
             foreach ($periods as $p) {
                 $line = $lines->first(fn ($l) => $l->period_start->equalTo($p['start']));
                 $values = [
@@ -118,7 +124,9 @@ class Billing
                     $line = BillingLine::create($values + [
                         'job_id' => $job->id, 'period_start' => $p['start']->toDateString(), 'due_date' => $p['start']->toDateString(),
                         'payment_term_days' => $job->payment_term_days ?? $job->client?->payment_term_days, 'updated_by' => 'Billing',
-                    ]);
+                    ] + ($swapNote && $swapNote['until'] && $p['start']->lte($swapNote['until'])
+                        ? ['flag_note' => $swapNote['note'].' This new line overlaps the invoice already issued for the old machine: delete it to keep that invoice, or issue both.', 'flag_at' => now()]
+                        : []));
                     $added++;
                 } elseif (! $line->invoiced) {
                     $line->fill($values);
@@ -138,6 +146,25 @@ class Billing
         });
 
         return $added;
+    }
+
+    /**
+     * For a replacement job (machine swap): the swap note and the last day already covered by an issued
+     * invoice of the broken-down machine. New lines up to that day are flagged for accounts to decide on.
+     *
+     * @return array{note: string, until: ?CarbonImmutable}|null
+     */
+    private static function swapNote(RentalJob $job): ?array
+    {
+        if (! $job->replaced_job_id) {
+            return null;
+        }
+        $flagged = BillingLine::where('job_id', $job->replaced_job_id)->whereNull('deleted_at')->where('invoiced', true)->whereNotNull('flag_note')->get();
+        if ($flagged->isEmpty()) {
+            return null;
+        }
+
+        return ['note' => $flagged->first()->flag_note, 'until' => $flagged->map(fn ($l) => CarbonImmutable::parse($l->period_end ?? $l->due_date))->max()];
     }
 
     /** Runs the engine for every job that can still have lines to make or change. */
