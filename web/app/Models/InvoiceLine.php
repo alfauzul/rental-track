@@ -60,10 +60,9 @@ class InvoiceLine extends Model
     {
         match ($stage) {
             // Glide added a negative line whenever a job was cut short; those are adjustments, not invoices to issue.
-            // The app's own credit lines (early end) stay here until their CN is recorded.
-            'to_be_invoiced' => $q->where('invoiced', false)->where(fn ($w) => $w
-                ->where(fn ($a) => $a->whereNull('credit_for_id')->where(fn ($b) => $b->whereNull('amount_to_invoice')->orWhere('amount_to_invoice', '>', 0)))
-                ->orWhere(fn ($a) => $a->whereNotNull('credit_for_id')->whereNull('cn_no'))),
+            // The app's own credit lines (early end) are listed on the Credit notes page instead.
+            'to_be_invoiced' => $q->where('invoiced', false)->whereNull('credit_for_id')
+                ->where(fn ($w) => $w->whereNull('amount_to_invoice')->orWhere('amount_to_invoice', '>', 0)),
             'payment_received' => $q->where('invoiced', true)->where('payment_received', true),
             'payment_overdue' => $q->where('invoiced', true)->where('payment_received', false)->whereRaw('payment_due_date < CURRENT_DATE'),
             'pending_payment' => $q->where('invoiced', true)->where('payment_received', false)

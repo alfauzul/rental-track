@@ -18,6 +18,7 @@
         @endforeach
         @can('module', ['accounts'])
           <a href="{{ route('accounts') }}" @class(['on' => request()->routeIs('accounts*')])><x-icon name="invoice" :size="20" color="currentColor" />Invoices</a>
+          <a href="{{ route('credit-notes') }}" @class(['on' => request()->routeIs('credit-notes')])><x-icon name="cn" :size="20" color="currentColor" />Credit notes</a>
         @endcan
         @can('admin')
           <a href="{{ route('team') }}" @class(['on' => request()->routeIs('team*')])><x-icon name="team" :size="20" color="currentColor" />Team access</a>

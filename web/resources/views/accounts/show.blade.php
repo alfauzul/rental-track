@@ -8,7 +8,7 @@
 @endphp
 
 @section('content')
-  <x-page-header :title="$l->machine_unit_id ?: 'Billing line'" :sub="($l->client_name ?: '').' · '.(InvoiceLine::STAGES[$l->stage] ?? $l->stage)" :back="route('accounts', ['tab' => $l->stage])" />
+  <x-page-header :title="$l->machine_unit_id ?: 'Billing line'" :sub="($l->client_name ?: '').' · '.($l->credit_for_id ? ($l->cn_no ? 'Credit note issued' : 'Credit note to issue') : (InvoiceLine::STAGES[$l->stage] ?? $l->stage))" :back="$l->credit_for_id ? route('credit-notes') : route('accounts', ['tab' => $l->stage])" />
   <div class="section lift">
     <x-flash />
     @if ($l->flag_note)

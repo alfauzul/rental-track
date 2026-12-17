@@ -171,14 +171,14 @@ class BillingAndAccountsTest extends TestCase
         $this->assertSame(0, BillingLine::where('job_id', $job->id)->where('period_start', '>', $newEnd->toDateString())->whereNull('credit_for_id')->whereNull('deleted_at')->count(), 'no lines after the new end');
 
         $this->actingAs($acc)->get('/accounts?flagged=1')->assertSee('Credit note to issue');
-        $this->actingAs($acc)->get('/accounts')->assertSee('Credit note to issue');
-        $this->actingAs($acc)->get('/accounts?tab=credit_notes')->assertOk()->assertSee('To issue')->assertSee('TIV-EARLY')->assertSee(number_format(-$credit->amount_to_invoice, 2));
+        $this->actingAs($acc)->get('/accounts')->assertDontSee('Credit note to issue');
+        $this->actingAs($acc)->get('/credit-notes')->assertOk()->assertSee('To issue')->assertSee('TIV-EARLY')->assertSee(number_format(-$credit->amount_to_invoice, 2));
         $this->actingAs($acc)->get("/accounts/{$line->id}")->assertSee("/accounts/{$credit->id}", false);
         $this->actingAs($acc)->get("/accounts/{$credit->id}")->assertOk()->assertSee('TIV-EARLY');
         $this->actingAs($acc)->post("/accounts/{$credit->id}/cn", ['cn_no' => 'CN-EARLY', 'cn_date' => today()->toDateString(), 'cn_amount' => (string) -$credit->amount_to_invoice]);
         $this->assertSame('CN-EARLY', $line->fresh()->cn_no);
         $this->assertSame(0, InvoiceLine::atStage('to_be_invoiced')->where('id', $credit->id)->count(), 'off To invoice once the CN is recorded');
-        $this->actingAs($acc)->get('/accounts?tab=credit_notes&cn=issued')->assertOk()->assertSee('CN-EARLY')->assertSee('TIV-EARLY');
+        $this->actingAs($acc)->get('/credit-notes?cn=issued')->assertOk()->assertSee('CN-EARLY')->assertSee('TIV-EARLY');
         $this->assertSame(1, InvoiceLine::creditNotes('issued')->where('cn_no', 'CN-EARLY')->count(), 'listed once, not twice');
     }
 

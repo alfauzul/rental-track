@@ -15,20 +15,18 @@ class AccountsController extends Controller
     public function index(Request $request)
     {
         Billing::syncAllOncePerDay();
-        $tab = array_key_exists($request->query('tab'), InvoiceLine::STAGES) || $request->query('tab') === 'credit_notes' ? $request->query('tab') : 'to_be_invoiced';
-        $cn = array_key_exists($request->query('cn'), InvoiceLine::CN_LISTS) ? $request->query('cn') : 'to_issue';
+        $tab = array_key_exists($request->query('tab'), InvoiceLine::STAGES) ? $request->query('tab') : 'to_be_invoiced';
         $q = trim((string) $request->query('q'));
 
         $flagged = $request->boolean('flagged');
         $lines = InvoiceLine::with('job')
             ->when($flagged, fn ($w) => $w->whereNotNull('flag_note')->whereNull('flag_ack_at')->orderByDesc('flag_at'),
-                fn ($w) => $tab === 'credit_notes' ? $w->creditNotes($cn) : $w->atStage($tab))
+                fn ($w) => $w->atStage($tab))
             ->when($q !== '', fn ($w) => $w->where(fn ($w) => $w->where('machine_unit_id', 'like', "%$q%")
                 ->orWhere('client_name', 'like', "%$q%")->orWhere('invoice_no', 'like', "%$q%")->orWhere('cn_no', 'like', "%$q%")))
             ->when($tab === 'to_be_invoiced', fn ($w) => $w->orderBy('due_date')->orderBy('id'))
             ->when(in_array($tab, ['pending_payment', 'payment_overdue'], true), fn ($w) => $w->orderBy('payment_due_date')->orderBy('id'))
             ->when($tab === 'payment_received', fn ($w) => $w->orderByDesc('payment_date')->orderByDesc('id'))
-            ->when($tab === 'credit_notes', fn ($w) => $cn === 'issued' ? $w->orderByDesc('cn_date')->orderByDesc('id') : $w->orderBy('due_date')->orderBy('id'))
             ->paginate(30)->withQueryString();
 
         $counts = [];
@@ -38,13 +36,30 @@ class AccountsController extends Controller
         }
 
         $flagCount = InvoiceLine::whereNotNull('flag_note')->whereNull('flag_ack_at')->count();
-        $cnCounts = [];
+
+        return view('accounts.index', compact('tab', 'q', 'lines', 'counts', 'flagged', 'flagCount'));
+    }
+
+    /** Credit notes on their own page: CNs still to issue, and CNs issued. */
+    public function creditNotes(Request $request)
+    {
+        Billing::syncAllOncePerDay();
+        $cn = array_key_exists($request->query('cn'), InvoiceLine::CN_LISTS) ? $request->query('cn') : 'to_issue';
+        $q = trim((string) $request->query('q'));
+        $lines = InvoiceLine::with('job')->creditNotes($cn)
+            ->when($q !== '', fn ($w) => $w->where(fn ($w) => $w->where('machine_unit_id', 'like', "%$q%")
+                ->orWhere('client_name', 'like', "%$q%")->orWhere('invoice_no', 'like', "%$q%")->orWhere('cn_no', 'like', "%$q%")))
+            ->when($cn === 'issued', fn ($w) => $w->orderByDesc('cn_date')->orderByDesc('id'), fn ($w) => $w->orderBy('due_date')->orderBy('id'))
+            ->paginate(30)->withQueryString();
+        // Invoice numbers of the invoices that the app's credit lines credit.
+        $creditedNos = InvoiceLine::whereIn('id', $lines->pluck('credit_for_id')->filter())->pluck('invoice_no', 'id');
+        $counts = [];
         foreach (array_keys(InvoiceLine::CN_LISTS) as $list) {
-            $cnCounts[$list] = InvoiceLine::creditNotes($list)
+            $counts[$list] = InvoiceLine::creditNotes($list)
                 ->selectRaw('COUNT(*) n, COALESCE(SUM(COALESCE(cn_amount, ABS(amount_to_invoice))), 0) total')->first();
         }
 
-        return view('accounts.index', compact('tab', 'cn', 'q', 'lines', 'counts', 'cnCounts', 'flagged', 'flagCount'));
+        return view('credit-notes.index', compact('cn', 'q', 'lines', 'counts', 'creditedNos'));
     }
 
     public function show(int $line)
