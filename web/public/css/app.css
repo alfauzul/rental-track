@@ -601,3 +601,11 @@ a.card.stat { color: inherit; text-decoration: none; } a.card.stat:hover { box-s
 /* PMA expiry date already passed: yellow highlight (zul 17 Dec). */
 .pma-past { background: #fde68a; color: #713f12; padding: 2px 6px; border-radius: 4px; font-weight: 600; }
 [data-theme="dark"] .pma-past { background: #854d0e; color: #fef3c7; }
+.copy-line { display: block; padding: 10px 12px; border-radius: 8px; background: var(--chip, #eef2f7); font-size: 13px; word-break: break-all; user-select: all; }
+/* Machine documents: current file, upload button, optional link. */
+.doc-field { display: grid; gap: 6px; padding: 10px 0; border-top: 1px solid var(--line, #e5e9f0); }
+.doc-current { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; }
+.file-btn { position: relative; justify-self: start; cursor: pointer; }
+.file-btn input[type=file] { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; }
+.doc-link summary { cursor: pointer; font-size: 13px; }
+.doc-link input { margin-top: 6px; width: 100%; }

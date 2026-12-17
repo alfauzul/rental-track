@@ -8,7 +8,7 @@
 @section('content')
   <x-page-header :title="$m->exists ? 'Edit '.$m->unit_id : 'Add machine'" :back="$m->exists ? route('fleet.show', $m) : route('fleet')" />
   <div class="section lift">
-    <form method="post" action="{{ $m->exists ? route('fleet.update', $m) : route('fleet.store') }}" class="panel form" novalidate>
+    <form method="post" action="{{ $m->exists ? route('fleet.update', $m) : route('fleet.store') }}" class="panel form" enctype="multipart/form-data" novalidate>
       @csrf @if ($m->exists) @method('PUT') @endif
       <x-flash />
 
@@ -45,9 +45,29 @@
         <label class="field">Renewal submitted<input type="date" name="pma_renewal_submitted" value="{{ $v('pma_renewal_submitted') }}"></label>
       </div>
 
-      <h2>Documents (links)</h2>
-      @foreach (['pma_certificate_url' => 'PMA certificate', 'operator_manual_url' => 'Operator manual', 'parts_manual_url' => 'Parts manual', 'service_manual_url' => 'Service manual'] as $f => $label)
-        <label class="field">{{ $label }}<input type="url" name="{{ $f }}" value="{{ $v($f) }}" placeholder="https://..." inputmode="url" autocomplete="off">@if ($err($f))<small class="err">{{ $err($f) }}</small>@endif</label>
+      <h2>Documents</h2>
+      @php $drive = \App\Support\GoogleDrive::connected(); @endphp
+      @if ($drive)
+        <p class="muted" style="margin:0">Upload a file to save it in Google Drive under Rental Track / Machines / {{ $m->unit_id ?: 'this machine ID' }}. The link updates when you save.</p>
+      @else
+        <p class="notice warn" style="margin:0">Uploads need Google Drive. @can('admin')Connect it under <a class="link" href="{{ route('settings.drive') }}">Settings › Google Drive</a>.@else Ask an admin to connect it.@endcan You can still paste a link.</p>
+      @endif
+      @foreach (FleetController::DOCS as $f => $label)
+        <div class="field doc-field">{{ $label }}
+          @if ($m->{$f})
+            <div class="doc-current"><a class="link" href="{{ $m->docUrl($f) }}" target="_blank" rel="noopener">Open current file ›</a>
+              <small class="muted">{{ \App\Support\GoogleDrive::idFrom($m->{$f}) ? 'In Google Drive' : 'Old link (Glide or other)' }}</small></div>
+          @endif
+          @if ($drive)
+            <label class="btn ghost small file-btn"><input type="file" name="{{ $f }}_file" accept=".pdf,.jpg,.jpeg,.png,.doc,.docx,.xls,.xlsx" onchange="this.closest('.doc-field').querySelector('.file-name').textContent = this.files[0] ? this.files[0].name : ''"><span>{{ $m->{$f} ? 'Upload new file' : 'Upload file' }}</span></label>
+            <small class="file-name muted"></small>
+          @endif
+          <details @if (! $drive || $err($f)) open @endif class="doc-link"><summary class="muted">{{ $drive ? 'Or paste a link' : 'Link' }}</summary>
+            <input type="url" name="{{ $f }}" value="{{ $v($f) }}" placeholder="https://..." inputmode="url" autocomplete="off">
+          </details>
+          @if ($err($f))<small class="err">{{ $err($f) }}</small>@endif
+          @if ($err($f.'_file'))<small class="err">{{ $err($f.'_file') }}</small>@endif
+        </div>
       @endforeach
 
       <div class="form-actions">

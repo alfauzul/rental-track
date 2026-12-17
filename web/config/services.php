@@ -35,4 +35,10 @@ return [
         ],
     ],
 
+    // Google Drive for machine documents (OAuth client of the company Gmail; see docs/google-drive.md).
+    'google' => [
+        'client_id' => env('GOOGLE_CLIENT_ID'),
+        'client_secret' => env('GOOGLE_CLIENT_SECRET'),
+    ],
+
 ];

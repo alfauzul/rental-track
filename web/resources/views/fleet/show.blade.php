@@ -77,7 +77,7 @@
           @endif
           @if ($machine->mmhe_epass)<dt>MMHE e-pass</dt><dd>{{ $machine->mmhe_epass }}</dd>@endif
         </dl>
-        @php $docs = array_filter(['PMA certificate' => $machine->pma_certificate_url, 'Operator manual' => $machine->operator_manual_url, 'Parts manual' => $machine->parts_manual_url, 'Service manual' => $machine->service_manual_url]); @endphp
+        @php $docs = collect(\App\Http\Controllers\FleetController::DOCS)->filter(fn ($l, $f) => filled($machine->{$f}))->mapWithKeys(fn ($l, $f) => [$l => $machine->docUrl($f)])->all(); @endphp
         @if ($docs)
           <div class="links-list">@foreach ($docs as $label => $url)<a class="btn ghost small" href="{{ $url }}" target="_blank" rel="noopener">{{ $label }} ›</a>@endforeach</div>
         @else<p class="muted" style="margin:0">No documents linked.</p>@endif

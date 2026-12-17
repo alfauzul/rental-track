@@ -37,7 +37,8 @@
         @endif
         @can('admin')
           <a href="{{ route('team') }}" @class(['on' => request()->routeIs('team*')])><x-icon name="team" :size="20" color="currentColor" />Team access</a>
-          <a href="{{ route('settings.accounts') }}" @class(['on' => request()->routeIs('settings.*')])><x-icon name="settings" :size="20" color="currentColor" />Account settings</a>
+          <a href="{{ route('settings.accounts') }}" @class(['on' => request()->routeIs('settings.accounts*')])><x-icon name="settings" :size="20" color="currentColor" />Account settings</a>
+          <a href="{{ route('settings.drive') }}" @class(['on' => request()->routeIs('settings.drive*')])><x-icon name="settings" :size="20" color="currentColor" />Google Drive</a>
         @endcan
         <a href="{{ route('profile') }}" @class(['on' => request()->routeIs('profile', 'password.*')])><x-icon name="user" :size="20" color="currentColor" />Profile</a>
       </nav>

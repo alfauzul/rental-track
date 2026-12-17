@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Machine;
 use App\Models\RentalJob;
 use App\Support\Availability;
+use App\Support\GoogleDrive;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -20,6 +21,9 @@ class FleetController extends Controller
     public const OWNERSHIP = ['own_fleet' => 'Own fleet', 'cross_rent' => 'Cross rent'];
 
     /** Sort keys for the list, each a value read off a row. */
+    public const DOCS = ['pma_certificate_url' => 'PMA certificate', 'operator_manual_url' => 'Operator manual',
+        'parts_manual_url' => 'Parts manual', 'service_manual_url' => 'Service manual'];
+
     private const SORT = ['unit', 'model', 'type', 'owner', 'status', 'hours', 'pma', 'pm'];
 
     public function index(Request $request)
@@ -95,6 +99,9 @@ class FleetController extends Controller
     public function store(Request $request)
     {
         $machine = Machine::create($this->validated($request, null));
+        if ($error = $this->uploadDocs($request, $machine)) {
+            return redirect()->route('fleet.edit', $machine)->with('error', $machine->unit_id.' was added, but '.$error);
+        }
 
         return redirect()->route('fleet.show', $machine)->with('status', $machine->unit_id.' added to the fleet.');
     }
@@ -102,6 +109,9 @@ class FleetController extends Controller
     public function update(Request $request, Machine $machine)
     {
         $machine->update($this->validated($request, $machine));
+        if ($error = $this->uploadDocs($request, $machine)) {
+            return redirect()->route('fleet.edit', $machine)->with('error', 'Details saved, but '.$error);
+        }
 
         return redirect()->route('fleet.show', $machine)->with('status', 'Saved.');
     }
@@ -129,14 +139,50 @@ class FleetController extends Controller
             'parts_manual_url' => ['nullable', 'url:http,https', 'max:2000'],
             'service_manual_url' => ['nullable', 'url:http,https', 'max:2000'],
             'in_fleet' => ['nullable', 'boolean'],
+            ...collect(self::DOCS)->keys()->mapWithKeys(fn ($f) => [$f.'_file' => ['nullable', 'file', 'max:51200',
+                'mimes:pdf,jpg,jpeg,png,doc,docx,xls,xlsx']])->all(),
             'active' => ['required', 'boolean'],
-        ], ['unit_id.unique' => 'Another machine already has this ID.', '*.url' => 'This must be a web link (https://...).']);
+        ], ['unit_id.unique' => 'Another machine already has this ID.', '*.url' => 'This must be a web link (https://...).',
+            '*_file.max' => 'The file is too big (50 MB at most).', '*_file.mimes' => 'Upload a PDF, picture, Word or Excel file.']);
+        foreach (array_keys(self::DOCS) as $f) {
+            unset($data[$f.'_file']);
+        }
         $data['unit_id'] = trim($data['unit_id']);
         $data['in_fleet'] = $request->boolean('in_fleet');
         $data['hidden'] = ! $request->boolean('active');
         unset($data['active']);
 
         return $data;
+    }
+
+    /**
+     * Files picked on the form go to Google Drive (Rental Track / Machines / <unit ID>), and the
+     * document link then points at the new file. Returns an error text when an upload failed.
+     */
+    private function uploadDocs(Request $request, Machine $machine): ?string
+    {
+        $files = collect(self::DOCS)->filter(fn ($l, $f) => $request->hasFile($f.'_file'));
+        if ($files->isEmpty()) {
+            return null;
+        }
+        if (! GoogleDrive::connected()) {
+            return 'the files were not uploaded: Google Drive is not connected.';
+        }
+        try {
+            $folder = GoogleDrive::machineFolder($machine->unit_id);
+            foreach ($files as $f => $label) {
+                $file = $request->file($f.'_file');
+                $name = $machine->unit_id.' - '.$label.' - '.now()->format('Y-m-d').'.'.strtolower($file->getClientOriginalExtension() ?: $file->extension());
+                $machine->{$f} = GoogleDrive::viewLink(GoogleDrive::upload($file, $name, $folder));
+                $machine->save();
+            }
+        } catch (\Throwable $e) {
+            report($e);
+
+            return 'an upload to Google Drive failed: '.$e->getMessage();
+        }
+
+        return null;
     }
 
     private function lists(): array

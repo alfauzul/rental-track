@@ -50,4 +50,13 @@ class Machine extends Model
     {
         return trim($this->unit_id.($this->model ? ' · '.$this->model : ''));
     }
+
+    /** Link to open a document: files the app put in Drive open through the app (staff need no Drive access). */
+    public function docUrl(string $field): ?string
+    {
+        $url = $this->{$field};
+        $id = \App\Support\GoogleDrive::idFrom($url);
+
+        return $id ? route('files.drive', $id) : $url;
+    }
 }

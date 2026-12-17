@@ -35,6 +35,7 @@ Route::middleware('auth')->group(function () {
         Route::get('/fleet', [\App\Http\Controllers\FleetController::class, 'index'])->name('fleet');
         Route::get('/fleet/new', [\App\Http\Controllers\FleetController::class, 'create'])->middleware('module:master,edit')->name('fleet.create');
         Route::post('/fleet', [\App\Http\Controllers\FleetController::class, 'store'])->middleware('module:master,edit')->name('fleet.store');
+        Route::get('/files/drive/{id}', [\App\Http\Controllers\DriveController::class, 'show'])->name('files.drive');
         Route::get('/fleet/{machine}', [\App\Http\Controllers\FleetController::class, 'show'])->whereNumber('machine')->name('fleet.show');
         Route::get('/fleet/{machine}/edit', [\App\Http\Controllers\FleetController::class, 'edit'])->middleware('module:master,edit')->name('fleet.edit');
         Route::put('/fleet/{machine}', [\App\Http\Controllers\FleetController::class, 'update'])->middleware('module:master,edit')->name('fleet.update');
@@ -115,6 +116,10 @@ Route::middleware('auth')->group(function () {
         Route::post('/settings/accounts', [SettingsController::class, 'update'])->name('settings.accounts.update');
         Route::post('/settings/accounts/test/{which}', [SettingsController::class, 'test'])->whereIn('which', ['daily', 'monthly'])
             ->middleware('throttle:6,1')->name('settings.accounts.test');
+        Route::get('/settings/drive', [\App\Http\Controllers\DriveController::class, 'edit'])->name('settings.drive');
+        Route::post('/settings/drive/connect', [\App\Http\Controllers\DriveController::class, 'connect'])->name('settings.drive.connect');
+        Route::get('/settings/drive/callback', [\App\Http\Controllers\DriveController::class, 'callback'])->name('settings.drive.callback');
+        Route::post('/settings/drive/disconnect', [\App\Http\Controllers\DriveController::class, 'disconnect'])->name('settings.drive.disconnect');
         Route::get('/team', [AccessController::class, 'team'])->name('team');
         Route::get('/team/new', [AccessController::class, 'create'])->name('team.create');
         Route::post('/team', [AccessController::class, 'store'])->name('team.store');

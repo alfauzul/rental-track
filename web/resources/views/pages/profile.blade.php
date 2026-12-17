@@ -9,6 +9,7 @@
       @can('admin')
         <a href="{{ route('team') }}">Manage team access <span class="muted">{{ $activeCount }} active ›</span></a>
         <a href="{{ route('settings.accounts') }}">Account settings <span class="muted">Invoice emails ›</span></a>
+        <a href="{{ route('settings.drive') }}">Google Drive <span class="muted">{{ \App\Support\GoogleDrive::connected() ? 'Connected' : 'Not connected' }} ›</span></a>
       @endcan
       <form method="post" action="{{ route('logout') }}">
         @csrf
