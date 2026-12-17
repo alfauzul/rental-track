@@ -43,26 +43,19 @@ class MovementController extends Controller
     public function edit(Movement $movement)
     {
         abort_if($movement->deleted_at, 404);
-        $movement->load('job.client', 'machine');
+        $movement->load('job.client', 'machine', 'driver', 'vehicle');
 
-        return view('moves.done', [
-            'm' => $movement,
-            'drivers' => Driver::whereNull('deleted_at')->orderBy('name')->get(),
-            'vehicles' => Vehicle::whereNull('deleted_at')->orderBy('plate_no')->get(),
-        ]);
+        return view('moves.done', ['m' => $movement]);
     }
 
+    /** Marking done asks only when it happened and the hourmeter; the transporter has its own page. */
     public function update(Request $request, Movement $movement)
     {
         abort_if($movement->deleted_at, 404);
         $data = $request->validate([
             'done_at' => ['required', 'date', 'before_or_equal:'.now()->addDay()->toDateString()],
             'hourmeter' => ['required', 'numeric', 'min:0', 'max:999999'],
-            'transport' => ['required', Rule::in(array_keys(RentalJob::TRANSPORT))],
-            'driver_id' => ['nullable', 'required_if:transport,delivery', Rule::exists('drivers', 'id')],
-            'vehicle_id' => ['nullable', Rule::exists('vehicles', 'id')],
         ], [
-            'driver_id.required_if' => 'Pick the driver for a delivery.',
             'hourmeter.required' => 'Enter the hourmeter reading.',
         ]);
 
@@ -80,6 +73,50 @@ class MovementController extends Controller
         return redirect()->route($movement->kind, ['tab' => 'done'])
             ->with('status', Movement::KINDS[$movement->kind].' for '.$movement->machine?->unit_id.' marked done.')
             ->with('undo', $movement->id);
+    }
+
+    public function transport(Movement $movement)
+    {
+        abort_if($movement->deleted_at, 404);
+        $movement->load('job.client', 'machine', 'driver', 'vehicle');
+
+        return view('moves.transport', [
+            'm' => $movement,
+            'drivers' => Driver::whereNull('deleted_at')->orderBy('name')->get(),
+            'vehicles' => Vehicle::whereNull('deleted_at')->orderBy('plate_no')->get(),
+        ]);
+    }
+
+    /**
+     * Save the transporter: who moves it (us or the client), and for a delivery the driver and
+     * vehicle. Each is picked from the Driver / Vehicle lists, or typed in when it isn't there.
+     */
+    public function transportUpdate(Request $request, Movement $movement)
+    {
+        abort_if($movement->deleted_at, 404);
+        $data = $request->validate([
+            'transport' => ['required', Rule::in(array_keys(RentalJob::TRANSPORT))],
+            'driver' => ['nullable', 'string', 'max:255'],
+            'vehicle' => ['nullable', 'string', 'max:255'],
+        ]);
+        $driver = trim((string) ($data['driver'] ?? ''));
+        $vehicle = trim((string) ($data['vehicle'] ?? ''));
+        $knownDriver = $driver === '' ? null : Driver::whereNull('deleted_at')->whereRaw('LOWER(TRIM(name)) = ?', [mb_strtolower($driver)])->first();
+        $plate = fn (string $v) => strtoupper(preg_replace('/\s+/', '', $v));
+        $knownVehicle = $vehicle === '' ? null : Vehicle::whereNull('deleted_at')->whereRaw("UPPER(REPLACE(plate_no, ' ', '')) = ?", [$plate($vehicle)])->first();
+
+        $movement->update([
+            'transport' => $data['transport'],
+            'driver_id' => $knownDriver?->id,
+            'driver_name' => $knownDriver ? null : ($driver ?: null),
+            'vehicle_id' => $knownVehicle?->id,
+            'vehicle_no' => $knownVehicle ? null : ($vehicle ?: null),
+        ]);
+
+        $label = Movement::KINDS[$movement->kind] ?? 'Move';
+
+        return redirect($movement->job ? route('rental.show', $movement->job) : route($movement->kind))
+            ->with('status', 'Transporter for '.$label.' saved.');
     }
 
     /**

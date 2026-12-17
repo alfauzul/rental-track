@@ -52,6 +52,8 @@ Route::middleware('auth')->group(function () {
         Route::get('/demob', [MovementController::class, 'index'])->defaults('kind', 'demob')->name('demob');
         Route::get('/moves/{movement}/done', [MovementController::class, 'edit'])->middleware('module:move,edit')->name('moves.edit');
         Route::put('/moves/{movement}', [MovementController::class, 'update'])->middleware('module:move,edit')->name('moves.update');
+        Route::get('/moves/{movement}/transporter', [MovementController::class, 'transport'])->middleware('module:move,edit')->name('moves.transport');
+        Route::put('/moves/{movement}/transporter', [MovementController::class, 'transportUpdate'])->middleware('module:move,edit')->name('moves.transport.update');
         Route::post('/moves/{movement}/undo', [MovementController::class, 'undo'])->middleware('module:move,edit')->name('moves.undo');
     });
 

@@ -161,7 +161,6 @@ img { display: block; }
   .section { margin: 28px 28px 0; }
   .tiles { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); }
   .tabs { display: none; }
-  .shell > .section > .panel { max-width: 760px; }
 }
 
 /* ---------- Phase 2: lists, job pages, forms ---------- */
@@ -483,3 +482,10 @@ form.inline { display: inline; }
 .panel .bill-head h2, .panel .bill-head h3 { margin: 0; }
 .panel .bill-actions { display: flex; gap: 8px; }
 .panel h3.sub { font-size: 14px; margin: 8px 0 0; color: var(--muted); }
+
+/* MOB/DEMOB: solid buttons in tables keep white text; transporter line under each move */
+table.jobs td a.btn:not(.ghost) { color: #fff; }
+.panel .transporter { display: flex; align-items: center; gap: 10px; margin: -6px 0 4px; padding: 10px 12px; border-radius: 12px; background: var(--seg); color: var(--muted); }
+.panel .transporter > div { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.panel .transporter small { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
+.panel .transporter span { color: var(--ink); font-size: 13px; }

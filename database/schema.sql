@@ -220,7 +220,9 @@ CREATE TABLE movements (
   done_by       VARCHAR(255),
   transport     ENUM('delivery','self_collect'),
   driver_id     BIGINT UNSIGNED,
+  driver_name   VARCHAR(255),  -- a driver not in the Driver list
   vehicle_id    BIGINT UNSIGNED,
+  vehicle_no    VARCHAR(255),  -- a vehicle not in the Vehicle list
   pickup_time   VARCHAR(255),
   from_location VARCHAR(255),
   to_location   VARCHAR(255),

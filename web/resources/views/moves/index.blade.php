@@ -29,8 +29,8 @@
               <td class="wide clip-cell">{{ $place ?? '–' }}</td>
               <td class="nowrap wide">{{ $when }}</td>
               <td class="wide">
-                @if ($m->status === 'done'){{ $m->hourmeter !== null ? number_format($m->hourmeter, 1).' h' : 'No hourmeter' }}{{ $m->driver ? ' · '.$m->driver->name : '' }}
-                @else{{ \App\Models\RentalJob::TRANSPORT[$m->transport] ?? 'Not set' }}@endif
+                @if ($m->status === 'done'){{ $m->hourmeter !== null ? number_format($m->hourmeter, 1).' h' : 'No hourmeter' }}{{ $m->driverName() ? ' · '.$m->driverName() : '' }}
+                @else{{ \App\Models\RentalJob::TRANSPORT[$m->transport] ?? 'Not set' }}@if ($m->driverName())<small>{{ $m->driverName() }}{{ $m->vehicleNo() ? ' · '.$m->vehicleNo() : '' }}</small>@endif @endif
               </td>
               <td class="nowrap num">
                 @can('module', ['move', 'edit'])

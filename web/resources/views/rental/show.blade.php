@@ -73,6 +73,16 @@
             @can('module', ['move', 'edit'])<form method="post" action="{{ route('moves.undo', $m) }}" class="inline" onsubmit="return confirm('Undo this {{ \App\Models\Movement::KINDS[$m->kind] }}? It goes back to planned.')">@csrf<button class="btn ghost small" type="submit">Undo</button></form>@endcan
           @endif
         </div>
+        @if ($m->status !== 'cancelled')
+          <div class="transporter">
+            <x-icon name="vehicle" :size="18" color="currentColor" />
+            <div>
+              <small>Transporter</small>
+              <span>{{ $m->transporterText() ?? 'Not added yet' }}</span>
+            </div>
+            @can('module', ['move', 'edit'])<a class="btn ghost small" href="{{ route('moves.transport', $m) }}">{{ $m->hasTransporter() ? 'Edit' : '+ Transporter' }}</a>@endcan
+          </div>
+        @endif
       @empty
         <p class="muted">No MOB or DEMOB recorded.</p>
       @endforelse

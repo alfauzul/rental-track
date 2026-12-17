@@ -41,6 +41,30 @@ class Movement extends Model
         return $this->belongsTo(Vehicle::class);
     }
 
+    /** The driver's name: from the Driver list, or typed in for one not in it. */
+    public function driverName(): ?string
+    {
+        return $this->driver?->name ?? $this->driver_name;
+    }
+
+    public function vehicleNo(): ?string
+    {
+        return $this->vehicle?->plate_no ?? $this->vehicle_no;
+    }
+
+    /** One line for the transporter: "Delivery by us · Ali · WXX 1234", or null when nothing is set. */
+    public function transporterText(): ?string
+    {
+        $parts = array_filter([RentalJob::TRANSPORT[$this->transport] ?? null, $this->driverName(), $this->vehicleNo()]);
+
+        return $parts ? implode(' · ', $parts) : null;
+    }
+
+    public function hasTransporter(): bool
+    {
+        return $this->transport === 'self_collect' || $this->driver_id || $this->driver_name || $this->vehicle_id || $this->vehicle_no;
+    }
+
     public function scopeLive(Builder $q): Builder
     {
         return $q->whereNull('movements.deleted_at');

@@ -126,15 +126,56 @@ class RentalAndMovesTest extends TestCase
         $this->actingAs($log)->get('/mob')->assertOk()->assertSee($m->unit_id)->assertSee('Mark done');
         $this->actingAs($sales)->get("/moves/{$mob->id}/done")->assertForbidden(); // sales has view only on MOB/DEMOB
 
-        $this->actingAs($log)->from("/moves/{$mob->id}/done")->put("/moves/{$mob->id}", ['done_at' => now()->format('Y-m-d\TH:i'), 'transport' => 'delivery'])
-            ->assertSessionHasErrors(['hourmeter', 'driver_id']);
-        $this->actingAs($log)->put("/moves/{$mob->id}", ['done_at' => now()->format('Y-m-d\TH:i'), 'hourmeter' => '123.5', 'transport' => 'delivery', 'driver_id' => $driver->id])
+        $this->actingAs($log)->get("/moves/{$mob->id}/done")->assertOk()->assertDontSee('name="driver_id"', false)->assertDontSee('name="transport"', false);
+        $this->actingAs($log)->from("/moves/{$mob->id}/done")->put("/moves/{$mob->id}", ['done_at' => now()->format('Y-m-d\TH:i')])
+            ->assertSessionHasErrors(['hourmeter']);
+        $this->actingAs($log)->put("/moves/{$mob->id}", ['done_at' => now()->format('Y-m-d\TH:i'), 'hourmeter' => '123.5'])
             ->assertRedirect('/mob?tab=done');
 
         $mob->refresh();
         $this->assertSame('done', $mob->status);
         $this->assertSame(123.5, $m->fresh()->current_hourmeter);
         $this->actingAs($log)->get('/mob?tab=done')->assertSee('123.5 h');
+    }
+
+    public function test_transporter_from_lists_or_typed_in(): void
+    {
+        $sales = $this->person('sales');
+        $m = $this->machine('TR');
+        $this->actingAs($sales)->post('/rental', $this->jobInput($m));
+        $job = RentalJob::latest('id')->first();
+        $mob = Movement::where('job_id', $job->id)->where('kind', 'mob')->first();
+        $driver = Driver::create(['name' => 'Ali Bin Abu']);
+        $vehicle = \App\Models\Vehicle::create(['plate_no' => 'WXY 1234', 'vehicle_type' => 'Lorry']);
+        $log = $this->person('logistics');
+
+        $this->actingAs($log)->get("/rental/{$job->id}")->assertSee('+ Transporter');
+        $this->actingAs($sales)->get("/moves/{$mob->id}/transporter")->assertForbidden();
+        $this->actingAs($log)->get("/moves/{$mob->id}/transporter")->assertOk()->assertSee('Ali Bin Abu')->assertSee('WXY 1234');
+
+        // Picked from the lists (case and spaces don't matter).
+        $this->actingAs($log)->put("/moves/{$mob->id}/transporter", ['transport' => 'delivery', 'driver' => 'ali bin abu', 'vehicle' => 'wxy1234'])
+            ->assertRedirect("/rental/{$job->id}");
+        $mob->refresh();
+        $this->assertSame($driver->id, $mob->driver_id);
+        $this->assertSame($vehicle->id, $mob->vehicle_id);
+        $this->assertNull($mob->driver_name);
+        $this->actingAs($log)->get("/rental/{$job->id}")->assertSee('Delivery by us · Ali Bin Abu · WXY 1234');
+
+        // Not in the lists: kept as typed.
+        $this->actingAs($log)->put("/moves/{$mob->id}/transporter", ['transport' => 'delivery', 'driver' => 'Ah Seng (hired)', 'vehicle' => 'JQK 88']);
+        $mob->refresh();
+        $this->assertNull($mob->driver_id);
+        $this->assertSame('Ah Seng (hired)', $mob->driver_name);
+        $this->assertSame('JQK 88', $mob->vehicle_no);
+        $this->actingAs($log)->get('/mob?tab=upcoming')->assertSee('Ah Seng (hired)');
+
+        // Client self-collect: driver and vehicle may stay empty.
+        $this->actingAs($log)->put("/moves/{$mob->id}/transporter", ['transport' => 'self_collect', 'driver' => '', 'vehicle' => ''])->assertSessionHasNoErrors();
+        $mob->refresh();
+        $this->assertSame('self_collect', $mob->transport);
+        $this->assertNull($mob->driver_name);
+        $this->assertNull($mob->vehicle_id);
     }
 
     public function test_only_sales_pic_changes_dates_and_demob_follows(): void
@@ -241,7 +282,7 @@ class RentalAndMovesTest extends TestCase
         $this->actingAs($sales)->post('/rental', $this->jobInput($m, ['start_date' => today()->toDateString()]));
         $mob = Movement::where('machine_id', $m->id)->where('kind', 'mob')->first();
         $log = $this->person('logistics');
-        $this->actingAs($log)->put("/moves/{$mob->id}", ['done_at' => today()->addDay()->format('Y-m-d\TH:i'), 'hourmeter' => '150', 'transport' => 'self_collect'])
+        $this->actingAs($log)->put("/moves/{$mob->id}", ['done_at' => today()->addDay()->format('Y-m-d\TH:i'), 'hourmeter' => '150'])
             ->assertSessionHas('undo', $mob->id);
         $this->actingAs($log)->get('/mob?tab=done')->assertSee('Undo');
 
