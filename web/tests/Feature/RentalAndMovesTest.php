@@ -166,6 +166,30 @@ class RentalAndMovesTest extends TestCase
             ->assertSee('value="'.$start->toDateString().'"', false);
     }
 
+    public function test_gap_before_next_rental_is_bookable_and_schedule_shows_bars(): void
+    {
+        $sales = $this->person('sales');
+        $m = $this->machine('GP', now()->subMonth()->toDateString());
+        $m->update(['model' => 'GAP-'.uniqid()]);
+        $nextStart = today()->addDays(13);
+        $this->actingAs($sales)->post('/rental', $this->jobInput($m, ['start_date' => $nextStart->toDateString(), 'end_date' => $nextStart->copy()->addDays(20)->toDateString()]));
+        $later = RentalJob::latest('id')->first();
+
+        // A shorter rental that ends before the next one: the machine is ready, with a note.
+        $this->actingAs($sales)->get('/rental/new?'.http_build_query(['start' => today()->addDays(3)->toDateString(), 'end' => today()->addDays(8)->toDateString(), 'model' => $m->model]))
+            ->assertSee('Rental ready')->assertSee('Next rental from '.$nextStart->format('j M Y'))->assertSee('1 rental ready');
+        $this->actingAs($sales)->post('/rental', $this->jobInput($m, ['start_date' => today()->addDays(3)->toDateString(), 'end_date' => today()->addDays(8)->toDateString()]))
+            ->assertSessionHasNoErrors();
+        // Overlapping the next one is refused.
+        $this->actingAs($sales)->post('/rental', $this->jobInput($m, ['start_date' => today()->addDays(10)->toDateString(), 'end_date' => today()->addDays(15)->toDateString()]))
+            ->assertSessionHasErrors('machine_id');
+
+        $this->actingAs($sales)->get('/schedule?'.http_build_query(['model' => $m->model]))->assertOk()
+            ->assertSee($m->unit_id)->assertSee($later->number())->assertSee('class="g-bar confirmed', false);
+        $this->actingAs($sales)->get('/schedule?weeks=12&type=scissor_lift&q='.urlencode($m->unit_id))->assertOk()->assertSee($m->unit_id);
+        $this->actingAs($sales)->get('/schedule?from=not-a-date')->assertOk();
+    }
+
     public function test_transporter_from_lists_or_typed_in(): void
     {
         $sales = $this->person('sales');

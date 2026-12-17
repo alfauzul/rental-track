@@ -40,9 +40,12 @@ class Availability
             ->where('start_date', '<=', today()->toDateString())->where('end_date', '>=', today()->toDateString())
             ->get()->keyBy('machine_id');
 
+        // The next booking after the period: a machine is still ready for a gap before it.
+        $next = RentalJob::live()->where('status', 'confirmed')->whereIn('machine_id', $ids)
+            ->where('start_date', '>', $end->toDateString())->orderBy('start_date')->get()->unique('machine_id')->keyBy('machine_id');
         $order = array_flip(array_keys(self::STATES));
 
-        return $machines->map(function (Machine $m) use ($jobs, $openService, $onRentNow) {
+        return $machines->map(function (Machine $m) use ($jobs, $openService, $onRentNow, $next) {
             $booked = $jobs->get($m->id, collect());
             $due = $m->serviceDue;
             $note = null;
@@ -53,9 +56,14 @@ class Availability
                 $note = $due?->overdue ? 'PM overdue since '.$due->next_pm_due->format('j M Y').', can\'t be booked until serviced' : 'Open workshop task';
             } else {
                 $state = 'ready';
+                $notes = [];
                 if ($now = $onRentNow->get($m->id)) {
-                    $note = 'On rental now, back '.$now->end_date->format('j M Y');
+                    $notes[] = 'On rental now, back '.$now->end_date->format('j M Y');
                 }
+                if ($after = $next->get($m->id)) {
+                    $notes[] = 'Next rental from '.$after->start_date->format('j M Y');
+                }
+                $note = $notes ? implode(' · ', $notes) : null;
             }
             $freeFrom = $booked->isNotEmpty() ? CarbonImmutable::parse($booked->max('end_date'))->addDay() : null;
 

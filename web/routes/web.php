@@ -33,6 +33,7 @@ Route::middleware('auth')->group(function () {
     // Rental jobs (module "rental")
     Route::middleware('module:rental')->group(function () {
         Route::get('/rental', [RentalController::class, 'index'])->name('rental');
+        Route::get('/schedule', [\App\Http\Controllers\ScheduleController::class, 'index'])->name('schedule');
         Route::get('/rental/new', [RentalController::class, 'create'])->middleware('module:rental,edit')->name('rental.create');
         Route::post('/rental', [RentalController::class, 'store'])->middleware('module:rental,edit')->name('rental.store');
         Route::get('/rental/{job}', [RentalController::class, 'show'])->whereNumber('job')->name('rental.show');

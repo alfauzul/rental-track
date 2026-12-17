@@ -1,7 +1,7 @@
 @extends('layouts.app', ['title' => 'All services'])
 @php
   $groups = [
-    'Operations' => [['Rental', 'rental', 'rental'], ['Add New Job', 'add', 'rental.create'], ['MOB', 'mob', 'mob'], ['DEMOB', 'demob', 'demob'], ['Schedule', 'cal', null], ['Location Transfer', 'transfer', null]],
+    'Operations' => [['Rental', 'rental', 'rental'], ['Add New Job', 'add', 'rental.create'], ['MOB', 'mob', 'mob'], ['DEMOB', 'demob', 'demob'], ['Schedule', 'cal', 'schedule'], ['Location Transfer', 'transfer', null]],
     'Service' => [['Service', 'service', 'service'], ['Service Call', 'call', null], ['PM', 'pm', null], ['PDI', 'pdi', null], ['RI', 'ri', null], ['PMA', 'pma', null]],
     'Accounts' => [['Invoice', 'invoice', 'accounts'], ['Credit Note', 'cn', 'credit-notes'], ['Payments', 'pay', 'payments'], ['Back Charge', 'back', 'back-charges'], ['Rental Rate', 'rate', null]],
     'Master data' => [['Fleet', 'fleet', null], ['Client', 'client', null], ['Driver', 'driver', null], ['Vehicle', 'vehicle', null]],
