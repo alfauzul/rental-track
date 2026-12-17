@@ -18,8 +18,8 @@
 
   <div class="section lift">
     <x-flash />
-    @if ($pma === 'expired')<p class="notice warn">PMA expired on {{ $machine->pma_expiry->format('j M Y') }}.</p>
-    @elseif ($pma === 'near')<p class="notice warn">PMA expires on {{ $machine->pma_expiry->format('j M Y') }} ({{ today()->diffInDays($machine->pma_expiry) }} days).</p>@endif
+    @if ($pma === 'expired')<p class="notice error">PMA expired on {{ $machine->pma_expiry->format('j M Y') }}.</p>
+    @elseif ($pma === 'near')<p class="notice error">PMA expires on {{ $machine->pma_expiry->format('j M Y') }} ({{ today()->diffInDays($machine->pma_expiry) }} days).</p>@endif
     @if ($due?->overdue)<p class="notice warn">PM overdue: the last quarterly PM was {{ $due->last_pm_date?->format('j M Y') ?? 'not recorded' }}, due {{ $due->next_pm_due->format('j M Y') }}. It can still be booked; plan the PM at site.</p>@endif
 
     <div class="grid-2">
