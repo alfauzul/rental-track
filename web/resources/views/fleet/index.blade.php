@@ -1,0 +1,70 @@
+@extends('layouts.app', ['title' => 'Fleet'])
+@php
+  use App\Http\Controllers\FleetController;
+  use App\Support\Availability;
+  $keep = fn (array $extra) => route('fleet', array_filter($extra + ['tab' => $tab === 'all' ? null : $tab, 'type' => $type, 'owner' => $owner, 'model' => $model, 'q' => $q, 'sort' => request('sort'), 'dir' => request('dir')]));
+@endphp
+
+@section('content')
+  <x-page-header title="Fleet" :sub="$counts['all'].' machines · '.($counts['ready'] ?? 0).' rental ready · '.($counts['rented'] ?? 0).' on rental · '.($counts['service'] ?? 0).' in service'">
+    @can('module', ['master', 'edit'])<a href="{{ route('fleet.create') }}" class="btn white">+ Add machine</a>@endcan
+  </x-page-header>
+  <div class="section lift">
+    <form method="get" action="{{ route('fleet') }}" class="panel g-tools">
+      @if ($tab !== 'all')<input type="hidden" name="tab" value="{{ $tab }}">@endif
+      <label class="field">Search<input type="search" name="q" value="{{ $q }}" placeholder="Unit, model, serial or PMA no." autocomplete="off"></label>
+      <label class="field">Model
+        <input name="model" list="models" value="{{ $model }}" autocomplete="off" placeholder="All models">
+        <datalist id="models">@foreach ($models as $mo)<option value="{{ $mo }}">@endforeach</datalist>
+      </label>
+      <label class="field">Type
+        <select name="type"><option value="">All types</option>@foreach (FleetController::TYPES as $k => $l)<option value="{{ $k }}" @selected($type === $k)>{{ $l }}</option>@endforeach</select>
+      </label>
+      <label class="field">Ownership
+        <select name="owner"><option value="">All</option>@foreach (FleetController::OWNERSHIP as $k => $l)<option value="{{ $k }}" @selected($owner === $k)>{{ $l }}</option>@endforeach</select>
+      </label>
+      <button class="btn small" type="submit">Apply</button>
+      @if ($q || $model || $type || $owner)<a class="btn ghost small" href="{{ route('fleet', array_filter(['tab' => $tab === 'all' ? null : $tab])) }}">Clear</a>@endif
+    </form>
+
+    <nav class="seg-tabs" aria-label="Fleet lists" style="margin-top:14px">
+      @foreach (FleetController::TABS as $key => $label)
+        <a href="{{ $keep(['tab' => $key === 'all' ? null : $key]) }}" @class(['on' => $tab === $key])>{{ $label }} <b>{{ $counts[$key] ?? 0 }}</b></a>
+      @endforeach
+    </nav>
+    <x-flash />
+
+    <div class="table-wrap">
+      <table class="jobs">
+        <thead><tr>
+          <x-sort-th key="unit" label="Unit" /><x-sort-th key="model" label="Model" /><x-sort-th key="type" label="Type" class="wide" /><x-sort-th key="owner" label="Ownership" class="wide" />
+          <x-sort-th key="status" label="Status" /><x-sort-th key="hours" label="Hourmeter" class="wide num" /><x-sort-th key="pma" label="PMA expiry" class="wide" /><x-sort-th key="pm" label="Next PM" class="wide" />
+        </tr></thead>
+        <tbody>
+          @forelse ($rows as $r)
+            @php $m = $r->machine; $due = $m->serviceDue; @endphp
+            <tr data-href="{{ route('fleet.show', $m) }}">
+              <td class="nowrap"><a href="{{ route('fleet.show', $m) }}"><strong>{{ $m->unit_id }}</strong></a><x-pma :machine="$m" /><small>{{ $m->serial_no }}</small></td>
+              <td>{{ $m->model ?? '–' }}</td>
+              <td class="wide">{{ FleetController::TYPES[$m->machine_type] ?? '–' }}</td>
+              <td class="wide">{{ FleetController::OWNERSHIP[$m->ownership] ?? '–' }}</td>
+              <td><span class="chip {{ ['ready' => 'green', 'rented' => 'orange', 'service' => 'red'][$r->state] }}">{{ Availability::STATES[$r->state] }}</span>
+                @if ($r->state === 'rented' && $r->jobs->first())<small>{{ $r->jobs->first()->client->name ?? '' }} · until {{ \App\Models\RentalJob::day($r->jobs->first()->end_date) }}</small>@endif</td>
+              <td class="wide num nowrap">{{ $m->current_hourmeter !== null ? number_format($m->current_hourmeter, 1).' h' : '–' }}</td>
+              <td class="wide nowrap">{{ $m->pma_expiry ? $m->pma_expiry->format('j M Y') : '–' }}</td>
+              <td class="wide nowrap">@if ($due?->next_pm_due)<span @class(['due-text' => $due->overdue])>{{ $due->next_pm_due->format('j M Y') }}</span>@else – @endif</td>
+            </tr>
+          @empty
+            <tr><td colspan="8" class="muted empty">No machines match.</td></tr>
+          @endforelse
+        </tbody>
+      </table>
+    </div>
+    <script>
+      document.addEventListener('click', (e) => {
+        const row = e.target.closest('tr[data-href]');
+        if (row && !e.target.closest('a, button')) window.location = row.dataset.href;
+      });
+    </script>
+  </div>
+@endsection

@@ -2,7 +2,7 @@
 
 @php
   $side = [
-    ['home', 'Home', 'home'], ['rental', 'Rental', 'rental'], ['schedule', 'Schedule', 'cal'], ['mob', 'MOB', 'mob'], ['demob', 'DEMOB', 'demob'],
+    ['home', 'Home', 'home'], ['rental', 'Rental', 'rental'], ['schedule', 'Schedule', 'cal'], ['fleet', 'Fleet', 'fleet'], ['mob', 'MOB', 'mob'], ['demob', 'DEMOB', 'demob'],
     ['service', 'Service', 'service'], ['services', 'All services', 'more'],
   ];
 @endphp

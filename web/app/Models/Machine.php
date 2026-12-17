@@ -15,7 +15,7 @@ class Machine extends Model
 
     protected function casts(): array
     {
-        return ['hidden' => 'boolean', 'in_fleet' => 'boolean', 'current_hourmeter' => 'float', 'pma_expiry' => 'date'];
+        return ['hidden' => 'boolean', 'in_fleet' => 'boolean', 'current_hourmeter' => 'float', 'pma_expiry' => 'date', 'own_date' => 'date', 'pma_renewal_submitted' => 'date'];
     }
 
     /** Last quarterly PM, next due date and whether it is overdue (view machine_service_due). */

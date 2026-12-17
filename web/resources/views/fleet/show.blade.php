@@ -1,0 +1,126 @@
+@extends('layouts.app', ['title' => $machine->unit_id])
+@php
+  use App\Http\Controllers\FleetController;
+  use App\Support\Availability;
+  use App\Models\RentalJob;
+  $due = $machine->serviceDue;
+  $state = $status?->state;
+  $pma = $machine->pmaState();
+  $depot = $machine->depot_id ? DB::table('depots')->where('id', $machine->depot_id)->value('name') : null;
+  $kinds = ['pm' => 'PM', 'pdi' => 'PDI', 'receiving' => 'Receiving', 'others' => 'Others'];
+@endphp
+
+@section('content')
+  <x-page-header :title="$machine->unit_id" :sub="trim(($machine->model ?? '').' · '.(FleetController::TYPES[$machine->machine_type] ?? ''), ' ·')" :back="route('fleet')">
+    @can('module', ['rental', 'edit'])@if ($state === 'ready')<a href="{{ route('rental.create', ['unit' => $machine->unit_id]) }}" class="btn white ghostish">Book</a>@endif @endcan
+    @can('module', ['master', 'edit'])<a href="{{ route('fleet.edit', $machine) }}" class="btn white">Edit</a>@endcan
+  </x-page-header>
+
+  <div class="section lift">
+    <x-flash />
+    @if ($pma === 'expired')<p class="notice warn">PMA expired on {{ $machine->pma_expiry->format('j M Y') }}.</p>
+    @elseif ($pma === 'near')<p class="notice warn">PMA expires on {{ $machine->pma_expiry->format('j M Y') }} ({{ today()->diffInDays($machine->pma_expiry) }} days).</p>@endif
+    @if ($due?->overdue)<p class="notice warn">Service overdue: the last quarterly PM was {{ $due->last_pm_date?->format('j M Y') ?? 'not recorded' }}, due {{ $due->next_pm_due->format('j M Y') }}. It can't be booked until serviced.</p>@endif
+
+    <div class="grid-2">
+      <div class="panel">
+        <div class="row" style="border-top:0;padding:0">
+          <h2>Status</h2>
+          @if ($state)<span class="chip {{ ['ready' => 'green', 'rented' => 'orange', 'service' => 'red'][$state] }}">{{ Availability::STATES[$state] }}</span>
+          @else<span class="chip grey">Not in fleet</span>@endif
+        </div>
+        <dl class="facts">
+          @if ($status && $status->jobs->first())
+            @php $now = $status->jobs->first(); @endphp
+            <dt>On rental</dt><dd><a class="link-inline" href="{{ route('rental.show', $now) }}">{{ $now->number() }}</a> · {{ $now->client->name ?? '–' }}<br><span class="muted">{{ $now->start_date->format('j M Y') }} – {{ $now->end_date->format('j M Y') }}</span></dd>
+          @endif
+          @if ($status?->note)<dt>Note</dt><dd>{{ $status->note }}</dd>@endif
+          <dt>Next booking</dt><dd>@if ($next)<a class="link-inline" href="{{ route('rental.show', $next) }}">{{ $next->number() }}</a> · {{ $next->client->name ?? '–' }} · {{ $next->start_date->format('j M Y') }}@else – @endif</dd>
+          <dt>Hourmeter</dt><dd>{{ $machine->current_hourmeter !== null ? number_format($machine->current_hourmeter, 1).' h' : '–' }}</dd>
+          <dt>Schedule</dt><dd><a class="link-inline" href="{{ route('schedule', ['q' => $machine->unit_id]) }}">See on the schedule ›</a></dd>
+        </dl>
+      </div>
+      <div class="panel">
+        <h2>Service</h2>
+        <dl class="facts">
+          <dt>Last PM</dt><dd>{{ $due?->last_pm_date?->format('j M Y') ?? '–' }}@if ($due?->last_pm_report) <span class="muted">({{ $due->last_pm_report }})</span>@endif</dd>
+          <dt>Next PM due</dt><dd>@if ($due?->next_pm_due)<span @class(['due-text' => $due->overdue])>{{ $due->next_pm_due->format('j M Y') }}</span>@else – @endif</dd>
+          <dt>Hours since PM</dt><dd>{{ $due?->hours_since_pm !== null ? number_format($due->hours_since_pm, 0).' h' : '–' }}</dd>
+          <dt>Open tasks</dt><dd>{{ $tasks->where('done', false)->count() ?: 'None' }}</dd>
+        </dl>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <div class="panel">
+        <h2>Machine</h2>
+        <dl class="facts">
+          <dt>Unit</dt><dd>{{ $machine->unit_id }}</dd>
+          <dt>Model</dt><dd>{{ $machine->model ?? '–' }}</dd>
+          <dt>Serial no.</dt><dd>{{ $machine->serial_no ?? '–' }}</dd>
+          <dt>Type</dt><dd>{{ FleetController::TYPES[$machine->machine_type] ?? '–' }}@if ($machine->boom_type) · {{ $machine->boom_type }}@endif</dd>
+          <dt>Engine</dt><dd>{{ $machine->engine_model ?? '–' }}</dd>
+          <dt>Year made</dt><dd>{{ $machine->manufacture_year ?? '–' }}</dd>
+          <dt>Ownership</dt><dd>{{ FleetController::OWNERSHIP[$machine->ownership] ?? '–' }}@if ($machine->own_date) · since {{ $machine->own_date->format('M Y') }}@endif</dd>
+          <dt>Depot</dt><dd>{{ $depot ?? '–' }}</dd>
+          <dt>In fleet</dt><dd>{{ $machine->in_fleet ? 'Yes' : 'No (not counted in fleet totals)' }}</dd>
+        </dl>
+      </div>
+      <div class="panel">
+        <h2>PMA and documents</h2>
+        <dl class="facts">
+          <dt>PMA no.</dt><dd>{{ $machine->pma_no ?? '–' }}</dd>
+          <dt>PMA expiry</dt><dd>{{ $machine->pma_expiry?->format('j M Y') ?? '–' }}<x-pma :machine="$machine" /></dd>
+          @if ($machine->pma_renewal_status || $machine->pma_renewal_submitted)
+            <dt>Renewal</dt><dd>{{ $machine->pma_renewal_status ?? '–' }}@if ($machine->pma_renewal_submitted) · submitted {{ $machine->pma_renewal_submitted->format('j M Y') }}@endif</dd>
+          @endif
+          @if ($machine->mmhe_epass)<dt>MMHE e-pass</dt><dd>{{ $machine->mmhe_epass }}</dd>@endif
+        </dl>
+        @php $docs = array_filter(['PMA certificate' => $machine->pma_certificate_url, 'Operator manual' => $machine->operator_manual_url, 'Parts manual' => $machine->parts_manual_url, 'Service manual' => $machine->service_manual_url]); @endphp
+        @if ($docs)
+          <div class="links-list">@foreach ($docs as $label => $url)<a class="btn ghost small" href="{{ $url }}" target="_blank" rel="noopener">{{ $label }} ›</a>@endforeach</div>
+        @else<p class="muted" style="margin:0">No documents linked.</p>@endif
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="row" style="border-top:0;padding:0"><h2>Rental history</h2><small class="muted">Latest 10</small></div>
+      @forelse ($jobs as $j)
+        <a class="row" href="{{ route('rental.show', $j) }}">
+          <div><strong>{{ $j->client->name ?? '–' }}</strong><small>{{ $j->number() }} · {{ $j->site_name ?? '–' }}</small></div>
+          <div class="right"><small>{{ $j->start_date->format('j M Y') }} – {{ $j->end_date->format('j M Y') }}</small>
+            @php $ph = $j->phase(); @endphp
+            <small><span class="chip {{ ['on_rent' => 'orange', 'upcoming' => '', 'ended' => 'grey', 'tentative' => 'grey', 'cancelled' => 'grey'][$ph] ?? 'grey' }}">{{ ['on_rent' => 'On rent', 'upcoming' => 'Upcoming', 'ended' => 'Ended', 'tentative' => 'Tentative', 'cancelled' => 'Cancelled'][$ph] ?? $ph }}</span></small></div>
+        </a>
+      @empty
+        <p class="muted">No rental jobs yet.</p>
+      @endforelse
+    </div>
+
+    <div class="grid-2">
+      <div class="panel">
+        <div class="row" style="border-top:0;padding:0"><h2>Workshop tasks</h2><small class="muted">Open first, latest 8</small></div>
+        @forelse ($tasks as $t)
+          <div class="row column">
+            <div><strong>{{ $t->item }}</strong> @if ($t->done)<span class="chip green">Done</span>@else<span class="chip red">Open</span>@endif</div>
+            @if ($t->description)<small>{{ $t->description }}</small>@endif
+            <small>{{ $t->added_by ?? '–' }}@if ($t->added_at) · {{ \Carbon\Carbon::parse($t->added_at)->format('j M Y') }}@endif @if ($t->done && $t->done_at) · done {{ \Carbon\Carbon::parse($t->done_at)->format('j M Y') }}@endif</small>
+          </div>
+        @empty
+          <p class="muted">No workshop tasks.</p>
+        @endforelse
+      </div>
+      <div class="panel">
+        <div class="row" style="border-top:0;padding:0"><h2>Service reports</h2><small class="muted">Latest 10</small></div>
+        @forelse ($reports as $r)
+          <div class="row">
+            <div><strong>{{ $r->report_no }}</strong><small>{{ $kinds[$r->kind] ?? $r->kind }}{{ $r->inspection_type ? ' · '.$r->inspection_type : '' }}{{ $r->hourmeter !== null ? ' · '.number_format($r->hourmeter, 1).' h' : '' }}</small></div>
+            <div class="right"><small>{{ \Carbon\Carbon::parse($r->report_date)->format('j M Y') }}</small>@if ($r->pdf_url)<small><a class="link-inline" href="{{ $r->pdf_url }}" target="_blank" rel="noopener">PDF ›</a></small>@endif</div>
+          </div>
+        @empty
+          <p class="muted">No service reports.</p>
+        @endforelse
+      </div>
+    </div>
+  </div>
+@endsection

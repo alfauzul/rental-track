@@ -11,10 +11,10 @@
 @section('content')
   <x-header />
   <section class="stats" aria-label="Fleet">
-    <div class="card stat"><span>Own fleet</span><strong>{{ $fleet->own_fleet }} units</strong><em>All depots</em></div>
-    <div class="card stat"><span>Rental ready</span><strong>{{ $fleet->rental_ready }} units</strong><em>{{ $pct($fleet->rental_ready, $fleet->own_fleet) }}</em></div>
-    <div class="card stat"><span>On rental</span><strong>{{ $fleet->on_rent }} units</strong><em>{{ $pct($fleet->on_rent, $fleet->own_fleet) }}</em></div>
-    <div class="card stat"><span>In service</span><strong>{{ $fleet->in_service }} units</strong><em>{{ $pct($fleet->in_service, $fleet->own_fleet) }}</em></div>
+    <a class="card stat" href="{{ route('fleet', ['owner' => 'own_fleet']) }}"><span>Own fleet</span><strong>{{ $fleet->own_fleet }} units</strong><em>All depots</em></a>
+    <a class="card stat" href="{{ route('fleet', ['tab' => 'ready', 'owner' => 'own_fleet']) }}"><span>Rental ready</span><strong>{{ $fleet->rental_ready }} units</strong><em>{{ $pct($fleet->rental_ready, $fleet->own_fleet) }}</em></a>
+    <a class="card stat" href="{{ route('fleet', ['tab' => 'rented', 'owner' => 'own_fleet']) }}"><span>On rental</span><strong>{{ $fleet->on_rent }} units</strong><em>{{ $pct($fleet->on_rent, $fleet->own_fleet) }}</em></a>
+    <a class="card stat" href="{{ route('fleet', ['tab' => 'service', 'owner' => 'own_fleet']) }}"><span>In service</span><strong>{{ $fleet->in_service }} units</strong><em>{{ $pct($fleet->in_service, $fleet->own_fleet) }}</em></a>
   </section>
   @if (session('status'))<div class="section"><p class="notice" style="margin:0">{{ session('status') }}</p></div>@endif
 

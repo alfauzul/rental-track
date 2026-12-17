@@ -1,0 +1,143 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Machine;
+use App\Models\RentalJob;
+use App\Support\Availability;
+use Carbon\CarbonImmutable;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
+
+/** Fleet: every machine with its status today, PMA and service due; details, add and edit. */
+class FleetController extends Controller
+{
+    public const TABS = ['all' => 'All', 'ready' => 'Rental ready', 'rented' => 'On rental', 'service' => 'In service'];
+
+    public const TYPES = ['boom_lift' => 'Boom lift', 'scissor_lift' => 'Scissor lift', 'other' => 'Other'];
+
+    public const OWNERSHIP = ['own_fleet' => 'Own fleet', 'cross_rent' => 'Cross rent'];
+
+    /** Sort keys for the list, each a value read off a row. */
+    private const SORT = ['unit', 'model', 'type', 'owner', 'status', 'hours', 'pma', 'pm'];
+
+    public function index(Request $request)
+    {
+        $tab = array_key_exists($request->query('tab'), self::TABS) ? $request->query('tab') : 'all';
+        $type = array_key_exists($request->query('type'), self::TYPES) ? $request->query('type') : null;
+        $owner = array_key_exists($request->query('owner'), self::OWNERSHIP) ? $request->query('owner') : null;
+        $model = trim((string) $request->query('model', '')) ?: null;
+        $q = trim((string) $request->query('q', '')) ?: null;
+        $today = CarbonImmutable::today();
+
+        $all = Availability::check($today, $today, null);
+        $counts = $all->countBy('state');
+        $counts['all'] = $all->count();
+
+        $rows = $all
+            ->when($tab !== 'all', fn ($c) => $c->where('state', $tab))
+            ->when($type, fn ($c) => $c->filter(fn ($r) => $r->machine->machine_type === $type))
+            ->when($owner, fn ($c) => $c->filter(fn ($r) => $r->machine->ownership === $owner))
+            ->when($model, fn ($c) => $c->filter(fn ($r) => $r->machine->model === $model))
+            ->when($q, fn ($c) => $c->filter(fn ($r) => stripos($r->machine->unit_id.' '.$r->machine->model.' '.$r->machine->serial_no.' '.$r->machine->pma_no, $q) !== false));
+
+        $sort = in_array($request->query('sort'), self::SORT, true) ? $request->query('sort') : null;
+        if ($sort) {
+            $order = array_flip(array_keys(Availability::STATES));
+            $key = fn ($r) => match ($sort) {
+                'unit' => strtolower($r->machine->unit_id),
+                'model' => strtolower((string) $r->machine->model),
+                'type' => $r->machine->machine_type,
+                'owner' => $r->machine->ownership,
+                'status' => $order[$r->state],
+                'hours' => (float) $r->machine->current_hourmeter,
+                'pma' => $r->machine->pma_expiry?->format('Ymd') ?? '99999999',
+                'pm' => $r->machine->serviceDue?->next_pm_due?->format('Ymd') ?? '99999999',
+            };
+            $rows = $request->query('dir') === 'desc' ? $rows->sortByDesc($key) : $rows->sortBy($key);
+        }
+
+        return view('fleet.index', [
+            'rows' => $rows->values(), 'tab' => $tab, 'counts' => $counts, 'type' => $type, 'owner' => $owner, 'model' => $model, 'q' => $q,
+            'models' => Availability::models(),
+        ]);
+    }
+
+    public function show(Machine $machine)
+    {
+        $machine->load('serviceDue');
+        $today = CarbonImmutable::today();
+        $status = Availability::check($today, $today, null)->first(fn ($r) => $r->machine->id === $machine->id);
+        $jobs = RentalJob::live()->with('client')->where('machine_id', $machine->id)->orderByDesc('start_date')->limit(10)->get();
+        $next = $jobs->where('status', 'confirmed')->filter(fn ($j) => $j->start_date->gt($today))->sortBy('start_date')->first();
+        $tasks = DB::table('service_tasks')->where('machine_id', $machine->id)->whereNull('deleted_at')
+            ->orderBy('done')->orderByDesc('added_at')->limit(8)->get();
+        $reports = DB::table('inspection_reports')->where('machine_id', $machine->id)->whereNull('deleted_at')
+            ->orderByDesc('report_date')->limit(10)->get(['id', 'report_no', 'kind', 'inspection_type', 'report_date', 'hourmeter', 'customer', 'pdf_url']);
+
+        return view('fleet.show', compact('machine', 'status', 'jobs', 'next', 'tasks', 'reports'));
+    }
+
+    public function create()
+    {
+        return view('fleet.form', ['m' => new Machine(['machine_type' => 'boom_lift', 'ownership' => 'own_fleet', 'in_fleet' => true]), ...$this->lists()]);
+    }
+
+    public function edit(Machine $machine)
+    {
+        return view('fleet.form', ['m' => $machine, ...$this->lists()]);
+    }
+
+    public function store(Request $request)
+    {
+        $machine = Machine::create($this->validated($request, null));
+
+        return redirect()->route('fleet.show', $machine)->with('status', $machine->unit_id.' added to the fleet.');
+    }
+
+    public function update(Request $request, Machine $machine)
+    {
+        $machine->update($this->validated($request, $machine));
+
+        return redirect()->route('fleet.show', $machine)->with('status', 'Saved.');
+    }
+
+    private function validated(Request $request, ?Machine $machine): array
+    {
+        $data = $request->validate([
+            'unit_id' => ['required', 'string', 'max:190', Rule::unique('machines', 'unit_id')->ignore($machine?->id)],
+            'model' => ['nullable', 'string', 'max:255'],
+            'serial_no' => ['nullable', 'string', 'max:255'],
+            'machine_type' => ['required', Rule::in(array_keys(self::TYPES))],
+            'boom_type' => ['nullable', 'string', 'max:255'],
+            'ownership' => ['required', Rule::in(array_keys(self::OWNERSHIP))],
+            'depot_id' => ['nullable', 'integer', Rule::exists('depots', 'id')],
+            'engine_model' => ['nullable', 'string', 'max:255'],
+            'manufacture_year' => ['nullable', 'integer', 'min:1980', 'max:'.(date('Y') + 1)],
+            'own_date' => ['nullable', 'date'],
+            'pma_no' => ['nullable', 'string', 'max:255'],
+            'pma_expiry' => ['nullable', 'date'],
+            'pma_renewal_status' => ['nullable', 'string', 'max:255'],
+            'pma_renewal_submitted' => ['nullable', 'date'],
+            'pma_certificate_url' => ['nullable', 'url:http,https', 'max:2000'],
+            'mmhe_epass' => ['nullable', 'string', 'max:255'],
+            'operator_manual_url' => ['nullable', 'url:http,https', 'max:2000'],
+            'parts_manual_url' => ['nullable', 'url:http,https', 'max:2000'],
+            'service_manual_url' => ['nullable', 'url:http,https', 'max:2000'],
+            'in_fleet' => ['nullable', 'boolean'],
+        ], ['unit_id.unique' => 'Another machine already has this ID.', '*.url' => 'This must be a web link (https://...).']);
+        $data['unit_id'] = trim($data['unit_id']);
+        $data['in_fleet'] = $request->boolean('in_fleet');
+
+        return $data;
+    }
+
+    private function lists(): array
+    {
+        return [
+            'depots' => DB::table('depots')->orderBy('name')->get(),
+            'models' => Machine::whereNotNull('model')->distinct()->orderBy('model')->pluck('model'),
+        ];
+    }
+}

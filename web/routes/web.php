@@ -30,6 +30,16 @@ Route::middleware('auth')->group(function () {
     Route::get('/services', [HomeController::class, 'services'])->name('services');
     Route::get('/profile', [AccessController::class, 'profile'])->name('profile');
 
+    // Fleet (module "master")
+    Route::middleware('module:master')->group(function () {
+        Route::get('/fleet', [\App\Http\Controllers\FleetController::class, 'index'])->name('fleet');
+        Route::get('/fleet/new', [\App\Http\Controllers\FleetController::class, 'create'])->middleware('module:master,edit')->name('fleet.create');
+        Route::post('/fleet', [\App\Http\Controllers\FleetController::class, 'store'])->middleware('module:master,edit')->name('fleet.store');
+        Route::get('/fleet/{machine}', [\App\Http\Controllers\FleetController::class, 'show'])->whereNumber('machine')->name('fleet.show');
+        Route::get('/fleet/{machine}/edit', [\App\Http\Controllers\FleetController::class, 'edit'])->middleware('module:master,edit')->name('fleet.edit');
+        Route::put('/fleet/{machine}', [\App\Http\Controllers\FleetController::class, 'update'])->middleware('module:master,edit')->name('fleet.update');
+    });
+
     // Rental jobs (module "rental")
     Route::middleware('module:rental')->group(function () {
         Route::get('/rental', [RentalController::class, 'index'])->name('rental');
