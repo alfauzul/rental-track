@@ -93,19 +93,27 @@ class RentalController extends Controller
         $date = fn (string $key) => rescue(fn () => $request->filled($key) ? CarbonImmutable::parse($request->query($key))->startOfDay() : null, null, false);
         $start = $date('start');
         $end = $date('end');
+        // Duplicate: ?copy={job} copies the job's details; only the machine (and dates) are picked again.
+        $copy = $request->filled('copy') ? RentalJob::live()->with('client', 'machine')->find($request->integer('copy')) : null;
 
         if (! $request->filled('machine') && ! $request->boolean('skip')) {
+            if ($copy && ! $start) {
+                // Same length as the job copied; a job that started in the past is copied from today.
+                $cs = CarbonImmutable::parse($copy->start_date)->startOfDay();
+                $start = $cs->max(CarbonImmutable::today());
+                $end ??= $start->addDays($cs->diffInDays(CarbonImmutable::parse($copy->end_date)->startOfDay()));
+            }
             $start ??= CarbonImmutable::today();
             $end ??= $start->addMonthNoOverflow()->subDay();
             $error = $end->lt($start) ? 'The end date cannot be before the start date.' : null;
-            $model = trim((string) $request->query('model', '')) ?: null;
+            $model = trim((string) $request->query('model', $copy && ! $request->has('start') ? ($copy->machine->model ?? '') : '')) ?: null;
             $unit = trim((string) $request->query('unit', '')) ?: null;
             $owner = Availability::owner($request->query('owner'));
-            $searched = $request->has('start') && ! $error;
+            $searched = ($request->has('start') || $copy) && ! $error;
 
             $view = $request->query('view') === 'calendar' ? 'calendar' : 'list';
             $data = ['start' => $start, 'end' => $end, 'model' => $model, 'error' => $error, 'searched' => $searched, 'view' => $view,
-                'unit' => $unit, 'owner' => $owner, 'units' => Availability::units(), 'models' => Availability::models(), 'rows' => collect()];
+                'copy' => $copy, 'unit' => $unit, 'owner' => $owner, 'units' => Availability::units(), 'models' => Availability::models(), 'rows' => collect()];
             if ($searched && $view === 'list') {
                 $data['rows'] = Availability::check($start, $end, $model, $unit, $owner);
             } elseif ($searched) {
@@ -121,10 +129,18 @@ class RentalController extends Controller
 
         $job = new RentalJob(['status' => 'confirmed', 'rental_type' => 'monthly', 'transport' => 'delivery',
             'start_date' => $start ?? today(), 'end_date' => $end, 'machine_id' => $request->integer('machine') ?: null]);
+        if ($copy) {
+            // Everything but the machine, the MOB/DEMOB dates (follow the new dates) and the sales PIC (creator rule).
+            $job->fill($copy->only(['rental_type', 'rate', 'transport', 'transport_charge', 'site_name', 'site_address',
+                'site_map_url', 'site_pic_name', 'site_pic_phone', 'remarks']));
+            $job->start_date ??= $copy->start_date;
+            $job->end_date ??= $copy->end_date;
+        }
 
-        return view('rental.form', ['job' => $job, 'availabilityBack' => route('rental.create', array_filter([
-            'start' => $start?->toDateString(), 'end' => $end?->toDateString(), 'model' => $request->query('model'),
-        ])), ...$this->formLists()]);
+        return view('rental.form', ['job' => $job, 'copy' => $copy, 'clientName' => $copy?->client?->name,
+            'availabilityBack' => route('rental.create', array_filter([
+                'start' => $start?->toDateString(), 'end' => $end?->toDateString(), 'model' => $request->query('model'), 'copy' => $copy?->id,
+            ])), ...$this->formLists()]);
     }
 
     public function edit(RentalJob $job)
@@ -347,8 +363,13 @@ class RentalController extends Controller
         $data['updated_by'] = $request->user()->name;
 
         try {
-            DB::transaction(function () use ($job, $data) {
+            $copyOf = $creating && $request->filled('duplicate_of') ? RentalJob::find($request->integer('duplicate_of')) : null;
+            DB::transaction(function () use ($job, $data, $copyOf, $request) {
                 $job->fill($data)->save();
+                if ($copyOf) {
+                    JobRemark::create(['job_id' => $job->id, 'author' => $request->user()->name, 'created_at' => now(),
+                        'body' => 'Duplicated from '.$copyOf->number().' ('.($copyOf->machine->unit_id ?? '–').').']);
+                }
                 $this->syncMovements($job);
                 Billing::sync($job->fresh(['machine', 'client']));
             });

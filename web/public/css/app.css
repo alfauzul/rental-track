@@ -551,6 +551,10 @@ table.jobs td a.btn:not(.ghost) { color: #fff; }
 .g-bar.cut-r { border-top-right-radius: 0; border-bottom-right-radius: 0; }
 .g-pm { background: repeating-linear-gradient(135deg, #f2b8b8 0 6px, #fde8e8 6px 12px); color: #b42318; border-radius: 0; pointer-events: none; }
 [data-theme="dark"] .g-pm { background: repeating-linear-gradient(135deg, #5a2323 0 6px, #3a1717 6px 12px); color: #f7a3a3; }
+/* PMA expiry date: a bold red box over that day, above the bars. */
+.g-pma { position: absolute; top: 3px; bottom: 3px; box-sizing: border-box; border: 3px solid #d64545; border-radius: 4px; background: rgba(214, 69, 69, .18); z-index: 3; pointer-events: auto; box-shadow: 0 0 0 1px #fff; }
+[data-theme="dark"] .g-pma { box-shadow: 0 0 0 1px #111; }
+.g-key.pma { width: 12px; height: 12px; border: 3px solid #d64545; border-radius: 3px; box-sizing: border-box; background: rgba(214, 69, 69, .18); }
 .g-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #d64545; margin-left: 6px; vertical-align: middle; }
 .g-name { display: flex; align-items: center; min-width: 0; }
 .g-now { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--brand); opacity: .5; z-index: 1; pointer-events: none; }

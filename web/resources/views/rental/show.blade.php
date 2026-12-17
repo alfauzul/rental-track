@@ -10,6 +10,7 @@
   <x-page-header :title="($job->machine->unit_id ?? 'Rental job')" :sub="$job->number().' · '.$phaseLabel" :back="route('rental')">
     @can('module', ['rental', 'edit'])
       @if ($canSwap)<a href="{{ route('rental.swap', $job) }}" class="btn white ghostish">Swap machine</a>@endif
+      <a href="{{ route('rental.create', ['copy' => $job->id]) }}" class="btn white ghostish">Duplicate</a>
       <a href="{{ route('rental.edit', $job) }}" class="btn white">Edit</a>
     @endcan
   </x-page-header>
@@ -24,7 +25,7 @@
       <p class="notice">Replacement machine. This rental continues <a class="link" href="{{ route('rental.show', $job->replacedJob) }}">{{ $job->replacedJob->number() }} ({{ $job->replacedJob->machine->unit_id ?? '–' }})</a> after a breakdown.</p>
     @endif
     @if ($due?->next_pm_due && $due->next_pm_due->lte($job->end_date) && in_array($phase, ['on_rent', 'upcoming'], true))
-      <p class="notice warn">{{ $due->overdue ? 'PM overdue' : 'PM due during this rental' }}: the last quarterly PM was {{ $due->last_pm_date?->format('j M Y') ?? 'not recorded' }}, due {{ $due->next_pm_due->format('j M Y') }}.@if ($due->hours_since_pm !== null) {{ number_format($due->hours_since_pm, 0) }} hours since.@endif Plan the PM at site.</p>
+      <p class="notice warn">{{ $due->overdue ? 'PM overdue' : 'PM due during this rental' }}: the last quarterly PM was {{ $due->last_pm_date?->format('j M Y') ?? 'not recorded' }}, due {{ $due->next_pm_due->format('j M Y') }}.@if ($due->hours_since_pm !== null && $due->hours_since_pm >= 0) {{ number_format($due->hours_since_pm, 0) }} hours since.@endif Plan the PM at site.</p>
     @endif
 
     <div class="grid-2">

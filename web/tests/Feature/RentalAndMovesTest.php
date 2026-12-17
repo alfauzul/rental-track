@@ -466,6 +466,33 @@ class RentalAndMovesTest extends TestCase
         $this->actingAs($sales)->from('/rental/new')->post('/rental', $this->jobInput($m, ['site_map_url' => 'not a link']))->assertSessionHasErrors('site_map_url');
     }
 
+    public function test_duplicate_job_copies_details_and_picks_another_machine(): void
+    {
+        $sales = $this->person('sales');
+        $a = $this->machine('DA'); $a->update(['model' => 'DUP-'.uniqid()]);
+        $b = $this->machine('DB'); $b->update(['model' => $a->model, 'pma_expiry' => today()->addDays(5)]);
+        $this->actingAs($sales)->post('/rental', $this->jobInput($a, ['site_name' => 'Dup Site', 'rate' => '3100', 'site_pic_name' => 'Ali']));
+        $src = RentalJob::latest('id')->first();
+
+        $this->actingAs($sales)->get("/rental/{$src->id}")->assertSee('copy='.$src->id, false)->assertSee('Duplicate');
+        // Step 1: availability with the source dates and model; the source machine is on rental then.
+        $this->actingAs($sales)->get('/rental/new?copy='.$src->id)->assertOk()->assertSee('Duplicating')
+            ->assertSee('<strong>'.$b->unit_id.'</strong>', false)->assertSee('Rental ready')->assertSee('copy='.$src->id, false);
+        // Calendar shows the PMA expiry box and carries the copy into the booking.
+        $this->actingAs($sales)->get('/rental/new?view=calendar&copy='.$src->id.'&start='.$src->start_date->toDateString().'&end='.$src->end_date->toDateString().'&model='.$a->model)
+            ->assertOk()->assertSee('class="g-pma"', false)->assertSee('PMA expires')->assertSee('"copy":'.$src->id, false);
+        // Step 2: form prefilled.
+        $this->actingAs($sales)->get('/rental/new?copy='.$src->id.'&machine='.$b->id.'&start='.$src->start_date->toDateString().'&end='.$src->end_date->toDateString())
+            ->assertOk()->assertSee('value="ACME TEST SDN BHD"', false)->assertSee('value="Dup Site"', false)->assertSee('value="3100.00"', false)
+            ->assertSee('name="duplicate_of" value="'.$src->id.'"', false);
+        $this->actingAs($sales)->post('/rental', $this->jobInput($b, ['site_name' => 'Dup Site', 'rate' => '3100', 'duplicate_of' => $src->id]))->assertSessionHasNoErrors();
+        $copy = RentalJob::latest('id')->first();
+        $this->assertNotEquals($src->id, $copy->id);
+        $this->assertSame($src->client_id, $copy->client_id);
+        $this->assertSame($b->id, $copy->machine_id);
+        $this->assertTrue($copy->remarksLog()->where('body', 'like', 'Duplicated from '.$src->number().'%')->exists());
+    }
+
     public function test_machine_swap_after_breakdown(): void
     {
         $sales = $this->person('sales');

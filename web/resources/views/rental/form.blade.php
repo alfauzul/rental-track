@@ -5,13 +5,17 @@
 @endphp
 
 @section('content')
-  <x-page-header :title="$job->exists ? 'Edit '.$job->number() : 'New rental job'" :back="$job->exists ? route('rental.show', $job) : route('rental')" />
+  <x-page-header :title="$job->exists ? 'Edit '.$job->number() : (($copy ?? null) ? 'Duplicate '.$copy->number() : 'New rental job')" :back="$job->exists ? route('rental.show', $job) : route('rental')" />
   <div class="section lift">
     <form method="post" action="{{ $job->exists ? route('rental.update', $job) : route('rental.store') }}" class="panel form" novalidate>
       @csrf
       @if ($job->exists) @method('PUT') @endif
       <x-flash />
 
+      @if ($copy ?? null)
+        <input type="hidden" name="duplicate_of" value="{{ $copy->id }}">
+        <p class="notice">Duplicate of <a class="link" href="{{ route('rental.show', $copy) }}">{{ $copy->number() }}</a> ({{ $copy->machine->unit_id ?? '–' }}). All details are copied; check the machine and dates, then create the job.</p>
+      @endif
       <h2>Client and machine</h2>
       @if ($job->exists)
         {{-- Fixed once the job is made: both drive the billing. A machine changes only by a swap after a breakdown. --}}
@@ -27,7 +31,7 @@
         </div>
       @else
         <label class="field">Client
-          <input name="client_name" list="clients" value="{{ old('client_name') }}" required autocomplete="off" placeholder="Start typing the client name">
+          <input name="client_name" list="clients" value="{{ old('client_name', $clientName ?? null) }}" required autocomplete="off" placeholder="Start typing the client name">
           <small class="hint">Pick from the list. A name that is not on the list is added as a new client.</small>
         </label>
         <datalist id="clients">@foreach ($clients as $c)<option value="{{ $c }}">@endforeach</datalist>

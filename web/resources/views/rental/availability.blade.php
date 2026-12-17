@@ -1,18 +1,22 @@
 @extends('layouts.app', ['title' => 'New rental job'])
 @php
   use App\Support\Availability;
-  $q = fn (array $extra) => route('rental.create', array_filter($extra + ['start' => $start->toDateString(), 'end' => $end->toDateString(), 'model' => $model, 'unit' => $unit, 'owner' => $owner === 'own_fleet' ? null : $owner, 'view' => $view === 'calendar' ? 'calendar' : null]));
+  $q = fn (array $extra) => route('rental.create', array_filter($extra + ['start' => $start->toDateString(), 'end' => $end->toDateString(), 'model' => $model, 'unit' => $unit, 'owner' => $owner === 'own_fleet' ? null : $owner, 'view' => $view === 'calendar' ? 'calendar' : null, 'copy' => $copy?->id]));
   $days = $start->diffInDays($end);
   $counts = $rows->countBy('state');
 @endphp
 
 @section('content')
-  <x-page-header title="New rental job" sub="Step 1: check which machines are free" :back="route('rental')">
-    <a href="{{ route('rental.create', ['skip' => 1]) }}" class="btn white ghostish">Skip</a>
+  <x-page-header :title="$copy ? 'Duplicate '.$copy->number() : 'New rental job'" :sub="$copy ? 'Step 1: pick the machine for the copy' : 'Step 1: check which machines are free'" :back="$copy ? route('rental.show', $copy) : route('rental')">
+    @unless ($copy)<a href="{{ route('rental.create', ['skip' => 1]) }}" class="btn white ghostish">Skip</a>@endunless
   </x-page-header>
   <div class="section lift">
     <form method="get" action="{{ route('rental.create') }}" class="panel avail-form">
       <input type="hidden" name="view" value="{{ $view }}">
+      @if ($copy)
+        <input type="hidden" name="copy" value="{{ $copy->id }}">
+        <p class="notice" style="margin:0">Duplicating <a class="link" href="{{ route('rental.show', $copy) }}">{{ $copy->number() }}</a> · {{ $copy->client->name ?? '–' }} · {{ $copy->machine->unit_id ?? '–' }}. All job details are copied; pick another machine below.</p>
+      @endif
       <div class="field-grid">
         <label class="field">Start date<input type="date" name="start" value="{{ $start->toDateString() }}" required></label>
         <label class="field">End date<input type="date" name="end" value="{{ $end->toDateString() }}" required></label>
@@ -46,7 +50,7 @@
 
     @if ($searched && $view === 'calendar')
       <p class="muted avail-sum">{{ $start->format('j M Y') }} – {{ $end->format('j M Y') }} ({{ $days + 1 }} days){{ $model ? ' · '.$model : '' }}{{ $unit ? ' · machine '.$unit : '' }}{{ ! $model && ! $unit ? ' · all models' : '' }} · {{ $rows->count() }} machines</p>
-      @include('schedule._gantt', ['period' => [$start, $end]])
+      @include('schedule._gantt', ['period' => [$start, $end], 'bookParams' => $copy ? ['copy' => $copy->id] : []])
     @elseif ($searched)
       <p class="muted avail-sum">{{ $start->format('j M Y') }} – {{ $end->format('j M Y') }} ({{ $days + 1 }} days){{ $model ? ' · '.$model : '' }}{{ $unit ? ' · machine '.$unit : '' }}{{ ! $model && ! $unit ? ' · all models' : '' }}:
         {{ $counts->get('ready', 0) }} rental ready, {{ $counts->get('service', 0) }} in service, {{ $counts->get('rented', 0) }} on rental.</p>

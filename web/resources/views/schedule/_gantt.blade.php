@@ -2,6 +2,7 @@
   use Carbon\CarbonImmutable;
   // Shared by Schedule and the new-job availability step. $period: [start, end] being booked, or null.
   $period = $period ?? null;
+  $bookParams = $bookParams ?? [];
   $days = $from->diffInDays($to) + 1;
   $today = CarbonImmutable::today();
   $col = fn ($d) => $from->diffInDays(CarbonImmutable::parse($d)->startOfDay(), false);
@@ -19,6 +20,7 @@
       <span><i class="g-key svc"></i>Open workshop task</span>
       <span><span class="pma-flag near">⚠</span> PMA near expiry</span>
       <span><span class="pma-flag expired">✕</span> PMA expired</span>
+      <span><i class="g-key pma"></i>PMA expiry date</span>
       @if ($period)<span><i class="g-key sel"></i>Your rental period</span>@endif
       @if ($canBook)<span class="muted">{{ $period ? 'Tap a machine inside the blue band to book it for your dates, or any free day to start there.' : 'Tap a free day to book that machine.' }}</span>@endif
     </div>
@@ -51,6 +53,10 @@
             <div class="g-track" @if ($canBook) data-machine="{{ $m->id }}" data-busy='@json($busy)' data-pm="{{ $r->pmDue?->toDateString() }}" @endif>
               @if ($pmFrom !== null)
                 <span class="g-pm" style="left: calc(var(--w) * {{ $pmFrom }}); width: calc(var(--w) * {{ $days - $pmFrom }})" title="PM due {{ $r->pmDue->format('j M Y') }}. Can still be booked; PM can be done at site">{{ $r->pmDue->lt($from) ? 'PM overdue' : 'PM due' }}</span>
+              @endif
+              @php $pma = $m->pma_expiry ? $col($m->pma_expiry) : null; @endphp
+              @if ($pma !== null && $pma >= 0 && $pma < $days)
+                <span class="g-pma" style="left: calc(var(--w) * {{ $pma }}); width: var(--w)" title="PMA expires {{ $m->pma_expiry->format('j M Y') }}"></span>
               @endif
               @foreach ($r->jobs as $j)
                 @php
@@ -86,6 +92,7 @@
         const W = () => parseFloat(getComputedStyle(document.querySelector('.gantt')).getPropertyValue('--w')) || 26;
         const iso = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
         const base = @json(route('rental.create'));
+        const extra = @json((object) $bookParams);
         document.querySelectorAll('.g-track[data-machine]').forEach((track) => {
           track.addEventListener('click', (e) => {
             if (e.target.closest('a')) return;
@@ -95,7 +102,7 @@
             // Inside the period being booked and free for all of it: book exactly those dates.
             const ps = @json($period ? $period[0]->toDateString() : null), pe = @json($period ? $period[1]->toDateString() : null);
             if (ps && d >= ps && d <= pe && !busy.some(([s, en]) => s <= pe && en >= ps) ) {
-              window.location = base + '?' + new URLSearchParams({ machine: track.dataset.machine, start: ps, end: pe });
+              window.location = base + '?' + new URLSearchParams({ ...extra, machine: track.dataset.machine, start: ps, end: pe });
               return;
             }
             if (busy.some(([s, en]) => d >= s && d <= en)) return;
@@ -104,7 +111,7 @@
             const limits = busy.map(([s]) => s).filter((s) => s > d);
             limits.sort();
             if (limits.length) { const stop = new Date(limits[0] + 'T00:00:00'); stop.setDate(stop.getDate() - 1); if (stop < end) end.setTime(stop.getTime()); }
-            window.location = base + '?' + new URLSearchParams({ machine: track.dataset.machine, start: d, end: iso(end) });
+            window.location = base + '?' + new URLSearchParams({ ...extra, machine: track.dataset.machine, start: d, end: iso(end) });
           });
         });
       })();
