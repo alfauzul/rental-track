@@ -37,6 +37,10 @@ $paths = [
   'pin' => 'M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21zM12 7a2.5 2.5 0 1 0 0 5a2.5 2.5 0 0 0 0-5z',
   'pencil' => 'M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4',
   'user' => 'M12 12a4 4 0 1 0 0-8a4 4 0 1 0 0 8M4 21a8 8 0 0 1 16 0',
+  'reset' => 'M9 14L4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3',
+  'pay' => 'M2 7h20v12H2zM2 11h20M6 15h3M15 5l3-2 3 2',
+  'chev' => 'M6 9l6 6 6-6',
+  'filter' => 'M3 5h18l-7 8v6l-4 2v-8z',
 ];
 @endphp
 <svg width="{{ $size }}" height="{{ $size }}" viewBox="0 0 24 24" fill="none" stroke="{{ $color }}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ $paths[$name] }}"/></svg>

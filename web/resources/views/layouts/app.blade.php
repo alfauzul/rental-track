@@ -16,10 +16,25 @@
         @foreach ($side as [$route, $label, $icon])
           <a href="{{ route($route) }}" @class(['on' => request()->routeIs($route)])><x-icon :name="$icon" :size="20" color="currentColor" />{{ $label }}</a>
         @endforeach
-        @can('module', ['accounts'])
-          <a href="{{ route('accounts') }}" @class(['on' => request()->routeIs('accounts*')])><x-icon name="invoice" :size="20" color="currentColor" />Invoices</a>
-          <a href="{{ route('credit-notes') }}" @class(['on' => request()->routeIs('credit-notes')])><x-icon name="cn" :size="20" color="currentColor" />Credit notes</a>
-        @endcan
+        @php
+          $accLinks = array_filter([
+            Gate::allows('module', ['accounts']) ? ['accounts', 'Invoices', 'invoice', ['accounts', 'accounts.*']] : null,
+            Gate::allows('module', ['accounts']) ? ['credit-notes', 'Credit Notes', 'cn', ['credit-notes']] : null,
+            Gate::allows('module', ['accounts']) ? ['payments', 'Payments', 'pay', ['payments']] : null,
+            Gate::allows('module', ['back_charge']) ? ['back-charges', 'Backcharge', 'back', ['back-charges']] : null,
+          ]);
+          $accOpen = request()->routeIs('accounts', 'accounts.*', 'credit-notes', 'payments', 'back-charges');
+        @endphp
+        @if ($accLinks)
+          <details class="side-group" @if ($accOpen) open @endif>
+            <summary @class(['on' => $accOpen])><x-icon name="invoice" :size="20" color="currentColor" />Accounts<span class="chev"><x-icon name="chev" :size="16" color="currentColor" /></span></summary>
+            <div class="side-sub">
+              @foreach ($accLinks as [$route, $label, $icon, $match])
+                <a href="{{ route($route) }}" @class(['on' => request()->routeIs(...$match)])>{{ $label }}</a>
+              @endforeach
+            </div>
+          </details>
+        @endif
         @can('admin')
           <a href="{{ route('team') }}" @class(['on' => request()->routeIs('team*')])><x-icon name="team" :size="20" color="currentColor" />Team access</a>
           <a href="{{ route('settings.accounts') }}" @class(['on' => request()->routeIs('settings.*')])><x-icon name="settings" :size="20" color="currentColor" />Account settings</a>

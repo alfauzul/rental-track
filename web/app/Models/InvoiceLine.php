@@ -23,8 +23,24 @@ class InvoiceLine extends Model
         ];
     }
 
-    /** Credit-note lists: CNs still to issue, and CNs issued. */
-    public const CN_LISTS = ['to_issue' => 'To issue', 'issued' => 'Issued'];
+    /** Credit-note lists: all, CNs still to issue, and CNs issued. */
+    public const CN_LISTS = ['all' => 'All', 'to_issue' => 'To issue', 'issued' => 'Issued'];
+
+    /** Every invoice line at any stage (the "All" tab): not the app's credit lines nor Glide's negative adjustments. */
+    public function scopeInvoices(Builder $q): void
+    {
+        $q->whereNull('credit_for_id')->where(fn ($w) => $w->where('invoiced', true)->orWhereNull('amount_to_invoice')->orWhere('amount_to_invoice', '>', 0));
+    }
+
+    /** What is still owed: nothing once paid; the net invoiced amount once invoiced; else the amount to invoice. */
+    public function balance(): float
+    {
+        if ($this->payment_received) {
+            return 0.0;
+        }
+
+        return $this->invoiced ? (float) $this->net_amount : (float) $this->amount_to_invoice;
+    }
 
     /**
      * Credit notes. To issue: the app's credit lines (early end) without a CN no. yet, and Glide lines with a
@@ -33,6 +49,11 @@ class InvoiceLine extends Model
      */
     public function scopeCreditNotes(Builder $q, string $list): void
     {
+        if ($list === 'all') {
+            $q->where(fn ($w) => $w->where(fn ($a) => $a->creditNotes('to_issue'))->orWhere(fn ($a) => $a->creditNotes('issued')));
+
+            return;
+        }
         if ($list === 'issued') {
             $q->whereNull('credit_for_id')->where('cn_issued', true);
         } else {

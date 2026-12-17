@@ -133,6 +133,14 @@ class BillingAndAccountsTest extends TestCase
         $this->actingAs($acc)->post("/accounts/{$line->id}/payment", ['payment_date' => today()->toDateString()]);
         $this->actingAs($acc)->get('/accounts?tab=payment_received')->assertSee('TIV1226/099')->assertSee('CN RM 200.00');
         $this->assertEquals(2800, DB::table('invoice_status')->where('id', $line->id)->value('net_amount'));
+        $this->actingAs($acc)->get('/payments')->assertOk()->assertSee('TIV1226/099')->assertSee('2,800.00');
+        $this->actingAs($acc)->get('/payments?tab=this_month&q=TIV1226/099')->assertOk()->assertSee('TIV1226/099');
+        $this->actingAs($acc)->get('/payments?from=2000-01-01&to=2000-01-31')->assertOk()->assertDontSee('TIV1226/099');
+        $this->actingAs($acc)->get('/accounts?tab=all&client='.urlencode((string) $line->fresh()->client_name))->assertOk()->assertSee('TIV1226/099');
+        $this->actingAs($acc)->get('/back-charges')->assertOk()->assertSee('Backcharge');
+        $this->actingAs($acc)->get('/accounts')->assertSee('Credit Notes')->assertSee('Payments');
+        $this->actingAs($this->person('logistics'))->get('/payments')->assertForbidden();
+        $this->actingAs($this->person('logistics'))->get('/back-charges')->assertForbidden();
 
         $this->actingAs($acc)->post("/accounts/{$line->id}/invoice", ['invoiced' => '0', 'invoice_no' => 'TIV1226/099'])->assertSessionHas('error'); // payment first
         $this->actingAs($acc)->post("/accounts/{$line->id}/clear/payment");

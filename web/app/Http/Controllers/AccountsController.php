@@ -4,62 +4,104 @@ namespace App\Http\Controllers;
 
 use App\Billing\Billing;
 use App\Billing\MonthlyReport;
+use App\Http\Controllers\Concerns\ListFilters;
 use App\Models\BillingLine;
 use App\Models\InvoiceLine;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 
-/** Accounts: the four invoice lists, and recording invoice, payment and credit note on a billing line. */
+/** Accounts: invoices, credit notes and payments lists, and recording invoice, payment and credit note on a billing line. */
 class AccountsController extends Controller
 {
+    use ListFilters;
+
+    /** Invoice tabs: All, then the four stages. */
+    public const INVOICE_TABS = ['all' => 'All'] + InvoiceLine::STAGES;
+
+    /** What an invoice line is dated by in the lists: its invoice date once invoiced, else the day it is due. */
+    private const INVOICE_DATE = 'CASE WHEN invoiced THEN COALESCE(invoice_date, due_date) ELSE due_date END';
+
     public function index(Request $request)
     {
         Billing::syncAllOncePerDay();
-        $tab = array_key_exists($request->query('tab'), InvoiceLine::STAGES) ? $request->query('tab') : 'to_be_invoiced';
-        $q = trim((string) $request->query('q'));
-
+        $tab = array_key_exists($request->query('tab'), self::INVOICE_TABS) ? $request->query('tab') : 'to_be_invoiced';
+        $f = $this->filterValues($request);
         $flagged = $request->boolean('flagged');
-        $lines = InvoiceLine::with('job')
+
+        $base = fn () => $this->applyFilters(InvoiceLine::query(), $f, self::INVOICE_DATE, ['machine_unit_id', 'client_name', 'invoice_no', 'cn_no']);
+        $lines = $base()->with('job')
             ->when($flagged, fn ($w) => $w->whereNotNull('flag_note')->whereNull('flag_ack_at')->orderByDesc('flag_at'),
-                fn ($w) => $w->atStage($tab))
-            ->when($q !== '', fn ($w) => $w->where(fn ($w) => $w->where('machine_unit_id', 'like', "%$q%")
-                ->orWhere('client_name', 'like', "%$q%")->orWhere('invoice_no', 'like', "%$q%")->orWhere('cn_no', 'like', "%$q%")))
+                fn ($w) => $tab === 'all' ? $w->invoices() : $w->atStage($tab))
+            ->when($tab === 'all', fn ($w) => $w->orderByRaw(self::INVOICE_DATE.' DESC')->orderByDesc('id'))
             ->when($tab === 'to_be_invoiced', fn ($w) => $w->orderBy('due_date')->orderBy('id'))
             ->when(in_array($tab, ['pending_payment', 'payment_overdue'], true), fn ($w) => $w->orderBy('payment_due_date')->orderBy('id'))
             ->when($tab === 'payment_received', fn ($w) => $w->orderByDesc('payment_date')->orderByDesc('id'))
-            ->paginate(30)->withQueryString();
+            ->paginate($f['per'])->withQueryString();
 
         $counts = [];
-        foreach (['to_be_invoiced', 'pending_payment', 'payment_overdue'] as $stage) {
-            $counts[$stage] = InvoiceLine::atStage($stage)
-                ->selectRaw('COUNT(*) n, COALESCE(SUM(CASE WHEN invoiced THEN invoiced_amount ELSE amount_to_invoice END), 0) total')->first();
+        foreach (array_keys(InvoiceLine::STAGES) as $stage) {
+            $counts[$stage] = $base()->atStage($stage)
+                ->selectRaw('COUNT(*) n, COALESCE(SUM(CASE WHEN invoiced THEN net_amount ELSE amount_to_invoice END), 0) total')->first();
         }
-
         $flagCount = InvoiceLine::whereNotNull('flag_note')->whereNull('flag_ack_at')->count();
+        $clients = $this->clientNames();
 
-        return view('accounts.index', compact('tab', 'q', 'lines', 'counts', 'flagged', 'flagCount'));
+        return view('accounts.index', compact('tab', 'f', 'lines', 'counts', 'flagged', 'flagCount', 'clients'));
     }
 
-    /** Credit notes on their own page: CNs still to issue, and CNs issued. */
+    /** Credit notes: CNs still to issue, and CNs issued. */
     public function creditNotes(Request $request)
     {
         Billing::syncAllOncePerDay();
-        $cn = array_key_exists($request->query('cn'), InvoiceLine::CN_LISTS) ? $request->query('cn') : 'to_issue';
-        $q = trim((string) $request->query('q'));
-        $lines = InvoiceLine::with('job')->creditNotes($cn)
-            ->when($q !== '', fn ($w) => $w->where(fn ($w) => $w->where('machine_unit_id', 'like', "%$q%")
-                ->orWhere('client_name', 'like', "%$q%")->orWhere('invoice_no', 'like', "%$q%")->orWhere('cn_no', 'like', "%$q%")))
-            ->when($cn === 'issued', fn ($w) => $w->orderByDesc('cn_date')->orderByDesc('id'), fn ($w) => $w->orderBy('due_date')->orderBy('id'))
-            ->paginate(30)->withQueryString();
+        $cn = array_key_exists($request->query('cn'), InvoiceLine::CN_LISTS) ? $request->query('cn') : 'all';
+        $f = $this->filterValues($request);
+        $base = fn () => $this->applyFilters(InvoiceLine::query(), $f, 'COALESCE(cn_date, due_date)', ['machine_unit_id', 'client_name', 'invoice_no', 'cn_no']);
+        $lines = $base()->with('job')->creditNotes($cn)
+            ->when($cn === 'to_issue', fn ($w) => $w->orderBy('due_date')->orderBy('id'), fn ($w) => $w->orderByRaw('cn_no IS NOT NULL')->orderByRaw('COALESCE(cn_date, due_date) DESC')->orderByDesc('id'))
+            ->paginate($f['per'])->withQueryString();
         // Invoice numbers of the invoices that the app's credit lines credit.
         $creditedNos = InvoiceLine::whereIn('id', $lines->pluck('credit_for_id')->filter())->pluck('invoice_no', 'id');
         $counts = [];
         foreach (array_keys(InvoiceLine::CN_LISTS) as $list) {
-            $counts[$list] = InvoiceLine::creditNotes($list)
+            $counts[$list] = $base()->creditNotes($list)
                 ->selectRaw('COUNT(*) n, COALESCE(SUM(COALESCE(cn_amount, ABS(amount_to_invoice))), 0) total')->first();
         }
+        $clients = $this->clientNames();
 
-        return view('credit-notes.index', compact('cn', 'q', 'lines', 'counts', 'creditedNos'));
+        return view('credit-notes.index', compact('cn', 'f', 'lines', 'counts', 'creditedNos', 'clients'));
+    }
+
+    /** Payments received from clients, newest first. */
+    public function payments(Request $request)
+    {
+        $tabs = ['all' => 'All', 'this_month' => 'This month', 'last_month' => 'Last month'];
+        $tab = array_key_exists($request->query('tab'), $tabs) ? $request->query('tab') : 'all';
+        $f = $this->filterValues($request);
+        $month = match ($tab) {
+            'this_month' => CarbonImmutable::today()->startOfMonth(),
+            'last_month' => CarbonImmutable::today()->subMonthNoOverflow()->startOfMonth(),
+            default => null,
+        };
+        $base = fn () => $this->applyFilters(InvoiceLine::query(), $f, 'payment_date', ['machine_unit_id', 'client_name', 'invoice_no', 'cn_no'])
+            ->atStage('payment_received')->whereNull('credit_for_id');
+        $inMonth = fn ($w, $m) => $w->whereBetween('payment_date', [$m->toDateString(), $m->endOfMonth()->toDateString()]);
+        $lines = $base()->with('job')->when($month, fn ($w) => $inMonth($w, $month))
+            ->orderByDesc('payment_date')->orderByDesc('id')->paginate($f['per'])->withQueryString();
+        $counts = [];
+        foreach ($tabs as $key => $label) {
+            $m = $key === 'this_month' ? CarbonImmutable::today()->startOfMonth() : ($key === 'last_month' ? CarbonImmutable::today()->subMonthNoOverflow()->startOfMonth() : null);
+            $counts[$key] = $base()->when($m, fn ($w) => $inMonth($w, $m))->selectRaw('COUNT(*) n, COALESCE(SUM(net_amount), 0) total')->first();
+        }
+        $clients = $this->clientNames();
+
+        return view('payments.index', compact('tab', 'tabs', 'f', 'lines', 'counts', 'clients'));
+    }
+
+    /** @return Collection<int, string> */
+    private function clientNames()
+    {
+        return InvoiceLine::whereNotNull('client_name')->where('client_name', '!=', '')->distinct()->orderBy('client_name')->pluck('client_name');
     }
 
     public function show(int $line)

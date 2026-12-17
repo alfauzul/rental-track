@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\AccessController;
 use App\Http\Controllers\AccountsController;
+use App\Http\Controllers\BackChargeController;
 use App\Http\Controllers\ClientController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\LoginController;
@@ -54,11 +55,15 @@ Route::middleware('auth')->group(function () {
         Route::post('/moves/{movement}/undo', [MovementController::class, 'undo'])->middleware('module:move,edit')->name('moves.undo');
     });
 
+    // Back charges (module "back_charge")
+    Route::get('/back-charges', [BackChargeController::class, 'index'])->middleware('module:back_charge')->name('back-charges');
+
     // Accounts: invoices and payments (module "accounts")
     Route::middleware('module:accounts')->group(function () {
         Route::get('/accounts', [AccountsController::class, 'index'])->name('accounts');
         Route::get('/accounts/report', [AccountsController::class, 'report'])->name('accounts.report');
         Route::get('/credit-notes', [AccountsController::class, 'creditNotes'])->name('credit-notes');
+        Route::get('/payments', [AccountsController::class, 'payments'])->name('payments');
         Route::get('/accounts/{line}', [AccountsController::class, 'show'])->whereNumber('line')->name('accounts.show');
         Route::middleware('module:accounts,edit')->group(function () {
             Route::post('/accounts/{line}/invoice', [AccountsController::class, 'invoice'])->name('accounts.invoice');

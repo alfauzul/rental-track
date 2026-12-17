@@ -1,94 +1,88 @@
 @extends('layouts.app', ['title' => 'Invoices'])
-@php use App\Models\InvoiceLine; @endphp
+@php
+  use App\Models\InvoiceLine;
+  use App\Http\Controllers\AccountsController;
+  $day = fn ($d) => $d?->format('d/m/Y') ?? '–';
+  $keep = ['q' => $f['q'] ?: null, 'client' => $f['client'] ?: null, 'from' => $f['from'], 'to' => $f['to'], 'per' => $f['per'] !== 30 ? $f['per'] : null];
+@endphp
 
 @section('content')
-  @php
-    $due = $counts['to_be_invoiced'] ?? null;
-    $over = $counts['payment_overdue'] ?? null;
-  @endphp
-  <x-page-header title="Invoices" :sub="($due->n ?? 0).' to invoice · '.($over->n ?? 0).' payment overdue'">
-    <a href="#report" class="btn white small" onclick="document.getElementById('report').showModal(); return false;">Monthly report</a>
-  </x-page-header>
-  <dialog id="report" class="sheet">
-    <form method="get" action="{{ route('accounts.report') }}" class="form">
-      <h2>Monthly report</h2>
-      <p class="muted" style="margin:0">Every billing line due in the month, as an Excel file (same columns as the Glide report).</p>
-      <label class="field">Month<input type="month" name="month" value="{{ today()->subMonthNoOverflow()->format('Y-m') }}" max="{{ today()->format('Y-m') }}" required></label>
-      <div class="form-actions plain">
-        <button class="btn ghost" type="button" onclick="this.closest('dialog').close()">Cancel</button>
-        <button class="btn" type="submit" onclick="setTimeout(() => this.closest('dialog').close(), 300)">Download</button>
-      </div>
-    </form>
-  </dialog>
-  <div class="section lift">
-    <form class="search card-search" action="{{ route('accounts') }}" role="search">
-      <input type="hidden" name="tab" value="{{ $tab }}">
-      <x-icon name="search" :size="18" color="var(--muted)" />
-      <input type="search" name="q" value="{{ $q }}" aria-label="Search invoices" placeholder="Unit, client, invoice or CN no.">
-    </form>
-    @if ($flagCount && ! $flagged)
-      <a class="notice flag-banner" href="{{ route('accounts', ['flagged' => 1]) }}"><strong>{{ $flagCount }} {{ Str::plural('invoice', $flagCount) }} to check</strong> after a machine swap. Tap to see {{ $flagCount === 1 ? 'it' : 'them' }} ›</a>
-    @endif
-    <nav class="seg-tabs" aria-label="Invoice lists">
-      @if ($flagged)<a href="{{ route('accounts', ['flagged' => 1]) }}" class="on flag-tab">To check <b>{{ $flagCount }}</b></a>@endif
-      @foreach (InvoiceLine::STAGES as $key => $label)
-        <a href="{{ route('accounts', ['tab' => $key, 'q' => $q ?: null]) }}" @class(['on' => ! $flagged && $tab === $key])>{{ $label }}@isset($counts[$key]) <b>{{ $counts[$key]->n }}</b>@endisset</a>
-      @endforeach
-    </nav>
+  <div class="acc-page">
+    <x-acc-head title="Invoices" desc="Rental billing to your clients.">
+      <a href="#report" class="btn small" onclick="document.getElementById('report').showModal(); return false;"><x-icon name="down" :size="16" color="#fff" />Monthly report</a>
+    </x-acc-head>
+    <dialog id="report" class="sheet">
+      <form method="get" action="{{ route('accounts.report') }}" class="form">
+        <h2>Monthly report</h2>
+        <p class="muted" style="margin:0">Every billing line due in the month, as an Excel file (same columns as the Glide report).</p>
+        <label class="field">Month<input type="month" name="month" value="{{ today()->subMonthNoOverflow()->format('Y-m') }}" max="{{ today()->format('Y-m') }}" required></label>
+        <div class="form-actions plain">
+          <button class="btn ghost" type="button" onclick="this.closest('dialog').close()">Cancel</button>
+          <button class="btn" type="submit" onclick="setTimeout(() => this.closest('dialog').close(), 300)">Download</button>
+        </div>
+      </form>
+    </dialog>
     <x-flash />
-    @if (! $flagged && isset($counts[$tab]))
-      <p class="muted" style="margin:0">Total RM {{ number_format((float) $counts[$tab]->total, 2) }}</p>
+    @if ($flagCount && ! $flagged)
+      <a class="notice flag-banner" href="{{ route('accounts', ['flagged' => 1]) }}"><strong>{{ $flagCount }} {{ Str::plural('invoice', $flagCount) }} to check</strong> after a machine swap or an end date change. Click to see {{ $flagCount === 1 ? 'it' : 'them' }} ›</a>
     @endif
-    <div class="table-wrap">
-      <table class="jobs">
-        <thead>
-          <tr><th>Unit</th><th>Client</th><th class="wide">Period</th><th class="wide">Invoice no.</th><th class="num">Amount (RM)</th><th class="wide">Job</th></tr>
-        </thead>
-        <tbody>
-          @forelse ($lines as $l)
-            @php
-              $stage = $l->stage;
-              $late = $stage === 'to_be_invoiced' && $l->due_date->lt(today());
-              $when = match ($stage) {
-                'to_be_invoiced' => $l->due_date->isToday() ? 'Due today' : 'Due '.\App\Models\RentalJob::day($l->due_date),
-                'payment_received' => 'Paid '.($l->payment_date ? \App\Models\RentalJob::day($l->payment_date) : ''),
-                default => $l->payment_due_date ? 'Pay by '.\App\Models\RentalJob::day($l->payment_due_date) : 'No payment term',
-              };
-            @endphp
-            <tr data-href="{{ route('accounts.show', $l->id) }}" @class(['due' => $late || $stage === 'payment_overdue', 'flagged' => $l->needsAttention()])>
-              <td class="nowrap"><a href="{{ route('accounts.show', $l->id) }}"><strong>{{ $l->machine_unit_id ?: '–' }}</strong></a></td>
-              <td class="client">{{ $l->client_name ?: '–' }}
-                <span class="narrow-chips">
-                  <span @class(['chip', 'orange' => $late || $stage === 'payment_overdue', 'green' => $stage === 'payment_received'])>{{ $when }}</span>
-                  @if ($l->credit_for_id)<span class="chip">Credit note {{ $l->cn_issued ? $l->cn_no : 'to issue' }}</span>@endif
-                  @if ($l->needsAttention())<span class="chip red">{{ str_contains((string) $l->flag_note, 'swapped') ? 'Machine swapped' : 'End date changed' }} · check</span>@endif
-                  @if (! $l->invoiced && $l->invoice_no)<span class="chip">Not issued · {{ $l->invoice_no }}</span>@endif
-                  @if ($l->cn_issued)<span class="chip grey">CN RM {{ number_format((float) $l->cn_amount, 2) }}</span>@endif
-                </span>
-              </td>
-              <td class="wide nowrap">{{ $l->period_start?->format('j M') }}@if ($l->period_end) – {{ \App\Models\RentalJob::day($l->period_end) }}@endif</td>
-              <td class="wide nowrap">{{ $l->invoice_no ?: '–' }}</td>
-              <td class="num nowrap"><strong>{{ number_format($l->amount(), 2) }}</strong></td>
-              <td class="wide muted nowrap">{{ $l->job ? $l->job->number() : '–' }}</td>
-            </tr>
-          @empty
-            <tr><td colspan="6" class="muted empty">Nothing here{{ $q ? ' for "'.$q.'"' : '' }}.</td></tr>
-          @endforelse
-        </tbody>
-      </table>
+
+    <div class="acc-card">
+      <x-acc-tabs route="accounts" :tabs="AccountsController::INVOICE_TABS" :current="$flagged ? null : $tab" :counts="$counts" :keep="$keep">
+        @if ($flagged)<a href="{{ route('accounts', ['flagged' => 1]) }}" class="on flag-tab">To check <b>{{ $flagCount }}</b></a>@endif
+      </x-acc-tabs>
+      <x-acc-filters route="accounts" :f="$f" :clients="$clients" :keep="['tab' => $tab, 'flagged' => $flagged ? 1 : null]" />
+      <x-acc-pager :page="$lines" :total="! $flagged && isset($counts[$tab]) ? $counts[$tab]->total : null" />
+      <div class="table-wrap flat">
+        <table class="jobs ledger">
+          <thead>
+            <tr><th>No.</th><th class="wide">Date</th><th>Client</th><th class="wide">Machine</th><th class="num">Amount (RM)</th><th class="num wide">Balance (RM)</th><th class="wide">Status</th><th class="wide act">Action</th></tr>
+          </thead>
+          <tbody>
+            @forelse ($lines as $l)
+              @php
+                $stage = $l->stage;
+                $late = $stage === 'to_be_invoiced' && $l->due_date->lt(today());
+                $when = match ($stage) {
+                  'to_be_invoiced' => $l->due_date->isToday() ? 'Due today' : 'Due '.\App\Models\RentalJob::day($l->due_date),
+                  'payment_received' => 'Paid '.($l->payment_date ? \App\Models\RentalJob::day($l->payment_date) : ''),
+                  default => $l->payment_due_date ? 'Pay by '.\App\Models\RentalJob::day($l->payment_due_date) : 'No payment term',
+                };
+                $st = match (true) {
+                  $stage === 'payment_received' => ['Paid', 'green'],
+                  $stage === 'payment_overdue' => ['Overdue', 'red'],
+                  $stage === 'pending_payment' => ['Awaiting payment', 'orange'],
+                  $late => ['To invoice', 'orange'],
+                  default => ['To invoice', 'blue'],
+                };
+              @endphp
+              <tr data-href="{{ route('accounts.show', $l->id) }}" @class(['due' => $late || $stage === 'payment_overdue', 'flagged' => $l->needsAttention()])>
+                <td class="nowrap"><a href="{{ route('accounts.show', $l->id) }}">{{ $l->invoice_no ?: '—' }}</a>@if (! $l->invoiced && $l->invoice_no)<small>not issued</small>@endif</td>
+                <td class="wide nowrap">{{ $day($l->invoiced ? ($l->invoice_date ?? $l->due_date) : $l->due_date) }}</td>
+                <td class="client">
+                  @if ($l->job?->client_id)<a href="{{ route('clients.show', $l->job->client_id) }}">{{ $l->client_name ?: '–' }}</a>@else{{ $l->client_name ?: '–' }}@endif
+                  <span class="narrow-chips">
+                    <span @class(['chip', 'only-narrow', 'orange' => $late || $stage === 'payment_overdue', 'green' => $stage === 'payment_received'])>{{ $l->machine_unit_id }} · {{ $when }}</span>
+                    @if ($l->credit_for_id)<span class="chip">Credit note {{ $l->cn_issued ? $l->cn_no : 'to issue' }}</span>@endif
+                    @if ($l->needsAttention())<span class="chip red">{{ str_contains((string) $l->flag_note, 'swapped') ? 'Machine swapped' : 'End date changed' }} · check</span>@endif
+                    @if (! $l->invoiced && $l->invoice_no)<span class="chip">Not issued · {{ $l->invoice_no }}</span>@endif
+                    @if ($l->cn_issued && ! $l->credit_for_id)<span class="chip grey">CN RM {{ number_format((float) $l->cn_amount, 2) }}</span>@endif
+                  </span>
+                </td>
+                <td class="wide nowrap">{{ $l->machine_unit_id ?: '–' }}<small>{{ $l->job ? $l->job->number() : '' }}</small></td>
+                <td class="num nowrap">{{ number_format($l->amount(), 2) }}</td>
+                <td class="num nowrap wide">{{ number_format($l->balance(), 2) }}</td>
+                <td class="wide nowrap"><span class="st {{ $st[1] }}">{{ $st[0] }}</span><small>{{ $when }}</small></td>
+                <td class="wide act"><a class="btn-view" href="{{ route('accounts.show', $l->id) }}">View</a></td>
+              </tr>
+            @empty
+              <tr><td colspan="8" class="muted empty">No data{{ $f['q'] ? ' for "'.$f['q'].'"' : '' }}.</td></tr>
+            @endforelse
+          </tbody>
+        </table>
+      </div>
+      @if ($lines->hasPages())<x-acc-pager :page="$lines" />@endif
     </div>
-    <script>
-      document.addEventListener('click', (e) => {
-        const row = e.target.closest('tr[data-href]');
-        if (row && !e.target.closest('a, button')) window.location = row.dataset.href;
-      });
-    </script>
-    @if ($lines->hasPages())
-      <nav class="pager">
-        @if ($lines->previousPageUrl())<a class="btn ghost" href="{{ $lines->previousPageUrl() }}">‹ Previous</a>@endif
-        <span class="muted">Page {{ $lines->currentPage() }} of {{ $lines->lastPage() }}</span>
-        @if ($lines->nextPageUrl())<a class="btn ghost" href="{{ $lines->nextPageUrl() }}">Next ›</a>@endif
-      </nav>
-    @endif
   </div>
+  @include('accounts._row-click')
 @endsection

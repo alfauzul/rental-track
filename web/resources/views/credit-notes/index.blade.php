@@ -1,66 +1,55 @@
 @extends('layouts.app', ['title' => 'Credit notes'])
-@php use App\Models\InvoiceLine; @endphp
+@php
+  use App\Models\InvoiceLine;
+  $day = fn ($d) => $d?->format('d/m/Y') ?? '–';
+  $keep = ['q' => $f['q'] ?: null, 'client' => $f['client'] ?: null, 'from' => $f['from'], 'to' => $f['to'], 'per' => $f['per'] !== 30 ? $f['per'] : null];
+@endphp
 
 @section('content')
-  <x-page-header title="Credit notes" :sub="$counts['to_issue']->n.' to issue · '.$counts['issued']->n.' issued'" />
-  <div class="section lift">
-    <form class="search card-search" action="{{ route('credit-notes') }}" role="search">
-      <input type="hidden" name="cn" value="{{ $cn }}">
-      <x-icon name="search" :size="18" color="var(--muted)" />
-      <input type="search" name="q" value="{{ $q }}" aria-label="Search credit notes" placeholder="Unit, client, invoice or CN no.">
-    </form>
-    <nav class="seg-tabs" aria-label="Credit note lists">
-      @foreach (InvoiceLine::CN_LISTS as $key => $label)
-        <a href="{{ route('credit-notes', ['cn' => $key, 'q' => $q ?: null]) }}" @class(['on' => $cn === $key])>{{ $label }} <b>{{ $counts[$key]->n }}</b></a>
-      @endforeach
-    </nav>
+  <div class="acc-page">
+    <x-acc-head title="Credit Notes" desc="Credit notes to your clients: to issue and issued." />
     <x-flash />
-    <p class="muted" style="margin:0">Total RM {{ number_format((float) $counts[$cn]->total, 2) }}</p>
-    <div class="table-wrap">
-      <table class="jobs">
-        <thead>
-          <tr><th>Unit</th><th>Client</th><th class="wide">CN no.</th><th class="wide">{{ $cn === 'issued' ? 'CN date' : 'Since' }}</th><th class="wide">For invoice</th><th class="num">CN (RM)</th><th class="wide">Job</th></tr>
-        </thead>
-        <tbody>
-          @forelse ($lines as $l)
-            @php
-              $since = $l->cn_date ?? $l->due_date;
-              $late = $cn === 'to_issue' && $since && $since->lt(today()->subDays(7));
-              $invNo = $l->credit_for_id ? ($creditedNos[$l->credit_for_id] ?? null) : $l->invoice_no;
-            @endphp
-            <tr data-href="{{ route('accounts.show', $l->id) }}" @class(['due' => $late, 'flagged' => $l->needsAttention()])>
-              <td class="nowrap"><a href="{{ route('accounts.show', $l->id) }}"><strong>{{ $l->machine_unit_id ?: '–' }}</strong></a></td>
-              <td class="client">{{ $l->client_name ?: '–' }}
-                <span class="narrow-chips">
-                  <span @class(['chip', 'green' => $cn === 'issued', 'orange' => $late])>{{ $l->cn_no ?: 'CN to issue' }}@if ($since) · {{ \App\Models\RentalJob::day($since) }}@endif</span>
-                  @if ($invNo)<span class="chip grey">{{ $invNo }}</span>@endif
-                  @if ($l->credit_for_id)<span class="chip">Early end</span>@endif
-                </span>
-              </td>
-              <td class="wide nowrap">{{ $l->cn_no ?: 'To issue' }}@if ($l->credit_for_id) <span class="chip">Early end</span>@endif</td>
-              <td class="wide nowrap">{{ $since ? \App\Models\RentalJob::day($since) : '–' }}</td>
-              <td class="wide nowrap">{{ $invNo ?: '–' }}</td>
-              <td class="num nowrap"><strong>{{ number_format($l->cnAmount(), 2) }}</strong></td>
-              <td class="wide muted nowrap">{{ $l->job ? $l->job->number() : '–' }}</td>
-            </tr>
-          @empty
-            <tr><td colspan="7" class="muted empty">No credit notes {{ $cn === 'issued' ? 'issued' : 'to issue' }}{{ $q ? ' for "'.$q.'"' : '' }}.</td></tr>
-          @endforelse
-        </tbody>
-      </table>
+    <div class="acc-card">
+      <x-acc-tabs route="credit-notes" param="cn" :tabs="InvoiceLine::CN_LISTS" :current="$cn" :counts="$counts" :keep="$keep" />
+      <x-acc-filters route="credit-notes" :f="$f" :clients="$clients" :keep="['cn' => $cn]" />
+      <x-acc-pager :page="$lines" :total="$counts[$cn]->total" />
+      <div class="table-wrap flat">
+        <table class="jobs ledger">
+          <thead>
+            <tr><th>No.</th><th class="wide">Date</th><th>Client</th><th class="wide">For invoice</th><th class="wide">Machine</th><th class="num">Amount (RM)</th><th class="wide">Status</th><th class="wide act">Action</th></tr>
+          </thead>
+          <tbody>
+            @forelse ($lines as $l)
+              @php
+                $issued = $l->credit_for_id ? (bool) $l->cn_no : $l->cn_issued;
+                $since = $l->cn_date ?? $l->due_date;
+                $late = ! $issued && $since && $since->lt(today()->subDays(7));
+                $invNo = $l->credit_for_id ? ($creditedNos[$l->credit_for_id] ?? null) : $l->invoice_no;
+              @endphp
+              <tr data-href="{{ route('accounts.show', $l->id) }}" @class(['due' => $late, 'flagged' => $l->needsAttention()])>
+                <td class="nowrap"><a href="{{ route('accounts.show', $l->id) }}">{{ $l->cn_no ?: '—' }}</a></td>
+                <td class="wide nowrap">{{ $day($since) }}</td>
+                <td class="client">
+                  @if ($l->job?->client_id)<a href="{{ route('clients.show', $l->job->client_id) }}">{{ $l->client_name ?: '–' }}</a>@else{{ $l->client_name ?: '–' }}@endif
+                  <span class="narrow-chips">
+                    <span @class(['chip', 'only-narrow', 'green' => $issued, 'orange' => ! $issued])>{{ $issued ? 'Issued' : 'To issue' }} · {{ $invNo ?: '–' }}</span>
+                    @if ($l->credit_for_id)<span class="chip">Early end</span>@endif
+                  </span>
+                </td>
+                <td class="wide nowrap">{{ $invNo ?: '–' }}</td>
+                <td class="wide nowrap">{{ $l->machine_unit_id ?: '–' }}<small>{{ $l->job ? $l->job->number() : '' }}</small></td>
+                <td class="num nowrap">{{ number_format($l->cnAmount(), 2) }}</td>
+                <td class="wide nowrap"><span class="st {{ $issued ? 'green' : 'orange' }}">{{ $issued ? 'Issued' : 'To issue' }}</span></td>
+                <td class="wide act"><a class="btn-view" href="{{ route('accounts.show', $l->id) }}">View</a></td>
+              </tr>
+            @empty
+              <tr><td colspan="8" class="muted empty">No data{{ $f['q'] ? ' for "'.$f['q'].'"' : '' }}.</td></tr>
+            @endforelse
+          </tbody>
+        </table>
+      </div>
+      @if ($lines->hasPages())<x-acc-pager :page="$lines" />@endif
     </div>
-    <script>
-      document.addEventListener('click', (e) => {
-        const row = e.target.closest('tr[data-href]');
-        if (row && !e.target.closest('a, button')) window.location = row.dataset.href;
-      });
-    </script>
-    @if ($lines->hasPages())
-      <nav class="pager">
-        @if ($lines->previousPageUrl())<a class="btn ghost" href="{{ $lines->previousPageUrl() }}">‹ Previous</a>@endif
-        <span class="muted">Page {{ $lines->currentPage() }} of {{ $lines->lastPage() }}</span>
-        @if ($lines->nextPageUrl())<a class="btn ghost" href="{{ $lines->nextPageUrl() }}">Next ›</a>@endif
-      </nav>
-    @endif
   </div>
+  @include('accounts._row-click')
 @endsection
