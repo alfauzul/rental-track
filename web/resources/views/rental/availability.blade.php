@@ -1,7 +1,7 @@
 @extends('layouts.app', ['title' => 'New rental job'])
 @php
   use App\Support\Availability;
-  $q = fn (array $extra) => route('rental.create', array_filter(['start' => $start->toDateString(), 'end' => $end->toDateString(), 'model' => $model, 'view' => $view === 'calendar' ? 'calendar' : null] + $extra));
+  $q = fn (array $extra) => route('rental.create', array_filter($extra + ['start' => $start->toDateString(), 'end' => $end->toDateString(), 'model' => $model, 'view' => $view === 'calendar' ? 'calendar' : null]));
   $days = $start->diffInDays($end);
   $counts = $rows->countBy('state');
 @endphp

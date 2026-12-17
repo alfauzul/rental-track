@@ -3,7 +3,7 @@
   use Carbon\CarbonImmutable;
   $days = $from->diffInDays($to) + 1;
   $today = CarbonImmutable::today();
-  $nav = fn (array $extra) => route('schedule', array_filter(['from' => $from->toDateString(), 'weeks' => $weeks, 'model' => $model, 'type' => $type, 'q' => $q, 'free' => $free ? 1 : null] + $extra, fn ($v) => $v !== null && $v !== ''));
+  $nav = fn (array $extra) => route('schedule', array_filter($extra + ['from' => $from->toDateString(), 'weeks' => $weeks, 'model' => $model, 'type' => $type, 'q' => $q, 'free' => $free ? 1 : null], fn ($v) => $v !== null && $v !== ''));
 @endphp
 
 @section('content')

@@ -193,6 +193,12 @@ class RentalAndMovesTest extends TestCase
             ->assertOk()->assertSee('class="g-period"', false)->assertSee($m->unit_id)->assertSee('Your rental period')->assertSee('view-toggle', false);
         $this->actingAs($sales)->get('/rental/new?'.http_build_query(['start' => today()->addDays(3)->toDateString(), 'end' => today()->addDays(8)->toDateString(), 'model' => $m->model]))
             ->assertOk()->assertDontSee('class="g-period"', false)->assertSee('On rental');
+        // Links on the page carry their own values: toggle, Book from, schedule Earlier/Later.
+        $list = $this->actingAs($sales)->get('/rental/new?'.http_build_query(['start' => today()->addDays(3)->toDateString(), 'end' => today()->addDays(8)->toDateString(), 'model' => $m->model]))->getContent();
+        $this->assertStringContainsString('view=calendar', $list);
+        $this->assertStringContainsString('start='.today()->addDays(9)->toDateString(), $list); // Book from the day after the gap job
+        $sched = $this->actingAs($sales)->get('/schedule?from='.today()->toDateString())->getContent();
+        $this->assertStringContainsString('from='.today()->startOfWeek()->addWeeks(4)->toDateString(), $sched);
     }
 
     public function test_rental_list_sorts_by_logged_date_and_columns_and_shows_pma(): void
