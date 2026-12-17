@@ -228,8 +228,9 @@ class RentalAndMovesTest extends TestCase
     {
         $sales = $this->person('sales');
         $m = $this->machine('DL', now()->subMonth()->toDateString());
-        $this->actingAs($sales)->post('/rental', $this->jobInput($m, ['start_date' => today()->addDays(5)->toDateString(), 'end_date' => today()->addDays(12)->toDateString(), 'sales_pic' => $sales->name]));
+        $this->actingAs($sales)->post('/rental', $this->jobInput($m, ['start_date' => today()->addDays(5)->toDateString(), 'end_date' => today()->addDays(12)->toDateString(), 'sales_pic' => 'Typed Name']));
         $job = RentalJob::latest('id')->first();
+        $this->assertSame($sales->name, $job->sales_pic); // the creator, whatever was typed
 
         // Check by machine ID.
         $this->actingAs($sales)->get('/rental/new?'.http_build_query(['start' => today()->addDays(20)->toDateString(), 'end' => today()->addDays(25)->toDateString(), 'unit' => $m->unit_id]))
@@ -246,8 +247,11 @@ class RentalAndMovesTest extends TestCase
         $this->actingAs($admin)->put("/rental/{$job->id}", $input);
         $this->assertSame('Someone Else', $job->fresh()->sales_pic);
 
-        // Upcoming: anyone with Rental edit can delete it; its planned moves go too.
+        // Upcoming: only its sales PIC can delete it; its planned moves go too.
         $this->actingAs($this->person('view_only'))->delete("/rental/{$job->id}")->assertForbidden();
+        $this->actingAs($admin)->get("/rental/{$job->id}/edit")->assertDontSee('Delete job');
+        $this->actingAs($admin)->delete("/rental/{$job->id}")->assertSessionHas('error');
+        $job->fresh()->update(['sales_pic' => $sales->name]);
         $this->actingAs($sales)->delete("/rental/{$job->id}")->assertRedirect('/rental?tab=upcoming');
         $this->assertNotNull($job->fresh()->deleted_at);
         $this->assertSame(0, Movement::live()->where('job_id', $job->id)->count());

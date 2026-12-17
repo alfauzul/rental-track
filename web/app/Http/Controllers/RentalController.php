@@ -157,14 +157,18 @@ class RentalController extends Controller
     }
 
     /**
-     * A job that hasn't started (upcoming or tentative) can be deleted by anyone with Rental edit
-     * access, the sales PIC included, as long as nothing has happened on it yet: no MOB done and
-     * no invoice recorded. Its planned MOB/DEMOB and billing lines go with it.
+     * Only the job's sales PIC can delete it (zul, 17 Dec), and only before it starts (upcoming,
+     * tentative or cancelled) with nothing done on it yet: no MOB done and no invoice recorded.
+     * Its planned MOB/DEMOB and billing lines go with it.
      */
-    public static function deleteBlocker(RentalJob $job): ?string
+    public static function deleteBlocker(RentalJob $job, ?Staff $me = null): ?string
     {
         if ($job->deleted_at) {
             return 'This job is already deleted.';
+        }
+        $pic = trim((string) $job->sales_pic);
+        if (! $me || $pic === '' || (strcasecmp($pic, trim($me->name)) !== 0 && strcasecmp($pic, (string) $me->email) !== 0)) {
+            return 'Only the sales PIC of this job ('.($pic ?: 'not set').') can delete it.';
         }
         if (! in_array($job->phase(), ['upcoming', 'tentative', 'cancelled'], true)) {
             return 'Only jobs that haven\'t started yet can be deleted.';
@@ -182,7 +186,7 @@ class RentalController extends Controller
     public function destroy(Request $request, RentalJob $job)
     {
         abort_if($job->deleted_at, 404);
-        if ($why = self::deleteBlocker($job)) {
+        if ($why = self::deleteBlocker($job, $request->user())) {
             return back()->with('error', $why);
         }
         $by = $request->user()->name;
@@ -315,6 +319,9 @@ class RentalController extends Controller
             if (! $request->user()->isAdmin()) {
                 $data['sales_pic'] = $job->sales_pic;
             }
+        } elseif (! $request->user()->isAdmin() || blank($data['sales_pic'] ?? null)) {
+            // A new job's sales PIC is whoever creates it; an admin may name someone else.
+            $data['sales_pic'] = $request->user()->name;
         }
 
         $machineChanged = (int) $job->machine_id !== (int) $data['machine_id'];

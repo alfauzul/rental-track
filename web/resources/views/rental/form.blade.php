@@ -77,14 +77,14 @@
         <label class="field">Status
           <select name="status">@foreach (RentalJob::STATUSES as $k => $l)<option value="{{ $k }}" @selected($v('status') === $k)>{{ $l }}</option>@endforeach</select>
         </label>
-        @if ($job->exists && ! auth()->user()->isAdmin())
+        @if (! auth()->user()->isAdmin())
           <div class="field">Sales PIC
-            <div class="date-lock">{{ $job->sales_pic ?: 'Not set' }}</div>
-            <small class="hint">Only an admin can change the sales PIC.</small>
+            <div class="date-lock">{{ $job->exists ? ($job->sales_pic ?: 'Not set') : auth()->user()->name }}</div>
+            <small class="hint">{{ $job->exists ? 'Only an admin can change the sales PIC.' : 'You, as the person creating this job.' }}</small>
           </div>
         @else
           <label class="field">Sales PIC
-            <input name="sales_pic" list="sales" value="{{ $v('sales_pic', auth()->user()->role === 'sales' ? auth()->user()->name : null) }}">
+            <input name="sales_pic" list="sales" value="{{ $v('sales_pic', auth()->user()->name) }}">
             <datalist id="sales">@foreach ($salesPics as $s)<option value="{{ $s }}">@endforeach</datalist>
           </label>
         @endif
@@ -105,7 +105,7 @@
       <label class="field">Notes<textarea name="remarks" rows="2">{{ $v('remarks') }}</textarea></label>
 
       <div class="form-actions">
-        @if ($job->exists && ! \App\Http\Controllers\RentalController::deleteBlocker($job))
+        @if ($job->exists && ! \App\Http\Controllers\RentalController::deleteBlocker($job, auth()->user()))
           <button class="btn ghost danger" type="submit" form="delete-job" style="margin-right:auto">Delete job</button>
         @endif
         <a class="btn ghost" href="{{ $job->exists ? route('rental.show', $job) : route('rental') }}">Cancel</a>
@@ -113,7 +113,7 @@
       </div>
     </form>
 
-    @if ($job->exists && ! \App\Http\Controllers\RentalController::deleteBlocker($job))
+    @if ($job->exists && ! \App\Http\Controllers\RentalController::deleteBlocker($job, auth()->user()))
       <form id="delete-job" method="post" action="{{ route('rental.destroy', $job) }}" onsubmit="return confirm('Delete {{ $job->number() }} ({{ $job->machine->unit_id ?? '' }})? Its planned MOB/DEMOB and billing lines are removed too.')">@csrf @method('DELETE')</form>
     @endif
     @if ($job->exists && ($canDates ?? false))
