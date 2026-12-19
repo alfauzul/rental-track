@@ -41,7 +41,7 @@
             <option value="">Choose a machine</option>
             @foreach ($machines as $m)
               @php $over = $m->serviceDue?->overdue; @endphp
-              <option value="{{ $m->id }}" @selected((int) $v('machine_id') === $m->id) data-model="{{ $m->model }}" data-key="{{ \App\Support\Analysis::modelKey($m->model) }}" data-cross="{{ $m->ownership === 'cross_rent' ? 1 : 0 }}">
+              <option value="{{ $m->id }}" @selected((int) $v('machine_id') === $m->id) data-model="{{ $m->model }}" data-key="{{ \App\Support\Analysis::modelKey($m->model) }}">
                 {{ $m->label() }}{{ $m->ownership === 'cross_rent' ? ' (cross rent)' : '' }}{{ $over ? ' – PM overdue' : '' }}
               </option>
             @endforeach
@@ -215,10 +215,6 @@
           use.disabled = rate === null;
         }
         document.getElementById('check-rates').addEventListener('click', () => {
-          const c = current();
-          const sel = form.querySelector('select[name=machine_id]');
-          const cross = sel && sel.selectedOptions[0] && sel.selectedOptions[0].dataset.cross === '1';
-          dlg.querySelector('input[name=rate_for][value=' + (cross ? 'partner' : 'end_user') + ']').checked = true;
           show();
           dlg.showModal();
         });
