@@ -104,7 +104,7 @@
         <div class="row" style="border-top:0;padding:0"><h2>Workshop tasks</h2><small class="muted">Open first, latest 8 @can('module', ['service', 'edit'])· <a class="link" href="{{ route('service.tasks', ['machine' => $machine->id]) }}">+ Task</a>@endcan</small></div>
         @forelse ($tasks as $t)
           <div class="row column">
-            <div><strong>{{ $t->item }}</strong> @if ($t->done)<span class="chip green">Done</span>@else<span class="chip red">Open</span>@endif</div>
+            <div>@can('module', 'service')<a class="link" href="{{ route('service.tasks.show', $t->id) }}"><strong>{{ $t->item }}</strong></a>@else<strong>{{ $t->item }}</strong>@endcan @if ($t->done)<span class="chip green">Done</span>@else<span class="chip red">Open</span>@endif</div>
             @if ($t->description)<small>{{ $t->description }}</small>@endif
             <small>{{ $t->added_by ?? '–' }}@if ($t->added_at) · {{ \Carbon\Carbon::parse($t->added_at)->format('j M Y') }}@endif @if ($t->done && $t->done_at) · done {{ \Carbon\Carbon::parse($t->done_at)->format('j M Y') }}@endif</small>
           </div>

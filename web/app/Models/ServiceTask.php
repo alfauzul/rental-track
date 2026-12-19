@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /** Workshop task on a machine (Glide "Status Service"). An open task puts the machine In service. */
 class ServiceTask extends Model
@@ -26,6 +27,17 @@ class ServiceTask extends Model
     public function job(): BelongsTo
     {
         return $this->belongsTo(RentalJob::class, 'job_id');
+    }
+
+    /** Progress notes, newest first. */
+    public function updates(): HasMany
+    {
+        return $this->hasMany(ServiceTaskUpdate::class, 'task_id')->whereNull('deleted_at')->orderByDesc('added_at')->orderByDesc('id');
+    }
+
+    public function latestUpdate(): \Illuminate\Database\Eloquent\Relations\HasOne
+    {
+        return $this->hasOne(ServiceTaskUpdate::class, 'task_id')->ofMany(['id' => 'max'], fn ($q) => $q->whereNull('deleted_at'));
     }
 
     public function scopeLive(Builder $q): Builder

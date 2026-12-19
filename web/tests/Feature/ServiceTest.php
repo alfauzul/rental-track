@@ -102,6 +102,64 @@ class ServiceTest extends TestCase
         $this->assertSame('ready', $state());
     }
 
+    public function test_workshop_task_opens_and_takes_updates(): void
+    {
+        $svc = $this->person('service');
+        $other = $this->person('service');
+        $viewer = $this->person('sales');
+        $m = $this->machine();
+        $m2 = $this->machine();
+        $this->actingAs($svc)->post('/service/tasks', ['machine_id' => $m->id, 'item' => 'Check boom hose leak'])
+            ->assertRedirect();
+        $task = ServiceTask::latest('id')->first();
+        $page = "/service/tasks/{$task->id}";
+        $this->actingAs($svc)->get('/service/tasks')->assertSee($page, false);
+        $this->actingAs($svc)->get($page)->assertOk()->assertSee('Check boom hose leak')->assertSee('No updates yet')->assertSee('Edit task');
+
+        // Edit the task itself.
+        $this->actingAs($svc)->put($page, ['machine_id' => $m2->id, 'item' => 'Replace boom hose', 'description' => 'Leak at fitting', 'target_date' => '2026-12-31'])
+            ->assertRedirect($page);
+        $task->refresh();
+        $this->assertSame('Replace boom hose', $task->item);
+        $this->assertSame($m2->id, (int) $task->machine_id);
+        $this->assertSame('2026-12-31', $task->target_date->toDateString());
+
+        // Updates: a note is needed when there is no photo; newest first; list shows the latest.
+        $this->actingAs($svc)->post("$page/updates", ['note' => ''])->assertSessionHasErrors('note');
+        $this->actingAs($svc)->post("$page/updates", ['note' => 'Hose ordered from supplier'])->assertRedirect($page);
+        $this->travel(1)->minutes();
+        $this->actingAs($other)->post("$page/updates", ['note' => 'Hose arrived'])->assertRedirect($page);
+        $this->actingAs($svc)->get($page)->assertSeeInOrder(['Hose arrived', 'Hose ordered from supplier']);
+        $this->actingAs($svc)->get('/service/tasks?q='.$m2->unit_id)->assertSee('2 updates')->assertSee('Hose arrived');
+
+        // Only the writer (or an admin) changes an update.
+        $mine = $task->updates()->where('note', 'Hose ordered from supplier')->first();
+        $this->actingAs($other)->put("$page/updates/{$mine->id}", ['note' => 'x'])->assertForbidden();
+        $this->actingAs($svc)->put("$page/updates/{$mine->id}", ['note' => 'Hose ordered (Hydraulic Sdn Bhd)'])->assertRedirect($page);
+        $this->assertSame('Hose ordered (Hydraulic Sdn Bhd)', $mine->fresh()->note);
+        $this->actingAs($svc)->delete("$page/updates/{$mine->id}")->assertRedirect($page);
+        $this->assertSame(1, $task->updates()->count());
+
+        // View-only people can open it but not change it.
+        $this->actingAs($viewer)->get($page)->assertOk()->assertSee('Hose arrived')->assertDontSee('Add an update')->assertDontSee('Edit task');
+        $this->actingAs($viewer)->post("$page/updates", ['note' => 'x'])->assertForbidden();
+
+        // Photos need Drive; without it the update is refused with a clear message.
+        $this->actingAs($svc)->post("$page/updates", ['note' => 'pic', 'photos' => [\Illuminate\Http\UploadedFile::fake()->image('a.jpg')]])
+            ->assertSessionHasErrors('photos');
+
+        // Mark done with a closing note, then reopen.
+        $this->actingAs($svc)->post("/service/tasks/{$task->id}/done", ['note' => 'Hose replaced, tested OK'])->assertRedirect();
+        $this->assertTrue($task->fresh()->done);
+        $this->actingAs($svc)->get($page)->assertSee('Done: Hose replaced, tested OK')->assertSee('Reopen task');
+        $this->actingAs($svc)->post("/service/tasks/{$task->id}/done")->assertRedirect();
+        $this->assertFalse($task->fresh()->done);
+
+        // Delete hides it.
+        $this->actingAs($svc)->delete($page)->assertRedirect('/service/tasks');
+        $this->actingAs($svc)->get($page)->assertNotFound();
+    }
+
     public function test_service_bar_and_new_pm_report(): void
     {
         $svc = $this->person('service');

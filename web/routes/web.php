@@ -134,6 +134,12 @@ Route::middleware('auth')->group(function () {
         Route::get('/service/tasks', [\App\Http\Controllers\ServiceController::class, 'tasks'])->name('service.tasks');
         Route::post('/service/tasks', [\App\Http\Controllers\ServiceController::class, 'storeTask'])->middleware('module:service,edit')->name('service.tasks.store');
         Route::post('/service/tasks/{task}/done', [\App\Http\Controllers\ServiceController::class, 'doneTask'])->middleware('module:service,edit')->name('service.tasks.done');
+        Route::get('/service/tasks/{task}', [\App\Http\Controllers\ServiceController::class, 'showTask'])->whereNumber('task')->name('service.tasks.show');
+        Route::put('/service/tasks/{task}', [\App\Http\Controllers\ServiceController::class, 'updateTask'])->middleware('module:service,edit')->name('service.tasks.update');
+        Route::delete('/service/tasks/{task}', [\App\Http\Controllers\ServiceController::class, 'destroyTask'])->middleware('module:service,edit')->name('service.tasks.destroy');
+        Route::post('/service/tasks/{task}/updates', [\App\Http\Controllers\ServiceController::class, 'addTaskUpdate'])->middleware('module:service,edit')->name('service.tasks.updates.store');
+        Route::put('/service/tasks/{task}/updates/{update}', [\App\Http\Controllers\ServiceController::class, 'editTaskUpdate'])->middleware('module:service,edit')->name('service.tasks.updates.update');
+        Route::delete('/service/tasks/{task}/updates/{update}', [\App\Http\Controllers\ServiceController::class, 'deleteTaskUpdate'])->middleware('module:service,edit')->name('service.tasks.updates.destroy');
         Route::get('/service/due', [\App\Http\Controllers\ServiceController::class, 'due'])->name('service.due');
         Route::get('/service/reports', [\App\Http\Controllers\ServiceController::class, 'reports'])->name('service.reports');
         Route::get('/service/pma', [\App\Http\Controllers\ServiceController::class, 'pma'])->name('service.pma');

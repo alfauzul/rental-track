@@ -10,10 +10,13 @@ use App\Models\MachineServiceDue;
 use App\Models\RentalJob;
 use App\Models\ServiceCall;
 use App\Models\ServiceTask;
+use App\Models\ServiceTaskUpdate;
+use App\Support\GoogleDrive;
 use App\Models\Staff;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Throwable;
 
 /** Service module, part 1: service calls, workshop tasks, PM due and the past reports. */
 class ServiceController extends Controller
@@ -222,7 +225,7 @@ class ServiceController extends Controller
     {
         $tab = array_key_exists($request->query('tab'), self::TASK_TABS) ? $request->query('tab') : 'open';
         $q = trim((string) $request->query('q'));
-        $tasks = ServiceTask::live()->with('machine', 'job.client')->where('done', $tab === 'done')
+        $tasks = ServiceTask::live()->with('machine', 'job.client', 'latestUpdate')->withCount('updates')->where('done', $tab === 'done')
             ->when($q !== '', function ($w) use ($q) {
                 $like = '%'.str_replace(['%', '_'], ['\%', '\_'], $q).'%';
                 $w->where(fn ($s) => $s->where('item', 'like', $like)->orWhere('description', 'like', $like)
@@ -242,17 +245,123 @@ class ServiceController extends Controller
             'description' => ['nullable', 'string', 'max:2000'],
             'target_date' => ['nullable', 'date'],
         ]);
-        ServiceTask::create($data + ['done' => false, 'added_by' => $request->user()->name, 'added_at' => now(),
+        $task = ServiceTask::create($data + ['done' => false, 'added_by' => $request->user()->name, 'added_at' => now(),
             'job_id' => $this->jobFor($data['machine_id'], now())]);
 
-        return back()->with('status', 'Task added. The machine shows as In service until the task is done.');
+        return redirect()->route('service.tasks.show', $task)
+            ->with('status', 'Task added. The machine shows as In service until the task is done. Add updates below as the work goes on.');
+    }
+
+    public function showTask(ServiceTask $task)
+    {
+        abort_if($task->deleted_at, 404);
+        $task->load('machine', 'job.client', 'updates');
+
+        return view('service.task', ['task' => $task, 'drive' => GoogleDrive::connected(),
+            'machines' => Machine::rentable()->orderBy('unit_id')->get(['id', 'unit_id', 'model'])]);
+    }
+
+    public function updateTask(Request $request, ServiceTask $task)
+    {
+        abort_if($task->deleted_at, 404);
+        $data = $request->validate([
+            'machine_id' => ['required', 'integer', Rule::exists('machines', 'id')],
+            'item' => ['required', 'string', 'max:255'],
+            'description' => ['nullable', 'string', 'max:2000'],
+            'target_date' => ['nullable', 'date'],
+        ]);
+        if ((int) $data['machine_id'] !== (int) $task->machine_id) {
+            $data['job_id'] = $this->jobFor($data['machine_id'], $task->added_at ?? now());
+        }
+        $task->update($data);
+
+        return redirect()->route('service.tasks.show', $task)->with('status', 'Task saved.');
+    }
+
+    public function destroyTask(ServiceTask $task)
+    {
+        abort_if($task->deleted_at, 404);
+        $task->update(['deleted_at' => now()]);
+
+        return redirect()->route('service.tasks')->with('status', 'Task deleted.');
+    }
+
+    public function addTaskUpdate(Request $request, ServiceTask $task)
+    {
+        abort_if($task->deleted_at, 404);
+        $data = $request->validate([
+            'note' => ['nullable', 'string', 'max:5000', 'required_without:photos'],
+            'photos' => ['nullable', 'array', 'max:6'],
+            'photos.*' => ['file', 'image', 'max:15360'],
+        ], ['note.required_without' => 'Write a note or add a photo.', 'photos.max' => 'Six photos at most per update.',
+            'photos.*.image' => 'Photos must be pictures (JPG or PNG).', 'photos.*.max' => 'A photo is too big (15 MB at most).']);
+        $files = $request->file('photos', []);
+        $ids = [];
+        if ($files) {
+            if (! GoogleDrive::connected()) {
+                return back()->withInput()->withErrors(['photos' => 'Google Drive is not connected, so photos cannot be saved. An admin can connect it under Settings > Google Drive.']);
+            }
+            try {
+                $folder = GoogleDrive::folder('Workshop tasks', GoogleDrive::machineFolder($task->machine->unit_id ?? 'No machine'));
+                foreach ($files as $i => $file) {
+                    $name = 'Task '.$task->id.' - '.now()->format('Ymd-His').'-'.($i + 1).'.'.($file->extension() ?: 'jpg');
+                    $ids[] = GoogleDrive::upload($file, $name, $folder);
+                }
+            } catch (Throwable $e) {
+                report($e);
+
+                return back()->withInput()->withErrors(['photos' => 'Google Drive did not take the photos: '.$e->getMessage()]);
+            }
+        }
+        $task->updates()->create(['note' => $data['note'] ?? null, 'photo_ids' => $ids ?: null,
+            'added_by' => $request->user()->name, 'added_at' => now()]);
+
+        return redirect()->route('service.tasks.show', $task)->with('status', 'Update added.');
+    }
+
+    public function editTaskUpdate(Request $request, ServiceTask $task, ServiceTaskUpdate $update)
+    {
+        $this->ownUpdate($request, $task, $update);
+        $data = $request->validate(['note' => ['nullable', 'string', 'max:5000']]);
+        abort_if(blank($data['note'] ?? null) && ! $update->photo_ids, 422, 'An update needs a note or a photo.');
+        $update->update(['note' => $data['note'] ?? null, 'edited_by' => $request->user()->name, 'edited_at' => now()]);
+
+        return redirect()->route('service.tasks.show', $task)->with('status', 'Update saved.');
+    }
+
+    public function deleteTaskUpdate(Request $request, ServiceTask $task, ServiceTaskUpdate $update)
+    {
+        $this->ownUpdate($request, $task, $update);
+        foreach ($update->photo_ids ?? [] as $id) {
+            try {
+                GoogleDrive::connected() && GoogleDrive::trash($id);
+            } catch (Throwable $e) {
+                report($e);
+            }
+        }
+        $update->update(['deleted_at' => now()]);
+
+        return redirect()->route('service.tasks.show', $task)->with('status', 'Update removed.');
+    }
+
+    /** An update can be changed by the person who wrote it, or by an admin. */
+    private function ownUpdate(Request $request, ServiceTask $task, ServiceTaskUpdate $update): void
+    {
+        abort_if($task->deleted_at || $update->deleted_at || (int) $update->task_id !== (int) $task->id, 404);
+        abort_unless($update->added_by === $request->user()->name || $request->user()->isAdmin(), 403);
     }
 
     public function doneTask(Request $request, ServiceTask $task)
     {
         abort_if($task->deleted_at, 404);
         $done = ! $task->done;
+        $request->validate(['note' => ['nullable', 'string', 'max:5000']]);
         $task->update(['done' => $done, 'done_by' => $done ? $request->user()->name : null, 'done_at' => $done ? now() : null]);
+        $note = trim((string) $request->input('note'));
+        if ($note !== '' || ! $done) {
+            $task->updates()->create(['note' => $done ? 'Done: '.$note : 'Reopened'.($note !== '' ? ': '.$note : ''),
+                'added_by' => $request->user()->name, 'added_at' => now()]);
+        }
 
         return back()->with('status', $done ? 'Task done.' : 'Task reopened.');
     }

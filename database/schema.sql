@@ -399,6 +399,19 @@ CREATE TABLE service_tasks (               -- workshop to-do and findings (was "
   FOREIGN KEY (machine_id) REFERENCES machines (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Progress notes on a workshop task (update-50).
+CREATE TABLE service_task_updates (
+  id         BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  task_id    BIGINT UNSIGNED NOT NULL,
+  note       TEXT,
+  photo_ids  TEXT,                       -- JSON list of Google Drive file ids
+  added_by   VARCHAR(255), added_at DATETIME,
+  edited_by  VARCHAR(255), edited_at DATETIME,
+  deleted_at DATETIME,
+  KEY service_task_updates_task (task_id, added_at),
+  FOREIGN KEY (task_id) REFERENCES service_tasks (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- One row per inspection report (PM-B-xxxx boom, PM-S-xxxx scissor).
 CREATE TABLE inspection_reports (
   id              BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
