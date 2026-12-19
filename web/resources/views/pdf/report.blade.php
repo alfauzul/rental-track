@@ -2,7 +2,8 @@
   use App\Http\Controllers\ServiceController;
   use App\Support\Checklists;
   $boom = $type === 'boom_lift';
-  $title = $boom ? 'BOOM LIFTS INSPECTION REPORT' : 'SCISSOR LIFTS INSPECTION REPORT';
+  $title = Checklists::TITLES[$type];
+  $scissor = $type === 'scissor_lift';
   $kinds = ['pm' => 'Preventive Maintenance', 'pdi' => 'Pre-Delivery Inspection', 'receiving' => 'Receiving Inspection', 'others' => 'Others'];
   $g = (array) $r->general_checks;
   $yn = fn ($item, $want) => ($g[$item] ?? null) === $want ? '✓' : (($g[$item] ?? null) === 'N/A' && $want === 'No' ? 'NA' : '');
@@ -150,14 +151,14 @@
   <thead><tr><th colspan="3" style="text-align:left">TYPE OF INSPECTION</th><th class="res">RESULTS</th></tr></thead>
   @foreach ($sections as $section => $items)
     @php $sn = array_search($section, array_keys($sections), true) + 1; @endphp
-    <tr class="sec"><td class="no">{{ $boom ? $sn : '' }}</td><td colspan="3">{{ $secNames[$section] }}@if ($section === 'service_maintenance' && $r->kind === 'receiving') <span class="muted" style="font-weight:normal">(not part of a receiving inspection)</span>@endif</td></tr>
+    <tr class="sec"><td class="no">{{ $scissor ? '' : $sn }}</td><td colspan="3">{{ $secNames[$section] }}@if ($section === 'service_maintenance' && $r->kind === 'receiving' && $type !== 'awp') <span class="muted" style="font-weight:normal">(not part of a receiving inspection)</span>@endif</td></tr>
     @if ($section === 'function_test')
       @php $groups = collect($items)->groupBy('group'); $gi = 0; @endphp
       @foreach ($groups as $group => $gItems)
         @php $gi++; @endphp
         @foreach ($gItems as $k => $it)
           <tr>
-            @if ($k === 0)<td class="no" rowspan="{{ $gItems->count() }}">{{ $boom ? $sn.'.'.$gi : $it['no'] }}</td><td rowspan="{{ $gItems->count() }}" style="width:22%">{{ $group }}</td>@endif
+            @if ($k === 0)<td class="no" rowspan="{{ $gItems->count() }}">{{ $scissor ? $it['no'] : $sn.'.'.$gi }}</td><td rowspan="{{ $gItems->count() }}" style="width:22%">{{ $group }}</td>@endif
             <td>{{ $it['label'] }}</td><td class="res">{{ $results[$section][$it['key']] ?? '' }}</td>
           </tr>
         @endforeach
@@ -179,7 +180,12 @@
         </tr>
       @endforeach
     @else
+      @php $mg = null; @endphp
       @foreach ($items as $it)
+        @if ($it['group'] && $it['group'] !== $mg)
+          @php $mg = $it['group']; @endphp
+          <tr><td></td><td colspan="3" style="font-weight:bold;background:#f6f6f6">{{ $mg }}</td></tr>
+        @endif
         <tr><td class="no">{{ $it['no'] }}</td><td colspan="2">{{ $it['label'] }}</td><td class="res">{{ $results[$section][$it['key']] ?? '' }}</td></tr>
       @endforeach
     @endif
@@ -196,7 +202,7 @@
   @endphp
   <table class="grid ph {{ $cols === 4 ? 'ph4' : '' }} keep" style="margin-top:-0.6pt">
     @if ($loop->first)<tr><td colspan="{{ $cols + 1 }}" style="text-align:left;font-weight:bold;border:none;padding:0 0 3pt">PHOTOS</td></tr>@endif
-    <tr><td class="no" rowspan="{{ count($chunks) * 2 + 1 }}">{{ $boom ? '' : $photoNo }}</td><td colspan="{{ $cols }}" style="text-align:left;background:#f2f2f2">{{ $group === 'Machine overall view' ? 'Machine Overal View' : $group }}</td></tr>
+    <tr><td class="no" rowspan="{{ count($chunks) * 2 + 1 }}">{{ $scissor ? $photoNo : '' }}</td><td colspan="{{ $cols }}" style="text-align:left;background:#f2f2f2">{{ $group === 'Machine overall view' ? 'Machine Overal View' : $group }}</td></tr>
     @foreach ($chunks as $chunk)
       <tr>@foreach ($chunk as $code => $label)<td style="width:{{ 100 / $cols }}%">{{ $label }}</td>@endforeach @for ($i = count($chunk); $i < $cols; $i++)<td></td>@endfor</tr>
       <tr>@foreach ($chunk as $code => $label)<td style="height:{{ $cols === 4 ? 38 : 54 }}mm;vertical-align:middle">@if ($ph = $photos[$code][0] ?? null)<img src="{{ $ph['src'] }}" alt="">@else<span class="muted">blank</span>@endif</td>@endforeach @for ($i = count($chunk); $i < $cols; $i++)<td></td>@endfor</tr>

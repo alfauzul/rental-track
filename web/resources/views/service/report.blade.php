@@ -53,7 +53,7 @@
       <div class="panel" style="margin-top:14px">
         <h2>Checklist</h2>
         @php
-          $level = Checklists::level($report->kind, $report->inspection_type);
+          $level = Checklists::level($report->kind, $report->inspection_type, $report->machine_type);
           $mark = ['pass' => ['✓', 'green'], 'fail' => ['✕', 'red'], 'na' => ['NA', 'grey']];
         @endphp
         <div class="cl-view">

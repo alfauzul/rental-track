@@ -75,12 +75,12 @@ class ServiceReportController extends Controller
         $machine = Machine::findOrFail($data['machine_id']);
 
         $report = DB::transaction(function () use ($data, $machine, $request) {
-            $prefix = $machine->machine_type === 'boom_lift' ? 'PM-B-' : ($machine->machine_type === 'scissor_lift' ? 'PM-S-' : 'PM-O-');
+            $prefix = Checklists::PREFIX[$machine->machine_type] ?? 'PM-O-';
             $last = InspectionReport::where('report_no', 'like', $prefix.'%')->lockForUpdate()
                 ->selectRaw('max(cast(substring(report_no, ?) as unsigned)) n', [strlen($prefix) + 1])->value('n');
             $report = InspectionReport::create([
                 'report_no' => $prefix.str_pad((string) ((int) $last + 1), 4, '0', STR_PAD_LEFT),
-                'machine_id' => $machine->id, 'machine_type' => in_array($machine->machine_type, ['boom_lift', 'scissor_lift'], true) ? $machine->machine_type : 'other',
+                'machine_id' => $machine->id, 'machine_type' => Checklists::supports($machine->machine_type) ? $machine->machine_type : 'other',
                 'kind' => $data['kind'], 'status' => 'draft', 'report_date' => $data['report_date'], 'inspected_by_email' => $request->user()->email,
             ]);
             $this->fill($report, $data, $request, $machine);

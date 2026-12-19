@@ -18,7 +18,7 @@
       <label class="field">From<input type="date" name="from" value="{{ $f['from'] }}"></label>
       <label class="field">To<input type="date" name="to" value="{{ $f['to'] }}"></label>
       <label class="field">Type
-        <select name="type"><option value="">Boom and scissor</option><option value="boom_lift" @selected(request('type') === 'boom_lift')>Boom lift</option><option value="scissor_lift" @selected(request('type') === 'scissor_lift')>Scissor lift</option></select>
+        <select name="type"><option value="">All types</option><option value="awp" @selected(request('type') === 'awp')>AWP</option><option value="boom_lift" @selected(request('type') === 'boom_lift')>Boom lift</option><option value="scissor_lift" @selected(request('type') === 'scissor_lift')>Scissor lift</option></select>
       </label>
       <label class="field">Status
         <select name="status"><option value="">All</option><option value="draft" @selected(request('status') === 'draft')>Draft</option><option value="completed" @selected(request('status') === 'completed')>Completed</option></select>

@@ -8,7 +8,7 @@
   $title = $editing ? $report->report_no.' · '.($report->machine->unit_id ?? '') : 'New '.$names[$report->kind];
   $general = (array) $report->general_checks;
   $partsOther = collect($parts)->filter(fn ($p) => str_starts_with($p, 'Others: '))->map(fn ($p) => substr($p, 8))->implode("\n");
-  $types = $editing ? [$report->machine_type] : ['boom_lift', 'scissor_lift'];
+  $types = $editing ? [$report->machine_type] : array_keys(Checklists::PREFIX);
 @endphp
 @extends('layouts.app', ['title' => $title])
 
@@ -78,7 +78,7 @@
         </div>
       </div>
 
-      @if (! $editing)<p class="notice" id="pick-machine">Choose the machine to see its checklist (boom and scissor lifts have their own).</p>@endif
+      @if (! $editing)<p class="notice" id="pick-machine">Choose the machine to see its checklist (boom, scissor and AWP each have their own).</p>@endif
       @foreach ($types as $t)
         @if (Checklists::supports($t))
           <div class="cl-wrap" data-type="{{ $t }}" @if (! $editing) hidden @endif>
@@ -176,7 +176,7 @@
 
       // Same rule as App\Support\Checklists::level().
       const level = () => {
-        if (kind === 'receiving') return 0;
+        if (kind === 'receiving') return active()?.dataset.type === 'awp' ? 1 : 0;
         const t = (interval?.value || '').toLowerCase();
         if (kind === 'pdi') return 1;
         if (t.includes('1000') || t.startsWith('annually')) return 4;
@@ -215,7 +215,7 @@
           w.hidden = !on;
           w.querySelector('fieldset').disabled = !on;
         });
-        document.getElementById('pick-machine').hidden = type === 'boom_lift' || type === 'scissor_lift';
+        document.getElementById('pick-machine').hidden = ['boom_lift', 'scissor_lift', 'awp'].includes(type);
         document.querySelectorAll('.boom-only').forEach((b) => { b.hidden = type !== 'boom_lift'; });
         const j = jobs[sel.value], c = document.getElementById('rep-customer'), s = document.getElementById('rep-site');
         if (j) { if (!c.value) c.value = j.customer; if (!s.value) s.value = j.site; }

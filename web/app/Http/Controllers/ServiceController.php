@@ -292,7 +292,7 @@ class ServiceController extends Controller
         $reports = InspectionReport::live()->with('machine')
             ->when($kind, fn ($w) => $w->where('kind', $kind))
             ->when(in_array($request->query('status'), ['draft', 'completed'], true), fn ($w) => $w->where('status', $request->query('status')))
-            ->when($request->query('type') === 'boom_lift' || $request->query('type') === 'scissor_lift', fn ($w) => $w->where('machine_type', $request->query('type')))
+            ->when(in_array($request->query('type'), ['boom_lift', 'scissor_lift', 'awp'], true), fn ($w) => $w->where('machine_type', $request->query('type')))
             ->tap(fn ($w) => $this->applyFilters($w, ['q' => ''] + $f, 'date(report_date)', [], 'customer'))
             ->when($f['q'] !== '', function ($w) use ($f) {
                 $like = '%'.str_replace(['%', '_'], ['\%', '\_'], $f['q']).'%';

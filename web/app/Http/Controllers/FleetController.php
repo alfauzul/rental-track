@@ -16,7 +16,7 @@ class FleetController extends Controller
 {
     public const TABS = ['all' => 'All active', 'ready' => 'Rental ready', 'rented' => 'On rental', 'service' => 'In service', 'inactive' => 'Inactive'];
 
-    public const TYPES = ['boom_lift' => 'Boom lift', 'scissor_lift' => 'Scissor lift', 'other' => 'Other'];
+    public const TYPES = ['boom_lift' => 'Boom lift', 'scissor_lift' => 'Scissor lift', 'awp' => 'AWP (mast lift)', 'other' => 'Other'];
 
     public const OWNERSHIP = ['own_fleet' => 'Own fleet', 'cross_rent' => 'Cross rent'];
 

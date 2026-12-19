@@ -14,7 +14,7 @@ class ScheduleController extends Controller
 {
     public const WEEKS = [4, 8, 12];
 
-    public const TYPES = ['boom_lift' => 'Boom lift', 'scissor_lift' => 'Scissor lift', 'other' => 'Other'];
+    public const TYPES = ['boom_lift' => 'Boom lift', 'scissor_lift' => 'Scissor lift', 'awp' => 'AWP (mast lift)', 'other' => 'Other'];
 
     public function index(Request $request)
     {

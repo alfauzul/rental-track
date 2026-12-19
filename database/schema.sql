@@ -96,7 +96,7 @@ CREATE TABLE machines (
   unit_id          VARCHAR(190) NOT NULL UNIQUE,      -- e.g. EB48-45E
   model            VARCHAR(255),                      -- e.g. Z-45/25J DC
   serial_no        VARCHAR(255),
-  machine_type     ENUM('boom_lift','scissor_lift','other') NOT NULL DEFAULT 'other',
+  machine_type     ENUM('boom_lift','scissor_lift','awp','other') NOT NULL DEFAULT 'other',
   boom_type        VARCHAR(255),                      -- IC / DC
   ownership        ENUM('own_fleet','cross_rent') NOT NULL DEFAULT 'own_fleet',
   depot_id         BIGINT UNSIGNED,
@@ -123,7 +123,7 @@ CREATE TABLE machines (
 CREATE TABLE rate_card (
   id            BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   model         VARCHAR(255) NOT NULL,
-  machine_type  ENUM('boom_lift','scissor_lift','other'),
+  machine_type  ENUM('boom_lift','scissor_lift','awp','other'),
   ownership     ENUM('own_fleet','cross_rent') NOT NULL DEFAULT 'own_fleet',
   monthly_rate  DECIMAL(12,2), monthly_cross_rent DECIMAL(12,2),
   weekly_rate   DECIMAL(12,2), weekly_cross_rent  DECIMAL(12,2),
@@ -402,7 +402,7 @@ CREATE TABLE inspection_reports (
   report_no       VARCHAR(20) NOT NULL UNIQUE,
   machine_id      BIGINT UNSIGNED,
   job_id          BIGINT UNSIGNED,
-  machine_type    ENUM('boom_lift','scissor_lift','other') NOT NULL,
+  machine_type    ENUM('boom_lift','scissor_lift','awp','other') NOT NULL,
   kind            ENUM('pm','pdi','receiving','others') NOT NULL DEFAULT 'pm',
   status          ENUM('draft','completed') NOT NULL DEFAULT 'completed', -- drafts can be resumed (update-44)
   completed_at    DATETIME,

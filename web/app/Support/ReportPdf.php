@@ -16,7 +16,7 @@ class ReportPdf
         $report->loadMissing('machine', 'photos');
         $type = $report->machine_type;
         $sections = Checklists::sections($type);
-        $level = Checklists::level($report->kind, $report->inspection_type);
+        $level = Checklists::level($report->kind, $report->inspection_type, $type);
         $answers = $report->answers();
 
         // Result per item as printed: ✓ / ✕ / NA, a value (tire type), "-" when not part of this inspection.
@@ -49,7 +49,7 @@ class ReportPdf
             'parts' => $report->parts(), 'photos' => $photos, 'slots' => Checklists::photoGroups($type),
             'sigInspected' => $sig($report->inspected_signature_url), 'sigChecked' => $sig($report->checked_signature_url),
             'logo' => $asset('logo.png'),
-            'drawing' => $asset($type === 'boom_lift' ? 'boom-sides.png' : 'scissor-sides.png'),
+            'drawing' => $asset(['boom_lift' => 'boom-sides.png', 'scissor_lift' => 'scissor-sides.png', 'awp' => 'awp.png'][$type]),
             'drawing2' => $type === 'boom_lift' ? $asset('boom-front.png') : null,
         ])->render();
 
