@@ -133,6 +133,7 @@ Route::middleware('auth')->group(function () {
         Route::post('/service/calls/{call}/close', [\App\Http\Controllers\ServiceController::class, 'close'])->middleware('module:service,edit')->name('service.calls.close');
         Route::post('/service/calls/{call}/reopen', [\App\Http\Controllers\ServiceController::class, 'reopen'])->middleware('module:service,edit')->name('service.calls.reopen');
         Route::get('/service/tasks', [\App\Http\Controllers\ServiceController::class, 'tasks'])->name('service.tasks');
+        Route::get('/service/tasks/new', [\App\Http\Controllers\ServiceController::class, 'createTask'])->middleware('module:service,edit')->name('service.tasks.create');
         Route::post('/service/tasks', [\App\Http\Controllers\ServiceController::class, 'storeTask'])->middleware('module:service,edit')->name('service.tasks.store');
         Route::post('/service/tasks/{task}/done', [\App\Http\Controllers\ServiceController::class, 'doneTask'])->middleware('module:service,edit')->name('service.tasks.done');
         Route::get('/service/tasks/{task}', [\App\Http\Controllers\ServiceController::class, 'showTask'])->whereNumber('task')->name('service.tasks.show');

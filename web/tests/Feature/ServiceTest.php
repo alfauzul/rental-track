@@ -113,7 +113,16 @@ class ServiceTest extends TestCase
             ->assertRedirect();
         $task = ServiceTask::latest('id')->first();
         $page = "/service/tasks/{$task->id}";
-        $this->actingAs($svc)->get('/service/tasks')->assertSee($page, false);
+        $this->actingAs($svc)->get('/service/tasks')->assertSee($page, false)->assertSee('/service/tasks/new', false)->assertDontSee('Add a task');
+        $this->actingAs($svc)->get('/service/tasks/new?machine='.$m->id)->assertOk()->assertSee('New workshop task');
+        $this->actingAs($viewer)->get('/service/tasks/new')->assertForbidden();
+        // Machine filter and sorting.
+        $this->actingAs($svc)->get('/service/tasks?machine='.$m->id)->assertSee('Check boom hose leak')->assertSee('Open <b>1</b>', false);
+        $this->actingAs($svc)->get('/service/tasks?machine='.$m2->id)->assertDontSee('Check boom hose leak');
+        foreach (['unit', 'task', 'job', 'added', 'target'] as $k) {
+            $this->actingAs($svc)->get("/service/tasks?sort=$k&dir=desc")->assertOk();
+            $this->actingAs($svc)->get("/service/tasks?tab=done&sort=$k&dir=asc")->assertOk();
+        }
         $this->actingAs($svc)->get($page)->assertOk()->assertSee('Check boom hose leak')->assertSee('No updates yet')->assertSee('Edit task');
 
         // Edit the task itself.

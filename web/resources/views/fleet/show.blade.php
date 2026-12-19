@@ -101,7 +101,7 @@
 
     <div class="grid-2">
       <div class="panel">
-        <div class="row" style="border-top:0;padding:0"><h2>Workshop tasks</h2><small class="muted">Open first, latest 8 @can('module', ['service', 'edit'])· <a class="link" href="{{ route('service.tasks', ['machine' => $machine->id]) }}">+ Task</a>@endcan</small></div>
+        <div class="row" style="border-top:0;padding:0"><h2>Workshop tasks</h2><small class="muted">Open first, latest 8 @can('module', ['service', 'edit'])· <a class="link" href="{{ route('service.tasks.create', ['machine' => $machine->id]) }}">+ Task</a>@endcan</small></div>
         @forelse ($tasks as $t)
           <div class="row column">
             <div>@can('module', 'service')<a class="link" href="{{ route('service.tasks.show', $t->id) }}"><strong>{{ $t->item }}</strong></a>@else<strong>{{ $t->item }}</strong>@endcan @if ($t->done)<span class="chip green">Done</span>@else<span class="chip red">Open</span>@endif</div>

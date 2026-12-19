@@ -2,68 +2,96 @@
 @php use App\Http\Controllers\ServiceController; @endphp
 
 @section('content')
-  <style>table.jobs td .last-update { display: block; color: var(--muted); font-size: 12px; max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }</style>
-  <x-page-header title="Workshop tasks" sub="An open task shows the machine as In service" :back="route('home')" />
+  <style>
+    table.jobs td.task-cell { white-space: normal; min-width: 170px; max-width: 460px; }
+    table.jobs td.task-cell small, table.jobs td .last-update { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    table.jobs td .last-update { color: var(--muted); font-size: 12px; margin-top: 2px; }
+    .panel.task-tools { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; align-items: end; flex-direction: unset; }
+    .task-tools .field { margin: 0; }
+    #task-results.loading { opacity: .55; transition: opacity .15s; }
+  </style>
+  <x-page-header title="Workshop tasks" sub="An open task shows the machine as In service" :back="route('home')">
+    @can('module', ['service', 'edit'])<a href="{{ route('service.tasks.create', array_filter(['machine' => $machine])) }}" class="btn white">+ Add task</a>@endcan
+  </x-page-header>
   <div class="section lift">
-    @can('module', ['service', 'edit'])
-      <form method="post" action="{{ route('service.tasks.store') }}" class="panel form" novalidate>
-        @csrf
-        <h2>Add a task</h2>
-        <div class="field-grid">
-          <label class="field">Machine
-            <select name="machine_id" required><option value="">Choose a machine</option>
-              @foreach ($machines as $m)<option value="{{ $m->id }}" @selected((int) old('machine_id', request('machine')) === $m->id)>{{ $m->unit_id }}{{ $m->model ? ' · '.$m->model : '' }}</option>@endforeach
-            </select>
-          </label>
-          <label class="field">Task<input name="item" value="{{ old('item') }}" required placeholder="e.g. Replace hydraulic hose"></label>
-          <label class="field">Target date<input type="date" name="target_date" value="{{ old('target_date') }}"></label>
-        </div>
-        <label class="field">Details<textarea name="description" rows="2">{{ old('description') }}</textarea></label>
-        <div class="form-actions plain"><button class="btn" type="submit">Add task</button></div>
-      </form>
-    @endcan
-    <form method="get" action="{{ route('service.tasks') }}" class="panel g-tools" style="margin-top:14px">
-      @if ($tab !== 'open')<input type="hidden" name="tab" value="{{ $tab }}">@endif
-      <label class="field">Search<input type="search" name="q" value="{{ $q }}" placeholder="Machine or task" autocomplete="off"></label>
-      <button class="btn small" type="submit">Search</button>
+    <form method="get" action="{{ route('service.tasks') }}" class="panel task-tools" id="task-filter">
+      <input type="hidden" name="tab" value="{{ $tab === 'open' ? '' : $tab }}">
+      @if (request('sort'))<input type="hidden" name="sort" value="{{ request('sort') }}"><input type="hidden" name="dir" value="{{ request('dir') }}">@endif
+      <label class="field">Search<input type="search" name="q" value="{{ $q }}" placeholder="Machine, model or task" autocomplete="off"></label>
+      <label class="field">Machine
+        <select name="machine">
+          <option value="">All machines</option>
+          @foreach ($machines as $m)<option value="{{ $m->id }}" @selected($machine === $m->id)>{{ $m->unit_id }}{{ $m->model ? ' · '.$m->model : '' }}</option>@endforeach
+        </select>
+      </label>
+      <noscript><button class="btn small" type="submit">Search</button></noscript>
     </form>
-    <nav class="seg-tabs" style="margin-top:14px">
-      @foreach (ServiceController::TASK_TABS as $key => $label)
-        <a href="{{ route('service.tasks', array_filter(['tab' => $key === 'open' ? null : $key, 'q' => $q ?: null])) }}" @class(['on' => $tab === $key])>{{ $label }} <b>{{ $counts[$key] }}</b></a>
-      @endforeach
-    </nav>
     <x-flash />
-    <div class="table-wrap">
-      <table class="jobs">
-        <thead><tr><th>Machine</th><th>Task</th><th class="wide">Rental job</th><th>Added</th><th>{{ $tab === 'done' ? 'Done' : 'Target' }}</th><th></th></tr></thead>
-        <tbody>
-          @forelse ($tasks as $t)
-            <tr data-href="{{ route('service.tasks.show', $t) }}">
-              <td class="nowrap">@if ($t->machine)<a href="{{ route('fleet.show', $t->machine) }}"><strong>{{ $t->machine->unit_id }}</strong></a><small>{{ $t->machine->model }}</small>@else – @endif</td>
-              <td><a href="{{ route('service.tasks.show', $t) }}"><strong>{{ $t->item }}</strong></a>@if ($t->description)<small>{{ $t->description }}</small>@endif
-                @if ($t->latestUpdate)<span class="last-update">{{ $t->updates_count }} {{ Str::plural('update', $t->updates_count) }} · latest {{ $t->latestUpdate->added_at?->format('j M') }}: {{ $t->latestUpdate->note ?: 'photos' }}</span>@endif</td>
-              <td class="wide nowrap">@if ($t->job)<a class="link" href="{{ route('rental.show', $t->job) }}">{{ $t->job->number() }}</a><small>{{ $t->job->client->name ?? '' }}</small>@else – @endif</td>
-              <td class="nowrap">{{ $t->added_at?->format('j M Y') ?? '–' }}<small>{{ $t->added_by }}</small></td>
-              <td class="nowrap">@if ($tab === 'done'){{ $t->done_at?->format('j M Y') ?? '–' }}<small>{{ $t->done_by }}</small>@else<span @class(['due-text' => $t->target_date && $t->target_date->lt(today())])>{{ $t->target_date?->format('j M Y') ?? '–' }}</span>@endif</td>
-              <td class="nowrap">
-                <a class="btn ghost small" href="{{ route('service.tasks.show', $t) }}">Open</a>
-                @can('module', ['service', 'edit'])
-                  <form method="post" action="{{ route('service.tasks.done', $t) }}" class="inline">@csrf<button class="btn ghost small" type="submit">{{ $t->done ? 'Reopen' : 'Mark done' }}</button></form>
-                @endcan
-              </td>
-            </tr>
-          @empty
-            <tr><td colspan="6" class="muted empty">No tasks here.</td></tr>
-          @endforelse
-        </tbody>
-      </table>
+
+    <div id="task-results">
+      @php $keep = array_filter(['q' => $q ?: null, 'machine' => $machine]); @endphp
+      <nav class="seg-tabs" style="margin-top:14px">
+        @foreach (ServiceController::TASK_TABS as $key => $label)
+          <a href="{{ route('service.tasks', $keep + array_filter(['tab' => $key === 'open' ? null : $key])) }}" @class(['on' => $tab === $key])>{{ $label }} <b>{{ $counts[$key] }}</b></a>
+        @endforeach
+      </nav>
+      <div class="table-wrap">
+        <table class="jobs">
+          <thead><tr>
+            <x-sort-th key="unit" label="Machine" />
+            <x-sort-th key="task" label="Task" />
+            <x-sort-th key="job" label="Rental job" class="wide" />
+            <x-sort-th key="added" label="Added" />
+            <x-sort-th key="target" :label="$tab === 'done' ? 'Done' : 'Target'" />
+            <th></th>
+          </tr></thead>
+          <tbody>
+            @forelse ($tasks as $t)
+              <tr data-href="{{ route('service.tasks.show', $t) }}">
+                <td class="nowrap">@if ($t->machine)<strong>{{ $t->machine->unit_id }}</strong><small>{{ $t->machine->model }}</small>@else – @endif</td>
+                <td class="task-cell"><a href="{{ route('service.tasks.show', $t) }}"><strong>{{ $t->item }}</strong></a>@if ($t->description && $t->description !== $t->item)<small>{{ $t->description }}</small>@endif
+                  @if ($t->latestUpdate)<span class="last-update">{{ $t->updates_count }} {{ Str::plural('update', $t->updates_count) }} · latest {{ $t->latestUpdate->added_at?->format('j M') }}: {{ $t->latestUpdate->note ?: 'photos' }}</span>@endif</td>
+                <td class="wide nowrap">@if ($t->job)<a class="link" href="{{ route('rental.show', $t->job) }}">{{ $t->job->number() }}</a><small>{{ $t->job->client->name ?? '' }}</small>@else – @endif</td>
+                <td class="nowrap">{{ $t->added_at?->format('j M Y') ?? '–' }}<small>{{ $t->added_by }}</small></td>
+                <td class="nowrap">@if ($tab === 'done'){{ $t->done_at?->format('j M Y') ?? '–' }}<small>{{ $t->done_by }}</small>@else<span @class(['due-text' => $t->target_date && $t->target_date->lt(today())])>{{ $t->target_date?->format('j M Y') ?? '–' }}</span>@endif</td>
+                <td class="nowrap"><a class="btn ghost small" href="{{ route('service.tasks.show', $t) }}">Open ›</a></td>
+              </tr>
+            @empty
+              <tr><td colspan="6" class="muted empty">No tasks here{{ $q ? ' for "'.$q.'"' : '' }}.</td></tr>
+            @endforelse
+          </tbody>
+        </table>
+      </div>
+      <x-pager :p="$tasks" />
     </div>
-    <x-pager :p="$tasks" />
-    <script>
+  </div>
+  <script>
+    (() => {
       document.addEventListener('click', (e) => {
         const row = e.target.closest('tr[data-href]');
         if (row && !e.target.closest('a, button, form')) window.location = row.dataset.href;
       });
-    </script>
-  </div>
+      // Search while typing, and the machine filter, refresh the list without reloading the page.
+      const form = document.getElementById('task-filter');
+      const box = document.getElementById('task-results');
+      let timer, ctrl;
+      const refresh = async () => {
+        const params = new URLSearchParams(new FormData(form));
+        [...params.keys()].forEach((k) => { if (!params.get(k)) params.delete(k); });
+        const url = form.action + (params.toString() ? '?' + params : '');
+        ctrl?.abort(); ctrl = new AbortController();
+        box.classList.add('loading');
+        try {
+          const res = await fetch(url, { signal: ctrl.signal, headers: { Accept: 'text/html' } });
+          const doc = new DOMParser().parseFromString(await res.text(), 'text/html');
+          const next = doc.getElementById('task-results');
+          if (next) { box.innerHTML = next.innerHTML; history.replaceState(null, '', url); }
+        } catch (err) { if (err.name !== 'AbortError') form.submit(); }
+        box.classList.remove('loading');
+      };
+      form.q.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(refresh, 300); });
+      form.machine.addEventListener('change', refresh);
+      form.addEventListener('submit', (e) => { e.preventDefault(); clearTimeout(timer); refresh(); });
+    })();
+  </script>
 @endsection

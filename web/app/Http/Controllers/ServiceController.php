@@ -225,16 +225,38 @@ class ServiceController extends Controller
     {
         $tab = array_key_exists($request->query('tab'), self::TASK_TABS) ? $request->query('tab') : 'open';
         $q = trim((string) $request->query('q'));
-        $tasks = ServiceTask::live()->with('machine', 'job.client', 'latestUpdate')->withCount('updates')->where('done', $tab === 'done')
+        $machine = (int) $request->query('machine') ?: null;
+        $filtered = fn ($w) => $w
+            ->when($machine, fn ($w) => $w->where('service_tasks.machine_id', $machine))
             ->when($q !== '', function ($w) use ($q) {
                 $like = '%'.str_replace(['%', '_'], ['\%', '\_'], $q).'%';
                 $w->where(fn ($s) => $s->where('item', 'like', $like)->orWhere('description', 'like', $like)
-                    ->orWhereHas('machine', fn ($m) => $m->where('unit_id', 'like', $like)));
-            })
-            ->orderBy($tab === 'done' ? 'done_at' : 'added_at', 'desc')->paginate(30)->withQueryString();
-        $counts = ['open' => ServiceTask::live()->where('done', false)->count(), 'done' => ServiceTask::live()->where('done', true)->count()];
+                    ->orWhereHas('machine', fn ($m) => $m->where('unit_id', 'like', $like)->orWhere('model', 'like', $like)));
+            });
+        $tasks = ServiceTask::live()->with('machine', 'job.client', 'latestUpdate')->withCount('updates')->where('done', $tab === 'done')
+            ->tap($filtered)
+            ->tap(fn ($w) => $this->applySort($w, $request, [
+                'unit' => '(select unit_id from machines where machines.id = service_tasks.machine_id)',
+                'task' => 'service_tasks.item',
+                'job' => '(select id from rental_jobs where rental_jobs.id = service_tasks.job_id)',
+                'added' => 'service_tasks.added_at',
+                'target' => $tab === 'done' ? 'service_tasks.done_at' : 'service_tasks.target_date',
+            ], fn ($d) => $d->orderByDesc($tab === 'done' ? 'done_at' : 'added_at')->orderByDesc('service_tasks.id'), 'service_tasks.id'))
+            ->paginate(30)->withQueryString();
+        $counts = [
+            'open' => ServiceTask::live()->where('done', false)->tap($filtered)->count(),
+            'done' => ServiceTask::live()->where('done', true)->tap($filtered)->count(),
+        ];
+        // Machines that have tasks, for the machine filter.
+        $machines = Machine::whereIn('id', ServiceTask::live()->whereNotNull('machine_id')->select('machine_id'))
+            ->orderBy('unit_id')->get(['id', 'unit_id', 'model']);
 
-        return view('service.tasks', compact('tasks', 'tab', 'q', 'counts') + ['machines' => Machine::rentable()->orderBy('unit_id')->get(['id', 'unit_id', 'model'])]);
+        return view('service.tasks', compact('tasks', 'tab', 'q', 'machine', 'counts', 'machines'));
+    }
+
+    public function createTask(Request $request)
+    {
+        return view('service.task-form', ['machines' => Machine::rentable()->orderBy('unit_id')->get(['id', 'unit_id', 'model'])]);
     }
 
     public function storeTask(Request $request)

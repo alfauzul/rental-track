@@ -21,7 +21,7 @@
           <details class="side-group" @if ($svcOpen) open @endif>
             <summary @class(['on' => $svcOpen])><x-icon name="service" :size="20" color="currentColor" />Service<span class="chev"><x-icon name="chev" :size="16" color="currentColor" /></span></summary>
             <div class="side-sub">
-              @foreach ([['service', 'Overview', ['service']], ['service.calls', 'Service Call', ['service.calls*']], ['service.pma', 'PMA', ['service.pma']], ['service.new', '+PM (new job)', ['service.new', 'service.reports.create']], ['service.reports', 'PM reports', ['service.reports', 'service.reports.show']], ['service.due', 'Service Due', ['service.due']], ['service.tasks', 'Workshop tasks', ['service.tasks']]] as [$r, $l, $on])
+              @foreach ([['service', 'Overview', ['service']], ['service.calls', 'Service Call', ['service.calls*']], ['service.pma', 'PMA', ['service.pma']], ['service.new', '+PM (new job)', ['service.new', 'service.reports.create']], ['service.reports', 'PM reports', ['service.reports', 'service.reports.show']], ['service.due', 'Service Due', ['service.due']], ['service.tasks', 'Workshop tasks', ['service.tasks*']]] as [$r, $l, $on])
                 <a href="{{ route($r) }}" @class(['on' => request()->routeIs(...$on)])>{{ $l }}</a>
               @endforeach
             </div>
