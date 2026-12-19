@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\Notify;
 use App\Http\Controllers\Concerns\ListFilters;
 use App\Models\InspectionReport;
 use App\Models\Machine;
@@ -103,6 +104,9 @@ class ServiceController extends Controller
         // The job is the machine's rental on the day reported, when there is one.
         $data['job_id'] = $this->jobFor($data['machine_id'], $data['reported_at']);
         $call = ServiceCall::create($data + ['closed' => false]);
+        $call->load('machine', 'job.client');
+        Notify::send('service_call_new', 'Service call '.$call->number().' for '.($call->machine->unit_id ?? 'a machine').' created by '.$request->user()->name,
+            self::callSummary($call), route('service.calls.show', $call), $request->user());
 
         return redirect()->route('service.calls.show', $call)->with('status', $call->number().' logged.');
     }
@@ -160,6 +164,10 @@ class ServiceController extends Controller
         }
         $call->update($data + ['closed' => true, 'closed_by' => $request->user()->name,
             'attended_at' => $call->attended_at ?? $data['closed_at'], 'attended_by' => $call->attended_by ?? $request->user()->name]);
+
+        $call->load('machine', 'job.client');
+        Notify::send('service_call_closed', 'Service call '.$call->number().' for '.($call->machine->unit_id ?? 'a machine').' has been closed by '.$request->user()->name,
+            mb_strimwidth((string) $call->service_remarks, 0, 160, '…'), route('service.calls.show', $call), $request->user());
 
         return redirect()->route('service.calls.show', $call)->with('status', $call->number().' closed.');
     }
@@ -341,5 +349,13 @@ class ServiceController extends Controller
     public function chooser()
     {
         return view('service.new');
+    }
+
+    /** One line for a service call alert: client and the reported problem. */
+    private static function callSummary(ServiceCall $call): string
+    {
+        $what = $call->issue;
+
+        return trim(($call->job?->client?->name ?? '').($what ? ' · '.mb_strimwidth((string) $what, 0, 140, '…') : ''), ' ·');
     }
 }

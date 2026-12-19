@@ -51,6 +51,8 @@
           <a href="{{ route('settings.accounts') }}" @class(['on' => request()->routeIs('settings.accounts*')])><x-icon name="settings" :size="20" color="currentColor" />Account settings</a>
           <a href="{{ route('settings.drive') }}" @class(['on' => request()->routeIs('settings.drive*')])><x-icon name="settings" :size="20" color="currentColor" />Google Drive</a>
         @endcan
+        @php $unread = \App\Support\Notify::unread(auth()->user()); @endphp
+        <a href="{{ route('notifications') }}" @class(['on' => request()->routeIs('notifications*')])><x-icon name="bell" :size="20" color="currentColor" />Notifications @if ($unread)<span class="side-count">{{ $unread > 99 ? '99+' : $unread }}</span>@endif</a>
         <a href="{{ route('profile') }}" @class(['on' => request()->routeIs('profile', 'password.*')])><x-icon name="user" :size="20" color="currentColor" />Profile</a>
       </nav>
       <div class="side-foot">

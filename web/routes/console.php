@@ -11,12 +11,16 @@ Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
 })->purpose('Display an inspiring quote');
 
-// Every morning (Plesk scheduled task at 8:00 AM): make the day's billing lines, then the emails
+// Every morning (Plesk scheduled task at 8:00 AM): make the day's billing lines, the PMA expiry alerts, then the emails
 // that Account settings has switched on: the daily summary, and on the 1st the monthly summary.
 Artisan::command('billing:daily {--no-email : Only make the billing lines} {--monthly : Send the monthly summary today too}', function () {
     $added = Billing::syncAll();
     Cache::put('billing-sync:'.today()->toDateString(), true, now()->endOfDay());
     $this->info("Billing lines added: $added");
+    // Notifications (update-47): PMA countdown alerts for the next 7 days, sent once a day.
+    $pma = \App\Support\Notify::daily();
+    \App\Support\Notify::flush();
+    $this->info("PMA expiry alerts: $pma machine(s)");
     if ($this->option('no-email')) {
         return;
     }

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\Notify;
 use App\Models\Driver;
 use App\Models\JobRemark;
 use App\Models\Movement;
@@ -59,6 +60,7 @@ class MovementController extends Controller
             'hourmeter.required' => 'Enter the hourmeter reading.',
         ]);
 
+        $wasDone = $movement->status === 'done';
         DB::transaction(function () use ($movement, $data, $request) {
             $movement->update($data + ['status' => 'done', 'done_by' => $request->user()->name]);
             $machine = $movement->machine;
@@ -69,6 +71,13 @@ class MovementController extends Controller
                 $movement->job->update([$movement->kind.'_date' => substr($data['done_at'], 0, 10), 'updated_by' => $request->user()->name]);
             }
         });
+
+        if (! $wasDone && in_array($movement->kind, ['mob', 'demob'], true)) {
+            $job = $movement->job?->loadMissing('client');
+            Notify::send($movement->kind.'_done', ($movement->machine?->unit_id ?? 'A machine').' '.($movement->kind === 'mob' ? 'mobilized' : 'demobilized').' by '.$request->user()->name,
+                trim(($job ? $job->number().' · '.($job->client->name ?? '') : '').($job?->site_name ? ' · '.$job->site_name : ''), ' ·'),
+                $job ? route('rental.show', $job) : route($movement->kind, ['tab' => 'done']), $request->user());
+        }
 
         return redirect()->route($movement->kind, ['tab' => 'done'])
             ->with('status', Movement::KINDS[$movement->kind].' for '.$movement->machine?->unit_id.' marked done.')

@@ -41,6 +41,8 @@ return [
         'web' => [
             'driver' => 'session',
             'provider' => 'users',
+            // Minutes a sign-in lasts on a device ("remember me" cookie): 30 days (zul 19 Dec).
+            'remember' => 43200,
         ],
     ],
 

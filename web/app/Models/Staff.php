@@ -28,22 +28,17 @@ class Staff extends Authenticatable
 
     protected $fillable = ['name', 'email', 'phone', 'role', 'supervisor', 'active'];
 
-    protected $hidden = ['password'];
+    protected $hidden = ['password', 'remember_token'];
 
     protected function casts(): array
     {
         return [
             'active' => 'boolean',
             'must_change_password' => 'boolean',
+            'notify_enabled' => 'boolean',
             'last_login_at' => 'datetime',
             'password' => 'hashed',
         ];
-    }
-
-    /** The staff table has no remember-me column; sessions are long-lived instead. */
-    public function getRememberTokenName()
-    {
-        return '';
     }
 
     public function overrides(): HasMany

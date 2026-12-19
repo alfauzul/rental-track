@@ -30,6 +30,16 @@ Route::middleware('auth')->group(function () {
     Route::get('/services', [HomeController::class, 'services'])->name('services');
     Route::get('/profile', [AccessController::class, 'profile'])->name('profile');
 
+    // Notifications: bell list, own choices, devices with phone alerts (update-47).
+    Route::get('/notifications', [\App\Http\Controllers\NotificationController::class, 'index'])->name('notifications');
+    Route::get('/notifications/{id}/open', [\App\Http\Controllers\NotificationController::class, 'open'])->whereNumber('id')->name('notifications.open');
+    Route::post('/notifications/read-all', [\App\Http\Controllers\NotificationController::class, 'readAll'])->name('notifications.read-all');
+    Route::get('/notifications/settings', [\App\Http\Controllers\NotificationController::class, 'settings'])->name('notifications.settings');
+    Route::post('/notifications/settings', [\App\Http\Controllers\NotificationController::class, 'save'])->name('notifications.save');
+    Route::post('/notifications/devices', [\App\Http\Controllers\NotificationController::class, 'subscribe'])->middleware('throttle:20,1')->name('notifications.subscribe');
+    Route::post('/notifications/devices/remove', [\App\Http\Controllers\NotificationController::class, 'unsubscribe'])->name('notifications.unsubscribe');
+    Route::post('/notifications/test', [\App\Http\Controllers\NotificationController::class, 'test'])->middleware('throttle:6,1')->name('notifications.test');
+
     // Drive files (documents, photos) open for any signed-in person who can see the page linking them.
     Route::get('/files/drive/{id}', [\App\Http\Controllers\DriveController::class, 'show'])->name('files.drive');
 

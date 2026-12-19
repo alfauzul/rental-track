@@ -18,8 +18,11 @@ CREATE TABLE staff (
   active        BOOLEAN NOT NULL DEFAULT TRUE,
   signature_url TEXT,
   password      VARCHAR(255),                -- bcrypt hash; NULL until the person sets one by "Forgot your password?"
+  remember_token VARCHAR(100),               -- "stay signed in" cookie, 30 days (update-47)
   must_change_password BOOLEAN NOT NULL DEFAULT FALSE, -- TRUE after an admin gives a temporary password
   last_login_at DATETIME,
+  notify_enabled BOOLEAN NOT NULL DEFAULT TRUE, -- notifications on/off (update-47)
+  notify_off    VARCHAR(500),                -- notification kinds switched off, comma list (update-47)
   glide_row_id  VARCHAR(64) UNIQUE,
   created_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -543,3 +546,33 @@ SELECT
 -- The import sets @skip_overdue_check = 1 so historic jobs load.
 -- (PM-overdue booking triggers removed in update 32: machines with PM due can be booked, zul 17 Dec)
 
+-- Notifications (update-47).
+-- The bell list: one row per person per notification.
+CREATE TABLE user_notifications (
+  id         BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  staff_id   BIGINT UNSIGNED NOT NULL,
+  type       VARCHAR(40)  NOT NULL,
+  ref        VARCHAR(60)  NULL,           -- same thing again (e.g. a machine's PMA countdown) replaces the old row
+  title      VARCHAR(255) NOT NULL,
+  body       TEXT         NULL,
+  url        VARCHAR(500) NULL,
+  created_at DATETIME     NOT NULL,
+  read_at    DATETIME     NULL,
+  KEY user_notifications_staff (staff_id, read_at, created_at),
+  KEY user_notifications_ref (type, ref),
+  FOREIGN KEY (staff_id) REFERENCES staff (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Phones and computers where a person allowed alerts.
+CREATE TABLE push_subscriptions (
+  id            BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  staff_id      BIGINT UNSIGNED NOT NULL,
+  endpoint      TEXT         NOT NULL,
+  endpoint_hash CHAR(64)     NOT NULL UNIQUE,  -- sha256 of endpoint
+  p256dh        VARCHAR(255) NOT NULL,
+  auth          VARCHAR(255) NOT NULL,
+  device        VARCHAR(255) NULL,             -- e.g. "Android phone", shown on the settings page
+  created_at    DATETIME     NOT NULL,
+  last_used_at  DATETIME     NULL,
+  FOREIGN KEY (staff_id) REFERENCES staff (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

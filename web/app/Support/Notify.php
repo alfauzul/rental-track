@@ -1,0 +1,182 @@
+<?php
+
+namespace App\Support;
+
+use App\Models\Machine;
+use App\Models\Staff;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+
+/**
+ * Notifications (update-47): each person turns them on or off and picks the kinds they want
+ * (Profile > Notifications). Each one goes to the bell list in the app, and as a phone or computer
+ * alert to every device where the person allowed alerts. The person who did the action is not told.
+ * A kind is offered only to people who can see its module (accounts ones only with Accounts access).
+ */
+class Notify
+{
+    /** kind => [group, label on the settings page, module needed to receive it] */
+    public const TYPES = [
+        'rental_new' => ['Rental job', 'New rental job created', 'rental'],
+        'mob_done' => ['MOB / DEMOB', 'Machine mobilized', 'move'],
+        'demob_done' => ['MOB / DEMOB', 'Machine demobilized', 'move'],
+        'accounts' => ['Account status', 'Invoice, credit note or backcharge issued, payment received', 'accounts'],
+        'pma_expiring' => ['PMA status', 'PMA expiring (daily countdown from 7 days)', 'service'],
+        'pma_renewed' => ['PMA status', 'PMA renewed', 'service'],
+        'service_call_new' => ['Service Call', 'Service call created', 'service'],
+        'service_call_closed' => ['Service Call', 'Service call closed', 'service'],
+    ];
+
+    /** Bell list entries older than this are cleared by the daily run. */
+    public const KEEP_DAYS = 60;
+
+    /** Pushes waiting to go out once the page has been sent to the browser. */
+    private static array $outbox = [];
+
+    private static ?int $hookedApp = null;
+
+    /** Unread count for the bell (counted once per page). */
+    public static function unread(Staff $staff): int
+    {
+        $attrs = request()->attributes;
+        if (! $attrs->has('rt-unread')) {
+            $attrs->set('rt-unread', DB::table('user_notifications')->where('staff_id', $staff->id)->whereNull('read_at')->count());
+        }
+
+        return $attrs->get('rt-unread');
+    }
+
+    /** @return array<string> the kinds this person may receive (module access) */
+    public static function allowedTypes(Staff $staff): array
+    {
+        $levels = Access::levelsFor($staff);
+
+        return array_keys(array_filter(self::TYPES, fn ($t) => ($levels[$t[2]] ?? 'none') !== 'none'));
+    }
+
+    /** @return array<string> the kinds this person has switched off */
+    public static function offTypes(Staff $staff): array
+    {
+        return array_values(array_filter(explode(',', (string) $staff->notify_off)));
+    }
+
+    public static function wants(Staff $staff, string $type): bool
+    {
+        return (bool) ($staff->notify_enabled ?? true)
+            && in_array($type, self::allowedTypes($staff), true)
+            && ! in_array($type, self::offTypes($staff), true);
+    }
+
+    /**
+     * Tells everyone who wants this kind. $ref groups repeats of the same thing (e.g. one PMA
+     * countdown per machine): a new one replaces the older entry in the bell list and on the phone.
+     */
+    public static function send(string $type, string $title, ?string $body, ?string $url, ?Staff $actor = null, ?string $ref = null): int
+    {
+        try {
+            $people = Staff::where('active', true)->where('notify_enabled', true)
+                ->when($actor, fn ($q) => $q->where('id', '!=', $actor->id))->get()
+                ->filter(fn (Staff $s) => self::wants($s, $type));
+            if ($people->isEmpty()) {
+                return 0;
+            }
+            $ids = $people->pluck('id')->all();
+            $now = now();
+            DB::transaction(function () use ($ids, $type, $ref, $title, $body, $url, $now) {
+                if ($ref) {
+                    DB::table('user_notifications')->whereIn('staff_id', $ids)->where('type', $type)->where('ref', $ref)->delete();
+                }
+                DB::table('user_notifications')->insert(array_map(fn ($id) => [
+                    'staff_id' => $id, 'type' => $type, 'ref' => $ref, 'title' => mb_substr($title, 0, 255),
+                    'body' => $body !== null ? mb_substr($body, 0, 1000) : null, 'url' => $url, 'created_at' => $now,
+                ], $ids));
+            });
+
+            self::$outbox[] = ['ids' => $ids, 'type' => $type, 'ref' => $ref, 'msg' => [
+                'title' => $title, 'body' => (string) $body, 'url' => $url ?: route('notifications'),
+                'tag' => $ref ? $type.':'.$ref : null,
+            ]];
+            self::hookFlush();
+
+            return count($ids);
+        } catch (\Throwable $e) {
+            // A notification must never stop the work it is about.
+            Log::error('Notify '.$type.' failed: '.$e->getMessage());
+
+            return 0;
+        }
+    }
+
+    /** Sends the queued pushes. Web pages: after the page is sent. Daily run: at the end. */
+    public static function flush(): void
+    {
+        $box = self::$outbox;
+        self::$outbox = [];
+        foreach ($box as $n) {
+            try {
+                $subs = DB::table('push_subscriptions')->whereIn('staff_id', $n['ids'])->get();
+                // Each person's unread count goes with the message (app icon badge where the phone supports it).
+                $unread = DB::table('user_notifications')->whereIn('staff_id', $n['ids'])->whereNull('read_at')
+                    ->groupBy('staff_id')->pluck(DB::raw('count(*)'), 'staff_id');
+                foreach ($subs->groupBy('staff_id') as $staffId => $list) {
+                    WebPush::send($list, $n['msg'] + ['badge' => (int) ($unread[$staffId] ?? 0)], $n['msg']['tag']);
+                }
+            } catch (\Throwable $e) {
+                Log::error('Push for '.$n['type'].' failed: '.$e->getMessage());
+            }
+        }
+    }
+
+    private static function hookFlush(): void
+    {
+        if (self::$hookedApp === spl_object_id(app())) {
+            return;
+        }
+        self::$hookedApp = spl_object_id(app());
+        app()->terminating(function () {
+            self::$hookedApp = null;
+            self::flush();
+        });
+    }
+
+    // ---- The events -------------------------------------------------------------------------------
+
+    public static function pmaRenewed(Machine $machine, ?Staff $by): void
+    {
+        // The countdown for the old date is no longer true.
+        DB::table('user_notifications')->where('type', 'pma_expiring')->where('ref', 'pma'.$machine->id)->delete();
+        self::send('pma_renewed', 'PMA for '.$machine->unit_id.' renewed',
+            'New expiry '.$machine->pma_expiry?->format('j M Y').($by ? ' · updated by '.$by->name : ''),
+            route('fleet.show', $machine), $by, 'pma'.$machine->id);
+    }
+
+    /**
+     * Daily run: one alert per machine whose PMA expires within 7 days (7, 6, ... 1, today).
+     * Runs once a day even if the daily task is started twice. Also clears old bell entries.
+     */
+    public static function daily(): int
+    {
+        DB::table('user_notifications')->where('created_at', '<', now()->subDays(self::KEEP_DAYS))->delete();
+        if (DB::table('app_settings')->where('name', 'notify_pma_last_run')->value('value') === today()->toDateString()) {
+            return 0;
+        }
+        Settings::set('notify_pma_last_run', today()->toDateString(), 'system');
+
+        $machines = Machine::query()->where('hidden', false)->whereNotNull('pma_expiry')
+            ->whereBetween('pma_expiry', [today()->toDateString(), today()->addDays(7)->toDateString()])
+            ->orderBy('pma_expiry')->orderBy('unit_id')->get();
+        foreach ($machines as $m) {
+            $days = (int) today()->diffInDays($m->pma_expiry, false);
+            $when = match (true) {
+                $days <= 0 => 'today',
+                $days === 1 => 'tomorrow',
+                default => "in $days days",
+            };
+            self::send('pma_expiring', $m->unit_id.': PMA is expiring '.$when,
+                'Expires '.$m->pma_expiry->format('D, j M Y').($m->pma_no ? ' · PMA no. '.$m->pma_no : ''),
+                route('fleet.show', $m), null, 'pma'.$m->id);
+        }
+
+        return $machines->count();
+    }
+}

@@ -12,6 +12,7 @@ use Illuminate\Validation\Rules\Password;
 
 /**
  * Email and password sign-in. Only active people on the staff list can sign in.
+ * Signing in keeps the person signed in on that device for 30 days.
  * Five wrong tries for the same email from the same device locks that email for one minute.
  */
 class LoginController extends Controller
@@ -43,7 +44,8 @@ class LoginController extends Controller
         }
 
         RateLimiter::clear($key);
-        Auth::login($staff);
+        // Stays signed in on this device for 30 days (config/auth.php 'remember'), then asks again.
+        Auth::login($staff, true);
         $request->session()->regenerate();
         $staff->forceFill(['last_login_at' => now()])->save();
 

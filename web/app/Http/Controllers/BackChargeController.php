@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\Notify;
 use App\Http\Controllers\Concerns\ListFilters;
 use App\Models\BackCharge;
 use App\Support\JobPicker;
@@ -73,6 +74,10 @@ class BackChargeController extends Controller
             'created_by' => $request->user()->name, 'created_at' => now(),
         ] + $this->issuedBy($data, null, $request));
 
+        if ($b->issued) {
+            self::notifyIssued($b, $request);
+        }
+
         return redirect()->route('back-charges.show', $b)->with('status', 'Backcharge added.');
     }
 
@@ -87,7 +92,12 @@ class BackChargeController extends Controller
     {
         abort_if($charge->deleted_at, 404);
         $data = $this->validated($request, false);
+        $wasIssued = (bool) $charge->issued;
         $charge->update($data + ['updated_by' => $request->user()->name, 'updated_at' => now()] + $this->issuedBy($data, $charge, $request));
+
+        if ($charge->issued && ! $wasIssued) {
+            self::notifyIssued($charge, $request);
+        }
 
         return redirect()->route('back-charges.show', $charge)->with('status', 'Backcharge saved.');
     }
@@ -130,5 +140,12 @@ class BackChargeController extends Controller
         }
 
         return ['issued_by' => $was?->issued ? $was->issued_by : $request->user()->name];
+    }
+
+    private static function notifyIssued(BackCharge $b, Request $request): void
+    {
+        Notify::send('accounts', 'Backcharge '.($b->invoice_no ?: '').' for '.($b->machine_unit_id ?: 'a machine').' issued by '.$request->user()->name,
+            trim(($b->client_name ?? '').' · RM '.number_format((float) $b->amount, 2), ' ·'),
+            route('back-charges.show', $b), $request->user());
     }
 }

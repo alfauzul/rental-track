@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\Notify;
 use App\Models\Machine;
 use App\Models\RentalJob;
 use App\Support\Availability;
@@ -108,7 +109,11 @@ class FleetController extends Controller
 
     public function update(Request $request, Machine $machine)
     {
+        $oldPma = $machine->pma_expiry;
         $machine->update($this->validated($request, $machine));
+        if ($machine->pma_expiry && (! $oldPma || $machine->pma_expiry->gt($oldPma))) {
+            Notify::pmaRenewed($machine, $request->user());
+        }
         if ($error = $this->uploadDocs($request, $machine)) {
             return redirect()->route('fleet.edit', $machine)->with('error', 'Details saved, but '.$error);
         }

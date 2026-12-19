@@ -4,6 +4,7 @@
     <x-brand :href="route('home')" />
     <strong class="desk-title">Hi, {{ strtok(auth()->user()->name, ' ') }}</strong>
     <div class="header-actions">
+      <x-bell />
       <x-theme-toggle class="round" />
       <a href="{{ route('profile') }}" class="avatar" aria-label="My profile">{{ auth()->user()->initials() }}</a>
     </div>

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\Notify;
 use App\Billing\Billing;
 use App\Billing\MonthlyReport;
 use App\Http\Controllers\Concerns\ListFilters;
@@ -235,6 +236,9 @@ class AccountsController extends Controller
         ], ['amount.max' => 'The amount is more than the balance of RM '.number_format($balance, 2).'.']);
         Payment::create($data + ['line_id' => $line->id, 'created_by' => $request->user()->name, 'created_at' => now()]);
         $line->refreshPaid($request->user()->name);
+        Notify::send('accounts', 'Payment RM '.number_format((float) $data['amount'], 2).' for '.($line->machine_unit_id ?: 'a machine').' received by '.$request->user()->name,
+            trim('Invoice '.($line->invoice_no ?? '–').' · '.($line->client_name ?? '').($line->payment_received ? ' · fully paid' : ''), ' ·'),
+            route('accounts.show', $line->id), $request->user());
 
         return redirect()->route('accounts.show', $line->id)->with('status', 'Payment of RM '.number_format((float) $data['amount'], 2).' recorded.'
             .($line->payment_received ? ' The invoice is fully paid.' : ''));
@@ -287,6 +291,7 @@ class AccountsController extends Controller
             return back()->withInput()->with('error', 'A payment is recorded on this invoice. Remove the payment first.');
         }
 
+        $wasIssued = (bool) $line->invoiced;
         $line->update(array_merge($data, [
             'invoiced' => $issued, 'invoiced_by' => $request->user()->name, 'updated_by' => $request->user()->name,
             'invoice_updated_at' => now(),
@@ -294,6 +299,11 @@ class AccountsController extends Controller
         ]));
 
         $line->refreshPaid($request->user()->name);
+        if ($issued && ! $wasIssued) {
+            Notify::send('accounts', 'Invoice '.$data['invoice_no'].' for '.($line->machine_unit_id ?: 'a machine').' issued by '.$request->user()->name,
+                trim(($line->client_name ?? '').' · RM '.number_format((float) $data['invoiced_amount'], 2), ' ·'),
+                route('accounts.show', $line->id), $request->user());
+        }
 
         return redirect()->route('accounts.show', $line->id)->with('status', $issued
             ? 'Invoice '.$data['invoice_no'].' recorded as issued.'
@@ -310,6 +320,7 @@ class AccountsController extends Controller
             'cn_remarks' => ['nullable', 'string', 'max:2000'],
         ], ['cn_no.required' => 'Enter the credit note number.', 'cn_amount.max' => 'The credit note is more than the invoice amount.']);
         $values = $data + ['cn_issued' => true, 'updated_by' => $request->user()->name];
+        $wasIssued = (bool) $line->cn_issued;
         if ($line->credit_for_id) {
             // A credit-note line (early end date): the CN goes on the invoice it credits, so its net amount is right.
             $invoice = BillingLine::whereNull('deleted_at')->findOrFail($line->credit_for_id);
@@ -319,6 +330,12 @@ class AccountsController extends Controller
         $line->update($values);
         if (! $line->credit_for_id) {
             $line->refreshPaid($request->user()->name);
+        }
+
+        if (! $wasIssued) {
+            Notify::send('accounts', 'Credit note '.$data['cn_no'].' for '.($line->machine_unit_id ?: 'a machine').' issued by '.$request->user()->name,
+                trim(($line->client_name ?? '').' · RM '.number_format((float) $data['cn_amount'], 2), ' ·'),
+                route('credit-notes.show', $line->id), $request->user());
         }
 
         return redirect()->route('credit-notes.show', $line->id)->with('status', 'Credit note '.$data['cn_no'].' recorded.');

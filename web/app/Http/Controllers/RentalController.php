@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\Notify;
 use App\Billing\Billing;
 use App\Http\Controllers\Concerns\ListFilters;
 use App\Models\BackCharge;
@@ -379,6 +380,13 @@ class RentalController extends Controller
                 throw ValidationException::withMessages(['machine_id' => 'The server still refuses PM-overdue machines. Please run update-32-pm-bookable-inactive.sql in phpMyAdmin.']);
             }
             throw $e;
+        }
+
+        if ($creating) {
+            $job->loadMissing('machine', 'client');
+            Notify::send('rental_new', 'New rental job '.$job->number().' created by '.$request->user()->name,
+                ($job->machine->unit_id ?? '–').' for '.($job->client->name ?? '–').' · '.RentalJob::day($job->start_date).' to '.RentalJob::day($job->end_date),
+                route('rental.show', $job), $request->user());
         }
 
         return redirect()->route('rental.show', $job)->with('status', $job->wasRecentlyCreated ? 'Rental job created.' : 'Rental job saved.');
