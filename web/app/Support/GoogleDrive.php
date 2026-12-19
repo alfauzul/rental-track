@@ -169,6 +169,18 @@ class GoogleDrive
         return self::folder($reportNo, self::machineFolder($unitId));
     }
 
+    /** Rental Track / Client machines / <report no.> for reports on a client's own machine (update-46). */
+    public static function clientReportFolder(string $reportNo): string
+    {
+        $root = Settings::get('drive_root_folder');
+        if (! $root) {
+            $root = self::folder('Rental Track');
+            Settings::set('drive_root_folder', $root, 'system');
+        }
+
+        return self::folder($reportNo, self::folder('Client machines', $root));
+    }
+
     /** A file's bytes (small files only, e.g. photos for a PDF). */
     public static function content(string $id): string
     {

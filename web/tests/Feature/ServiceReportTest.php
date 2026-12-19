@@ -53,13 +53,13 @@ class ServiceReportTest extends TestCase
     }
 
     /** All visible answers for a report as the form posts them: every item ✓. */
-    private function allPass(string $type, string $kind, ?string $interval): array
+    private function allPass(string $type, string $kind, ?string $interval, ?string $power = null): array
     {
         $ans = [];
-        foreach (Checklists::forReport($type, $kind, $interval) as $section => $items) {
-            foreach ($items as $i => $it) {
+        foreach (Checklists::forReport($type, $kind, $interval, $power) as $section => $items) {
+            foreach ($items as $it) {
                 if ($it['type'] !== 'tire') {
-                    $ans["$section-$i"] = 'pass';
+                    $ans["$section-{$it['idx']}"] = 'pass';
                 }
             }
         }
@@ -106,7 +106,7 @@ class ServiceReportTest extends TestCase
         $sig = 'data:image/png;base64,'.base64_encode(UploadedFile::fake()->image('s.png', 60, 20)->getContent());
         $this->actingAs($svc)->get('/service/reports/new?kind=receiving')->assertOk()->assertSee('Test Outrigger Interlock')->assertSee('Auxiliary batteries')->assertDontSee('Adjustable glide pads')->assertDontSee('Checklist A');
         $this->actingAs($svc)->post('/service/reports', ['kind' => 'receiving', 'machine_id' => $mc->id, 'report_date' => now()->format('Y-m-d\TH:i'),
-            'hourmeter' => '12', 'inspection_type' => 'Daily / Every 8 Hours', 'ans' => $this->allPass('awp', 'receiving', null),
+            'hourmeter' => '12', 'inspection_type' => 'Daily / Every 8 Hours', 'power_type' => 'DC', 'ans' => $this->allPass('awp', 'receiving', null, 'DC'),
             'checks' => array_fill(0, 8, 'Yes'), 'inspected_by_name' => 'Zaw', 'inspected_signature' => $sig, 'action' => 'complete']);
         $r = InspectionReport::latest('id')->first();
         $this->assertMatchesRegularExpression('/^PM-AWP-\d{4}$/', $r->report_no);
@@ -125,14 +125,14 @@ class ServiceReportTest extends TestCase
         $m = $this->machine('boom_lift');
         $interval = 'Semi-Annually / Every 500 Hours';
 
-        $this->actingAs($svc)->get('/service/reports/new?kind=pm')->assertOk()->assertSee('Choose the machine to see its checklist')
+        $this->actingAs($svc)->get('/service/reports/new?kind=pm')->assertOk()->assertSee('then the power option, to see its checklist')
             ->assertSee('Grease Platform Overload Mechanism')->assertSee('Up/Down & Enable function');
 
         // First save: a draft with half the checklist.
         $ans = $this->allPass('boom_lift', 'pm', $interval);
         $half = array_slice($ans, 0, 10, true);
         $this->actingAs($svc)->post('/service/reports', ['kind' => 'pm', 'machine_id' => $m->id, 'report_date' => now()->format('Y-m-d\TH:i'),
-            'hourmeter' => '7220.8', 'inspection_type' => $interval, 'boom_type' => 'IC', 'ans' => $half, 'tire_type' => 'Foam',
+            'hourmeter' => '7220.8', 'inspection_type' => $interval, 'power_type' => 'RT', 'ans' => $half, 'tire_type' => 'Foam',
             'battery_total' => '48.8', 'battery_cca' => '650', 'battery' => ['6.1', '6.2'], 'inspected_by_name' => 'Saiful', 'action' => 'draft'])
             ->assertSessionHas('status');
         $r = InspectionReport::latest('id')->first();
@@ -144,7 +144,7 @@ class ServiceReportTest extends TestCase
         $this->actingAs($svc)->get("/service/reports/{$r->id}/edit")->assertOk()->assertSee($r->report_no)->assertSee('value="48.8"', false)
             ->assertSee('Add', false)->assertSee('Save draft');
         $this->actingAs($svc)->put("/service/reports/{$r->id}", ['kind' => 'pm', 'report_date' => now()->format('Y-m-d\TH:i'), 'hourmeter' => '7220.8',
-            'inspection_type' => $interval, 'ans' => $half, 'tire_type' => 'Foam', 'inspected_by_name' => 'Saiful', 'action' => 'complete'])
+            'inspection_type' => $interval, 'power_type' => 'RT', 'ans' => $half, 'tire_type' => 'Foam', 'inspected_by_name' => 'Saiful', 'action' => 'complete'])
             ->assertRedirect("/service/reports/{$r->id}/edit")->assertSessionHas('error', fn ($e) => str_contains($e, 'general check') && str_contains($e, "inspector's signature"));
         $this->assertSame('draft', $r->fresh()->status);
 
@@ -159,7 +159,7 @@ class ServiceReportTest extends TestCase
         // Complete: everything answered + signature -> PDF stored + on Drive.
         $sig = 'data:image/png;base64,'.base64_encode(UploadedFile::fake()->image('s.png', 60, 20)->getContent());
         $this->actingAs($svc)->put("/service/reports/{$r->id}", ['kind' => 'pm', 'report_date' => now()->format('Y-m-d\TH:i'), 'hourmeter' => '7220.8',
-            'inspection_type' => $interval, 'ans' => $ans, 'tire_type' => 'Foam', 'checks' => array_fill(0, 8, 'Yes'), 'parts' => ['V-Belt'],
+            'inspection_type' => $interval, 'power_type' => 'RT', 'ans' => $ans, 'tire_type' => 'Foam', 'checks' => array_fill(0, 8, 'Yes'), 'parts' => ['V-Belt'],
             'inspected_by_name' => 'Saiful', 'inspected_signature' => $sig, 'checked_by_name' => 'Client', 'category' => 'Claimable', 'action' => 'complete'])
             ->assertRedirect("/service/reports/{$r->id}");
         $r->refresh();
@@ -189,7 +189,7 @@ class ServiceReportTest extends TestCase
         $this->assertCount(21, $ans); // 10 pre-op checks (+ tire) + 11 function
         $sig = 'data:image/png;base64,'.base64_encode(UploadedFile::fake()->image('s.png', 60, 20)->getContent());
         $this->actingAs($svc)->post('/service/reports', ['kind' => 'receiving', 'machine_id' => $m->id, 'report_date' => now()->format('Y-m-d\TH:i'),
-            'hourmeter' => '369.9', 'inspection_type' => 'Daily / Every 8 Hours', 'ans' => $ans + ['service_maintenance-0' => 'pass'], 'tire_type' => 'Solid',
+            'hourmeter' => '369.9', 'inspection_type' => 'Daily / Every 8 Hours', 'power_type' => 'RT', 'ans' => $ans + ['service_maintenance-0' => 'pass'], 'tire_type' => 'Solid',
             'checks' => array_fill(0, 8, 'N/A'), 'inspected_by_name' => 'Zaw', 'inspected_signature' => $sig, 'action' => 'complete']);
         $r = InspectionReport::latest('id')->first();
         $this->assertStringStartsWith('PM-S-', $r->report_no);
@@ -207,5 +207,94 @@ class ServiceReportTest extends TestCase
         $this->actingAs($svc)->delete("/service/reports/{$d->id}")->assertRedirect();
         $this->assertNotNull($d->fresh()->deleted_at);
         $this->actingAs($svc)->delete("/service/reports/{$r->id}")->assertForbidden();
+    }
+
+    public function test_power_option_trims_the_checklist(): void
+    {
+        $count = fn ($t, $p) => array_map('count', array_values(Checklists::sections($t, $p)));
+        $this->assertSame([13, 17, 35], $count('boom_lift', 'RT'));
+        $this->assertSame([10, 17, 27], $count('boom_lift', 'DC'));
+        $this->assertSame([8, 11, 13], $count('scissor_lift', 'DC'));
+        $this->assertSame([16, 8, 28], $count('awp', 'AC'));
+        $keys = fn ($t, $p) => collect(Checklists::sections($t, $p))->flatten(1)->pluck('key')->implode('|');
+        $this->assertStringNotContainsString('Fuel Level', $keys('scissor_lift', 'DC'));
+        $this->assertStringNotContainsString('Engine', $keys('boom_lift', 'DC'));
+        $this->assertStringContainsString('Inspect Hydraulic Tank Cap Venting System', $keys('boom_lift', 'DC'));
+        $this->assertStringNotContainsString('Inspect Hydraulic Tank Cap Venting System', $keys('boom_lift', null)); // Glide reports unchanged
+        $this->assertStringNotContainsString('Battery :', $keys('awp', 'AC'));
+        $this->assertSame('3.27', end(Checklists::sections('boom_lift', 'DC')['service_maintenance'])['no']);
+        $this->assertArrayNotHasKey('E1', Checklists::photoGroups('boom_lift', 'DC')['Others']);
+        $this->assertArrayHasKey('E1', Checklists::photoGroups('boom_lift', 'RT')['Others']);
+        $this->assertNotContains('Fuel Filter', Checklists::parts('scissor_lift', 'DC'));
+        $this->assertContains('Fuel Filter', Checklists::parts('scissor_lift', 'RT'));
+        $this->assertSame('DC', Checklists::guessPower('boom_lift', 'Z-45/25J DC'));
+        $this->assertSame('RT', Checklists::guessPower('boom_lift', 'Z-45/25J RT'));
+        $this->assertSame('RT', Checklists::guessPower('scissor_lift', 'GS-5390'));
+        $this->assertSame('DC', Checklists::guessPower('scissor_lift', 'GS-3246'));
+        $this->assertSame('AC', Checklists::guessPower('awp', 'AWP-30S AC'));
+    }
+
+    public function test_scissor_pm_answers_land_on_their_items(): void
+    {
+        // Scissor maintenance levels are mixed, so the form names answers by the item's place in the full list.
+        Storage::fake('local');
+        $svc = $this->person('service');
+        $m = $this->machine('scissor_lift');
+        $items = Checklists::sections('scissor_lift', 'DC')['service_maintenance'];
+        $batt = collect($items)->firstWhere('key', 'Inspect Batteries');
+        $this->actingAs($svc)->get('/service/reports/new?kind=pm')->assertSee('name="ans[service_maintenance-'.$batt['idx'].']"', false);
+        $this->actingAs($svc)->post('/service/reports', ['kind' => 'pm', 'machine_id' => $m->id, 'report_date' => now()->format('Y-m-d\TH:i'),
+            'inspection_type' => 'First Quarterly / Every 250 Hours', 'power_type' => 'DC', 'inspected_by_name' => 'Zaw', 'action' => 'draft',
+            'ans' => ['service_maintenance-'.$batt['idx'] => 'fail']]);
+        $r = InspectionReport::latest('id')->first();
+        $this->assertSame('fail', $r->answers()['service_maintenance']['Inspect Batteries']['result']);
+        $this->assertSame('DC', $r->power());
+    }
+
+    public function test_client_machine_report(): void
+    {
+        Storage::fake('local');
+        $this->driveOn();
+        $svc = $this->person('service');
+        $this->actingAs($svc)->get('/service/reports/new?kind=pdi')->assertOk()->assertSee("Client's machine")->assertSee('Machine serial no.');
+
+        // Model, serial, type and power are needed.
+        $this->actingAs($svc)->post('/service/reports', ['kind' => 'pm', 'client_machine' => '1', 'report_date' => now()->format('Y-m-d\TH:i'), 'inspected_by_name' => 'Zaw'])
+            ->assertSessionHasErrors(['client_model', 'client_serial_no', 'client_type', 'power_type']);
+        $this->actingAs($svc)->post('/service/reports', ['kind' => 'pm', 'client_machine' => '1', 'client_model' => 'Genie AWP-25S', 'client_serial_no' => 'AWP1',
+            'client_type' => 'awp', 'power_type' => 'RT', 'report_date' => now()->format('Y-m-d\TH:i'), 'inspected_by_name' => 'Zaw'])
+            ->assertSessionHasErrors(['power_type']);
+
+        $interval = 'First Quarterly / Every 250 Hours';
+        $sig = 'data:image/png;base64,'.base64_encode(UploadedFile::fake()->image('s.png', 60, 20)->getContent());
+        $before = Machine::count();
+        $this->actingAs($svc)->post('/service/reports', ['kind' => 'pm', 'client_machine' => '1', 'client_model' => 'JLG R4045', 'client_serial_no' => 'SN-777',
+            'client_type' => 'scissor_lift', 'power_type' => 'DC', 'report_date' => now()->format('Y-m-d\TH:i'), 'hourmeter' => '820',
+            'inspection_type' => $interval, 'customer' => 'Client Sdn Bhd', 'ans' => $this->allPass('scissor_lift', 'pm', $interval, 'DC'), 'tire_type' => 'Solid',
+            'checks' => array_fill(0, 8, 'Yes'), 'parts' => ['Battery', 'Fuel Filter'], 'inspected_by_name' => 'Zaw', 'inspected_signature' => $sig, 'action' => 'complete']);
+        $r = InspectionReport::latest('id')->first();
+        $this->assertSame('completed', $r->status, (string) session('error'));
+        $this->assertStringStartsWith('PM-S-', $r->report_no);
+        $this->assertNull($r->machine_id);
+        $this->assertTrue($r->client_machine);
+        $this->assertSame(['JLG R4045', 'SN-777', 'DC'], [$r->client_model, $r->client_serial_no, $r->power_type]);
+        $this->assertSame($before, Machine::count());
+        $this->assertSame(['Battery'], $r->parts()->all()); // no engine parts on DC
+        $this->assertSame(0, DB::table('checklist_answers')->where('report_id', $r->id)->where('item', 'like', '%Fuel%')->count());
+        Storage::disk('local')->assertExists('reports/'.$r->report_no.'.pdf');
+        Http::assertSent(fn ($q) => str_contains(urldecode($q->url()), "name = 'Client machines'"));
+        Http::assertSent(fn ($q) => ($q['name'] ?? '') === $r->report_no.' - Client JLG R4045.pdf');
+        $this->actingAs($svc)->get("/service/reports/{$r->id}")->assertSee("Client's machine")->assertSee('SN-777')->assertSee('DC (battery)')->assertDontSee('Fuel Level');
+        $this->actingAs($svc)->get('/service/reports?kind=pm&q=R4045')->assertSee($r->report_no)->assertSee('JLG R4045');
+        $this->actingAs($svc)->get("/service/reports/{$r->id}/pdf")->assertOk();
+
+        // A client draft can be resumed and its photos go to the client folder.
+        $this->actingAs($svc)->post('/service/reports', ['kind' => 'receiving', 'client_machine' => '1', 'client_model' => 'Z-45/25J', 'client_serial_no' => 'Z1',
+            'client_type' => 'boom_lift', 'power_type' => 'RT', 'report_date' => now()->format('Y-m-d\TH:i'), 'inspected_by_name' => 'Zaw', 'action' => 'draft']);
+        $d = InspectionReport::latest('id')->first();
+        $this->assertSame('IC', $d->boom_type);
+        $this->actingAs($svc)->get("/service/reports/{$d->id}/edit")->assertOk()->assertSee("Client's machine")->assertSee('value="Z1"', false);
+        $this->actingAs($svc)->post("/service/reports/{$d->id}/photos", ['slot' => 'A1', 'photo' => UploadedFile::fake()->image('t.jpg', 50, 40)], ['Accept' => 'application/json'])->assertOk();
+        Cache::forget('drive_access_token');
     }
 }

@@ -16,6 +16,13 @@ namespace App\Support;
  * AWP (push-around mast lifts, Genie manuals, zul 19 Dec): maintenance = the manual's Checklist A (daily, level 1),
  * B (quarterly / 250 h, level 2) and C (annual / 1000 h, level 4) shown combined, without the A/B/C names, and only
  * the items of that inspection (no "-" rows); PDI and RI both follow the daily inspection (A).
+ *
+ * Power option (zul, 19 Dec, update-46): boom and scissor lifts are DC (battery) or RT (diesel); AWPs are AC (mains)
+ * or DC (battery). Items that only apply to one option (engine, fuel, air filter for RT; batteries for DC AWPs) are
+ * left out of the other. A report with no option (Glide reports, older drafts) shows every item.
+ *
+ * Each item keeps its position in the full list ('idx'): the form names its answers by it, so leaving items out
+ * (by PM interval or power option) never shifts an answer onto another item.
  */
 class Checklists
 {
@@ -38,6 +45,54 @@ class Checklists
 
     public const TITLES = ['boom_lift' => 'BOOM LIFTS INSPECTION REPORT', 'scissor_lift' => 'SCISSOR LIFTS INSPECTION REPORT',
         'awp' => 'AWP INSPECTION REPORT'];
+
+    /** Power options per machine type, in the order shown. */
+    public const POWER = ['boom_lift' => ['DC', 'RT'], 'scissor_lift' => ['DC', 'RT'], 'awp' => ['AC', 'DC']];
+
+    public const POWER_LABELS = ['DC' => 'DC (battery)', 'RT' => 'RT (diesel)', 'AC' => 'AC (mains power)'];
+
+    /** Items, photo slots and parts that apply to some power options only: type => text or slot => options. */
+    private const ONLY = [
+        'boom_lift' => [
+            'Engine : Oil leak, oil level, radiator fluid level, drive motors, fuel, fasteners, exhaust, air filter, etc' => ['RT'],
+            'In-line Fuel Filter & Fuel strainer are clean?' => ['RT'],
+            'Fuel Level : More than half tank' => ['RT'],
+            'Inspect/Replace Fuel Filter/Water Separator (every 100 hrs)' => ['RT'],
+            'Check/Adjust Engine RPM' => ['RT'],
+            'Check Exhaust System' => ['RT'],
+            'Check Engine Belts' => ['RT'],
+            'Check Oil Cooler and Cooling Fins' => ['RT'],
+            'Test Engine Idle Select Operation' => ['RT'],
+            'Test Fuel Select Operation - Gasoline/LPG Models' => ['RT'],
+            'Inspect Fuel and Hydraulic Tank Cap Venting Systems' => ['RT'],
+            'Inspect Hydraulic Tank Cap Venting System' => ['DC'],
+            'Perform Engine Maintenance' => ['RT'],
+            'E1' => ['RT'], 'G2' => ['RT'],
+        ],
+        'scissor_lift' => [
+            'Engine : oil leak, oil level, radiator fluid level, drive motors, fuel, fasteners, exhaust, air filter, etc' => ['RT'],
+            'In-line Fuel Filter & Fuel strainer are clean?' => ['RT'],
+            'Fuel Level : More than half tank' => ['RT'],
+            'Drain the fuel filter/water separator' => ['RT'],
+            'Check & adjust fan belt' => ['RT'],
+            'Check/Replace fuel filter' => ['RT'],
+            'Check/Replace Engine Air Filter Element' => ['RT'],
+            'Check & adjust engine RPM (if required)' => ['RT'],
+            'Check pressure in each air-filled tire' => ['RT'],
+            'Inspect Fuel and Hydraulic Tank Cap Venting System' => ['RT'],
+            'Inspect Hydraulic Tank Cap Venting System' => ['DC'],
+            'E2' => ['RT'], 'G1' => ['RT'],
+        ],
+        'awp' => [
+            'Battery : Fluid leaks and proper fluid level (add distilled water if needed)' => ['DC'],
+            'Battery terminals : Inspect and clean battery terminals and all battery cable connections' => ['DC'],
+            'B-1 Batteries' => ['DC'],
+            'D1' => ['DC'],
+        ],
+    ];
+
+    /** Parts that only an engine (RT) machine has; AWPs have none of them. */
+    private const ENGINE_PARTS = ['Engine Oil Filter', 'Fuel Filter', 'Air Filter', 'V-Belt', 'Engine Oil'];
 
     public const TIRE_KEY = 'Tire Type : Foam/Air/Solid';
 
@@ -159,7 +214,7 @@ class Checklists
             ['Test Engine Idle Select Operation', 1], ['Test Fuel Select Operation - Gasoline/LPG Models', 1], ['Test Drive Brakes', 1],
             ['Test Drive Speed - Stowed Position', 1], ['Test Drive Speed - Raised or Extended Position', 1], ['Test Alarm Package (if equipped)', 1],
             ['Test Turntable Rotation Stop', 1], ['Test or Replace Hydraulic Oil', 1], ['Inspect Fuel and Hydraulic Tank Cap Venting Systems', 1],
-            ['Test Emergency Power System', 1],
+            ['Test Emergency Power System', 1], ['Inspect Hydraulic Tank Cap Venting System', 1],
             ['Grease Platform Overload Mechanism (if equipped)', 3], ['Test Platform Overload System (if equipped)', 3],
             ['Check Boom Wear Pads', 4], ['Check Turntable Rotation Bearing Bolts', 4], ['Inspect Turntable Bearing Wear', 4],
             ['Check Free-wheel Configuration', 4], ['Replace Hydraulic Tank Return Filter Element', 4], ['Perform Engine Maintenance', 4],
@@ -171,6 +226,7 @@ class Checklists
             ['Check/Replace fuel filter', 3], ['Check/Replace Engine Air Filter Element', 2], ['Check & adjust engine RPM (if required)', 2],
             ['Check pressure in each air-filled tire', 2], ['Check oil level / top-up drive hub oil (if required) and Fastener Torque', 2],
             ['Check/Test Hydraulic Oil', 2], ['Inspect Fuel and Hydraulic Tank Cap Venting System', 2],
+            ['Inspect Hydraulic Tank Cap Venting System', 2],
             ['Test Platform Overload System (if equipped)', 3], ['Check / Test Down Limit Switch function/height', 3],
             ['Check/Replace the Hydraulic Tank Breather Cap', 3], ['Check the Scissor Arm Wear Pads', 4], ['Check Free-wheel Configuration', 4],
             ['Test/Replace Hydraulic Oil', 4],
@@ -212,17 +268,63 @@ class Checklists
         };
     }
 
+    /** Items added for one power option only (update-46); reports without an option leave them out. */
+    private const ADDED = ['Inspect Hydraulic Tank Cap Venting System'];
+
+    /** Does an item (by its text) or photo slot (by code) apply to this power option? null = report without one. */
+    public static function applies(string $type, string $key, ?string $power): bool
+    {
+        $only = self::ONLY[$type][$key] ?? null;
+        if ($only === null) {
+            return true;
+        }
+
+        return $power === null || $power === '' ? ! in_array($key, self::ADDED, true) : in_array($power, $only, true);
+    }
+
+    /** A power option that is valid for the type, else null. */
+    public static function power(?string $type, ?string $power): ?string
+    {
+        return in_array($power, self::POWER[$type] ?? [], true) ? $power : null;
+    }
+
+    /** Best guess of an own machine's power option from its boom type or model (the form lets the inspector change it). */
+    public static function guessPower(?string $type, ?string $model, ?string $boomType = null): ?string
+    {
+        $m = strtoupper((string) $model);
+        $b = strtoupper(trim((string) $boomType));
+
+        return match ($type) {
+            'boom_lift' => match (true) {
+                $b === 'DC' => 'DC',
+                $b === 'IC' || $b === 'RT' => 'RT',
+                $m === '' => null,
+                (bool) preg_match('/\bDC\b|E-?DRIVE|\bE\d{3}|\d+EJ\b|\/\d+N\b/', $m) => 'DC', // Z-45/25J DC, E450AJ, AB16EJ, Z-30/20N
+                default => 'RT',
+            },
+            'scissor_lift' => match (true) {
+                $m === '' => null,
+                (bool) preg_match('/RT\b|\b(GS-?)?(26|32|33|40|43|53|54)(68|69|84|90|94)\b|GS-5390/', $m) => 'RT',
+                default => 'DC',
+            },
+            'awp' => str_contains($m, 'AC') ? 'AC' : 'DC',
+            default => null,
+        };
+    }
+
     /**
-     * Sections with their items for a machine type. Each item: key, label, detail, group, type (check|tire|battery),
-     * level (maintenance), legacy (Glide key for past answers), no (number as printed).
+     * Sections with their items for a machine type and power option. Each item: key, label, detail, group, type
+     * (check|tire|battery), level (maintenance), legacy (Glide key for past answers), idx (position in the full list,
+     * used in the form's field names), no (number as printed).
      *
      * @return array<string, list<array>>
      */
-    public static function sections(string $type): array
+    public static function sections(string $type, ?string $power = null): array
     {
         if (! self::supports($type)) {
             return [];
         }
+        $power = self::power($type, $power);
         $pre = array_map(function ($row) {
             [$key, $label, $detail, $kind] = $row + [null, null, null, 'check'];
             $parts = preg_split('/\s*[:;]\s+/', $key, 2);
@@ -240,7 +342,15 @@ class Checklists
         $mt = array_map(fn ($r) => ['key' => isset($r[2]) ? $r[2].' '.$r[0] : $r[0], 'label' => $r[0], 'detail' => null, 'group' => null,
             'type' => 'check', 'level' => $r[1], 'legacy' => null, 'code' => $r[2] ?? null], self::MAINTENANCE[$type]);
 
-        $out = ['pre_operational' => $pre, 'function_test' => $fn, 'service_maintenance' => $mt];
+        $out = [];
+        foreach (['pre_operational' => $pre, 'function_test' => $fn, 'service_maintenance' => $mt] as $s => $items) {
+            foreach ($items as $i => $it) {
+                $it['idx'] = $i;
+                if (self::applies($type, $it['key'], $power)) {
+                    $out[$s][] = $it;
+                }
+            }
+        }
         // Numbering as printed: boom 1.1, 2.1 (per control panel), 3.1; scissor runs 1..32 with one number per control panel.
         $n = 0;
         $sec = 0;
@@ -261,11 +371,11 @@ class Checklists
         return $out;
     }
 
-    /** Sections shown in a report of this kind and level (RI: no maintenance; maintenance cut to the level). */
-    public static function forReport(string $type, string $kind, ?string $interval): array
+    /** Sections shown in a report of this kind, level and power option (RI: no maintenance; maintenance cut to the level). */
+    public static function forReport(string $type, string $kind, ?string $interval, ?string $power = null): array
     {
         $level = self::level($kind, $interval, $type);
-        $all = self::sections($type);
+        $all = self::sections($type, $power);
         if ($level === 0) {
             unset($all['service_maintenance']);
         } elseif (isset($all['service_maintenance'])) {
@@ -275,11 +385,26 @@ class Checklists
         return $all;
     }
 
+    /** Parts that can be ticked as replaced (engine parts only on RT machines; any on a report without an option). */
+    public static function parts(?string $type, ?string $power): array
+    {
+        $engine = $type === 'awp' || self::power($type, $power) === 'DC';
+        $parts = array_values(array_filter(self::PARTS, fn ($p) => ! $engine || ! in_array($p, self::ENGINE_PARTS, true)));
+        if ($type === 'awp' && $power === 'AC') {
+            $parts = array_values(array_diff($parts, ['Battery']));
+        }
+
+        return $parts;
+    }
+
     /** Photo slots of a machine type grouped: group => [code => label]. */
-    public static function photoGroups(string $type): array
+    public static function photoGroups(string $type, ?string $power = null): array
     {
         $g = [];
         foreach (self::PHOTOS[$type] ?? [] as $code => [$group, $label]) {
+            if (! self::applies($type, $code, self::power($type, $power))) {
+                continue;
+            }
             $g[$group][$code] = $label;
         }
 

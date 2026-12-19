@@ -297,7 +297,8 @@ class ServiceController extends Controller
             ->when($f['q'] !== '', function ($w) use ($f) {
                 $like = '%'.str_replace(['%', '_'], ['\%', '\_'], $f['q']).'%';
                 $w->where(fn ($s) => $s->where('report_no', 'like', $like)->orWhere('customer', 'like', $like)->orWhere('site_location', 'like', $like)
-                    ->orWhere('inspected_by_name', 'like', $like)->orWhereHas('machine', fn ($m) => $m->where('unit_id', 'like', $like)));
+                    ->orWhere('inspected_by_name', 'like', $like)->orWhere('client_model', 'like', $like)->orWhere('client_serial_no', 'like', $like)
+                    ->orWhereHas('machine', fn ($m) => $m->where('unit_id', 'like', $like)));
             })
             ->tap(fn ($w) => $this->applySort($w, $request, ['no' => 'report_no', 'date' => 'report_date', 'kind' => 'kind', 'hours' => 'hourmeter',
                 'unit' => '(select unit_id from machines where machines.id = inspection_reports.machine_id)'],

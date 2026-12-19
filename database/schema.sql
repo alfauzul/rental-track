@@ -401,6 +401,9 @@ CREATE TABLE inspection_reports (
   id              BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   report_no       VARCHAR(20) NOT NULL UNIQUE,
   machine_id      BIGINT UNSIGNED,
+  client_machine  BOOLEAN NOT NULL DEFAULT FALSE, -- client's own machine: model / serial typed in (update-46)
+  client_model    VARCHAR(255),
+  client_serial_no VARCHAR(255),
   job_id          BIGINT UNSIGNED,
   machine_type    ENUM('boom_lift','scissor_lift','awp','other') NOT NULL,
   kind            ENUM('pm','pdi','receiving','others') NOT NULL DEFAULT 'pm',
@@ -412,6 +415,7 @@ CREATE TABLE inspection_reports (
   customer        VARCHAR(255),
   site_location   VARCHAR(255),
   boom_type       VARCHAR(255),
+  power_type      VARCHAR(10),              -- DC / RT (boom, scissor), AC / DC (AWP) (update-46)
   category        VARCHAR(255),             -- Claimable / Non-Claimable
   mob_demob       VARCHAR(255),
   general_checks  JSON,                    -- pre-delivery and general YES/NO items

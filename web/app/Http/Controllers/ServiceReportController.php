@@ -37,8 +37,7 @@ class ServiceReportController extends Controller
         $report->load('machine', 'job.client', 'photos');
 
         return view('service.report', ['report' => $report, 'parts' => $report->parts(), 'answers' => $report->answers(),
-            'batteries' => $report->batteries(), 'sections' => Checklists::supports($report->machine_type)
-                ? Checklists::forReport($report->machine_type, $report->kind, $report->inspection_type) : []]);
+            'batteries' => $report->batteries(), 'sections' => Checklists::supports($report->machine_type) ? $report->sections() : []]);
     }
 
     public function edit(InspectionReport $report)
@@ -54,10 +53,15 @@ class ServiceReportController extends Controller
     private function form(InspectionReport $report)
     {
         $machine = $report->machine_id ? Machine::find($report->machine_id) : null;
+        $machines = Machine::orderBy('unit_id')->get(['id', 'unit_id', 'model', 'machine_type', 'boom_type', 'current_hourmeter', 'hidden']);
 
         return view('service.report-form', [
             'report' => $report,
-            'machines' => Machine::orderBy('unit_id')->get(['id', 'unit_id', 'model', 'machine_type', 'current_hourmeter', 'hidden']),
+            'machines' => $machines,
+            // Power option to start with: the draft's, else a guess from the machine's model (own machines).
+            'power' => $report->exists ? ($report->power() ?? ($machine ? Checklists::guessPower($machine->machine_type, $machine->model, $machine->boom_type) : null))
+                : null,
+            'guess' => $machines->mapWithKeys(fn ($m) => [$m->id => Checklists::guessPower($m->machine_type, $m->model, $m->boom_type)])->filter()->all(),
             'staff' => Staff::where('active', true)->whereIn('role', ['service', 'admin'])->orderBy('name')->pluck('name'),
             'jobs' => $this->currentJobs(),
             'type' => $report->exists ? $report->machine_type : ($machine->machine_type ?? null),
@@ -72,15 +76,17 @@ class ServiceReportController extends Controller
     public function store(Request $request)
     {
         $data = $this->validated($request, null);
-        $machine = Machine::findOrFail($data['machine_id']);
+        $client = ! empty($data['client_machine']);
+        $machine = $client ? null : Machine::findOrFail($data['machine_id']);
+        $type = $client ? $data['client_type'] : $machine->machine_type;
 
-        $report = DB::transaction(function () use ($data, $machine, $request) {
-            $prefix = Checklists::PREFIX[$machine->machine_type] ?? 'PM-O-';
+        $report = DB::transaction(function () use ($data, $machine, $type, $client, $request) {
+            $prefix = Checklists::PREFIX[$type] ?? 'PM-O-';
             $last = InspectionReport::where('report_no', 'like', $prefix.'%')->lockForUpdate()
                 ->selectRaw('max(cast(substring(report_no, ?) as unsigned)) n', [strlen($prefix) + 1])->value('n');
             $report = InspectionReport::create([
                 'report_no' => $prefix.str_pad((string) ((int) $last + 1), 4, '0', STR_PAD_LEFT),
-                'machine_id' => $machine->id, 'machine_type' => Checklists::supports($machine->machine_type) ? $machine->machine_type : 'other',
+                'machine_id' => $machine?->id, 'client_machine' => $client, 'machine_type' => Checklists::supports($type) ? $type : 'other',
                 'kind' => $data['kind'], 'status' => 'draft', 'report_date' => $data['report_date'], 'inspected_by_email' => $request->user()->email,
             ]);
             $this->fill($report, $data, $request, $machine);
@@ -127,7 +133,9 @@ class ServiceReportController extends Controller
             'inspection_type' => ['nullable', 'string', 'max:255'],
             'customer' => ['nullable', 'string', 'max:255'],
             'site_location' => ['nullable', 'string', 'max:255'],
-            'boom_type' => ['nullable', Rule::in(['IC', 'DC'])],
+            'power_type' => ['nullable', Rule::in(['DC', 'RT', 'AC'])],
+            'client_model' => ['nullable', 'string', 'max:255'],
+            'client_serial_no' => ['nullable', 'string', 'max:255'],
             'mob_demob' => ['nullable', 'string', 'max:255'],
             'category' => ['nullable', Rule::in(['Claimable', 'Non-Claimable'])],
             'checks' => ['nullable', 'array'],
@@ -150,10 +158,24 @@ class ServiceReportController extends Controller
             'inspected_signature' => ['nullable', 'string', 'max:400000'],
             'checked_signature' => ['nullable', 'string', 'max:400000'],
         ];
+        $client = $report ? $report->client_machine : $request->boolean('client_machine');
         if (! $report) {
-            $rules['machine_id'] = ['required', 'integer', Rule::exists('machines', 'id')];
+            $rules['client_machine'] = ['nullable', 'boolean'];
+            $rules['machine_id'] = $client ? ['nullable'] : ['required', 'integer', Rule::exists('machines', 'id')];
+            $rules['client_type'] = $client ? ['required', Rule::in(array_keys(Checklists::POWER))] : ['nullable'];
         }
-        $data = $request->validate($rules, ['machine_id.required' => 'Choose the machine.']);
+        if ($client) {
+            $rules['client_model'] = ['required', 'string', 'max:255'];
+            $rules['client_serial_no'] = ['required', 'string', 'max:255'];
+            $rules['power_type'] = ['required', Rule::in(['DC', 'RT', 'AC'])];
+        }
+        $data = $request->validate($rules, ['machine_id.required' => 'Choose the machine, or tick Client\'s machine.',
+            'client_model.required' => 'Type the client\'s machine model.', 'client_serial_no.required' => 'Type the machine serial no.',
+            'client_type.required' => 'Pick the machine type.', 'power_type.required' => 'Pick the power option.']);
+        $type = $report ? $report->machine_type : ($client ? $data['client_type'] : Machine::find($data['machine_id'])?->machine_type);
+        if (filled($data['power_type'] ?? null) && ! Checklists::power($type, $data['power_type'])) {
+            throw \Illuminate\Validation\ValidationException::withMessages(['power_type' => 'That power option is not used on this machine type.']);
+        }
         foreach (['inspected_signature', 'checked_signature'] as $sig) {
             $v = $data[$sig] ?? null;
             if ($v !== null && $v !== '' && $v !== 'clear' && ! preg_match('~^data:image/png;base64,[A-Za-z0-9+/=]+$~', $v)) {
@@ -165,15 +187,19 @@ class ServiceReportController extends Controller
     }
 
     /** Writes the form into the report (details, general checks, checklist, batteries, parts). */
-    private function fill(InspectionReport $report, array $data, Request $request, Machine $machine): void
+    private function fill(InspectionReport $report, array $data, Request $request, ?Machine $machine): void
     {
         $checks = collect(ServiceController::GENERAL_CHECKS)->mapWithKeys(fn ($c, $i) => [$c => $request->input("checks.$i")])->filter()->all();
         $sig = fn ($k, $old) => match ($data[$k] ?? null) { null, '' => $old, 'clear' => null, default => $data[$k] };
         $report->update([
             'kind' => $data['kind'], 'report_date' => $data['report_date'], 'hourmeter' => $data['hourmeter'] ?? null,
-            'job_id' => $this->jobFor($machine->id, $data['report_date']),
+            'job_id' => $machine ? $this->jobFor($machine->id, $data['report_date']) : null,
             'inspection_type' => $data['inspection_type'] ?? null, 'customer' => $data['customer'] ?? null, 'site_location' => $data['site_location'] ?? null,
-            'boom_type' => $report->machine_type === 'boom_lift' ? ($data['boom_type'] ?? $machine->boom_type) : null,
+            'power_type' => $data['power_type'] ?? null,
+            // The PDF's boom type box (IC / DC) follows the power option.
+            'boom_type' => $report->machine_type === 'boom_lift' ? (['RT' => 'IC', 'DC' => 'DC'][$data['power_type'] ?? ''] ?? $machine?->boom_type) : null,
+            'client_model' => $report->client_machine ? ($data['client_model'] ?? $report->client_model) : null,
+            'client_serial_no' => $report->client_machine ? ($data['client_serial_no'] ?? $report->client_serial_no) : null,
             'mob_demob' => $data['mob_demob'] ?? null, 'category' => $data['category'] ?? null, 'general_checks' => $checks ?: null,
             'damage_notes' => $data['damage_notes'] ?? null, 'remarks' => $data['remarks'] ?? null,
             'inspected_by_name' => $data['inspected_by_name'], 'checked_by_name' => $data['checked_by_name'] ?? null,
@@ -186,8 +212,8 @@ class ServiceReportController extends Controller
         // Checklist: answers come keyed by item index per section so long item texts stay out of field names.
         DB::table('checklist_answers')->where('report_id', $report->id)->delete();
         $rows = [];
-        foreach (Checklists::forReport($report->machine_type, $report->kind, $report->inspection_type) as $section => $items) {
-            foreach ($items as $i => $it) {
+        foreach ($report->sections() as $section => $items) {
+            foreach ($items as $it) {
                 if ($it['type'] === 'tire') {
                     if (filled($data['tire_type'] ?? null)) {
                         $rows[] = ['report_id' => $report->id, 'section' => $section, 'item' => $it['key'], 'result' => null, 'value' => $data['tire_type']];
@@ -195,7 +221,7 @@ class ServiceReportController extends Controller
 
                     continue;
                 }
-                $a = $request->input("ans.$section-$i");
+                $a = $request->input("ans.$section-{$it['idx']}");
                 if (in_array($a, ['pass', 'fail', 'na'], true)) {
                     $rows[] = ['report_id' => $report->id, 'section' => $section, 'item' => $it['key'], 'result' => $a, 'value' => null];
                 }
@@ -223,7 +249,7 @@ class ServiceReportController extends Controller
         }
 
         DB::table('parts_replaced')->where('report_id', $report->id)->delete();
-        $parts = array_values(array_unique($data['parts'] ?? []));
+        $parts = array_values(array_intersect(array_unique($data['parts'] ?? []), Checklists::parts($report->machine_type, $report->power())));
         foreach (array_filter(array_map('trim', preg_split('/\R/', (string) ($data['parts_other'] ?? '')))) as $p) {
             $parts[] = 'Others: '.$p;
         }
@@ -232,7 +258,7 @@ class ServiceReportController extends Controller
         }
 
         // A higher hourmeter reading updates the machine.
-        if (($data['hourmeter'] ?? null) !== null && (float) $data['hourmeter'] > (float) $machine->current_hourmeter) {
+        if ($machine && ($data['hourmeter'] ?? null) !== null && (float) $data['hourmeter'] > (float) $machine->current_hourmeter) {
             $machine->update(['current_hourmeter' => $data['hourmeter']]);
         }
     }
@@ -247,12 +273,15 @@ class ServiceReportController extends Controller
         if ($report->hourmeter === null) {
             $m[] = 'hourmeter';
         }
+        if (! $report->power()) {
+            $m[] = 'power option ('.implode(' / ', Checklists::POWER[$report->machine_type] ?? []).')';
+        }
         $general = count(array_filter((array) $report->general_checks));
         if ($general < count(ServiceController::GENERAL_CHECKS)) {
             $m[] = (count(ServiceController::GENERAL_CHECKS) - $general).' general check(s)';
         }
         $answers = $report->answers();
-        foreach (Checklists::forReport($report->machine_type, $report->kind, $report->inspection_type) as $section => $items) {
+        foreach ($report->sections() as $section => $items) {
             $left = collect($items)->filter(fn ($it) => ! isset($answers[$section][$it['key']]))->count();
             if ($left) {
                 $m[] = $left.' '.strtolower(Checklists::SECTIONS[$section]).' item(s)';
@@ -272,12 +301,11 @@ class ServiceReportController extends Controller
         $file = 'reports/'.$report->report_no.'.pdf';
         Storage::disk('local')->put($file, $bytes);
         $report->update(['pdf_file' => $file, 'pdf_url' => route('service.reports.pdf', $report)]);
-        if (! GoogleDrive::connected() || ! $report->machine) {
+        if (! GoogleDrive::connected() || (! $report->machine && ! $report->client_machine)) {
             return null;
         }
         try {
-            $id = GoogleDrive::uploadBytes($bytes, $report->report_no.' - '.$report->machine->unit_id.'.pdf', 'application/pdf',
-                GoogleDrive::reportFolder($report->machine->unit_id, $report->report_no));
+            $id = GoogleDrive::uploadBytes($bytes, $report->report_no.' - '.$report->fileLabel().'.pdf', 'application/pdf', $report->driveFolder());
             $report->update(['pdf_url' => GoogleDrive::viewLink($id)]);
         } catch (Throwable $e) {
             report($e);
@@ -337,7 +365,7 @@ class ServiceReportController extends Controller
         try {
             $file = $request->file('photo');
             $name = $report->report_no.' - '.$data['slot'].' - '.now()->format('Ymd-His').'.'.($file->extension() ?: 'jpg');
-            $id = GoogleDrive::upload($file, $name, GoogleDrive::reportFolder($report->machine->unit_id, $report->report_no));
+            $id = GoogleDrive::upload($file, $name, $report->driveFolder());
         } catch (Throwable $e) {
             report($e);
 

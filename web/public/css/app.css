@@ -690,3 +690,10 @@ a.card.stat { color: inherit; text-decoration: none; } a.card.stat:hover { box-s
 .cl-line { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line-soft, #eef1f5); }
 .cl-label { flex: 1; }
 .cl-label small { display: block; color: var(--muted); font-size: 12px; }
+
+/* ---------- service report: client's machine (update-46) ---------- */
+.machine-pick { gap: 8px; }
+.machine-pick .client-tick { font-weight: 600; height: auto; }
+.machine-pick .client-tick input { height: 18px; padding: 0; }
+.field select:disabled, .field input:disabled { opacity: 0.5; cursor: not-allowed; }
+.tabs .home-btn.bare { padding-bottom: 29px; }

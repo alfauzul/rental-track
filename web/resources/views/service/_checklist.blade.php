@@ -1,14 +1,14 @@
-{{-- Checklist of one machine type. $type, $answers (section => item => [result,value]), $batteries (label => volts). --}}
+{{-- Checklist of one machine type and power option. $type, $power (null = every item), $off (start disabled), $answers (section => item => [result,value]), $batteries (label => volts). --}}
 @php
   use App\Support\Checklists;
-  $sections = Checklists::sections($type);
+  $sections = Checklists::sections($type, $power ?? null);
   $volts = collect($batteries)->filter(fn ($v, $k) => preg_match('/^Battery \d+$/', $k))->map(fn ($v) => (float) $v)->values();
   $total = isset($batteries['Battery Total Voltage']) ? (float) $batteries['Battery Total Voltage'] : null;
   $cca = $answers['pre_operational'][Checklists::CCA_KEY]['value'] ?? null;
   $tire = $answers['pre_operational'][Checklists::TIRE_KEY]['value'] ?? null;
   $maxBatt = Checklists::MAX_BATTERIES[$type];
 @endphp
-<fieldset class="checklist" data-type="{{ $type }}">
+<fieldset class="checklist" data-type="{{ $type }}" @disabled($off ?? false)>
   @foreach ($sections as $section => $items)
     <div class="panel cl-section" data-section="{{ $section }}">
       <div class="cl-head">
@@ -37,7 +37,7 @@
           @else
             <div class="ans" data-item>
               @foreach (['pass' => '✓', 'fail' => '✕', 'na' => 'NA'] as $k => $l)
-                <label class="{{ $k }}"><input type="radio" name="ans[{{ $section }}-{{ $i }}]" value="{{ $k }}" @checked(old("ans.$section-$i", $val) === $k)><span>{{ $l }}</span></label>
+                <label class="{{ $k }}"><input type="radio" name="ans[{{ $section }}-{{ $it['idx'] }}]" value="{{ $k }}" @checked(old("ans.$section-{$it['idx']}", $val) === $k)><span>{{ $l }}</span></label>
               @endforeach
             </div>
           @endif

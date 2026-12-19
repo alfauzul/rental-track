@@ -20,7 +20,54 @@ class InspectionReport extends Model
     protected function casts(): array
     {
         return ['report_date' => 'datetime', 'completed_at' => 'datetime', 'updated_at' => 'datetime', 'checked_by_date' => 'date',
-            'hourmeter' => 'float', 'general_checks' => 'array'];
+            'hourmeter' => 'float', 'general_checks' => 'array', 'client_machine' => 'boolean'];
+    }
+
+    /** DC / RT / AC (update-46); older boom reports only have the boom type (IC = RT). null = not known: every item shows. */
+    public function power(): ?string
+    {
+        $p = \App\Support\Checklists::power($this->machine_type, $this->power_type);
+        if ($p === null && $this->machine_type === 'boom_lift') {
+            $p = ['IC' => 'RT', 'DC' => 'DC'][strtoupper((string) $this->boom_type)] ?? null;
+        }
+
+        return $p;
+    }
+
+    /** The checklist sections of this report (kind, PM interval and power option). */
+    public function sections(): array
+    {
+        return \App\Support\Checklists::forReport($this->machine_type, $this->kind, $this->inspection_type, $this->power());
+    }
+
+    /** Fleet unit ID, or "Client's machine" for a machine that is not ours. */
+    public function unitLabel(): string
+    {
+        return $this->client_machine ? "Client's machine" : ($this->machine->unit_id ?? '–');
+    }
+
+    public function modelName(): ?string
+    {
+        return $this->client_machine ? $this->client_model : $this->machine?->model;
+    }
+
+    public function serialNo(): ?string
+    {
+        return $this->client_machine ? $this->client_serial_no : $this->machine?->serial_no;
+    }
+
+    /** Drive folder for photos and the PDF: Machines/<unit>/<report no> or Client machines/<report no>. */
+    public function driveFolder(): string
+    {
+        return $this->client_machine || ! $this->machine
+            ? \App\Support\GoogleDrive::clientReportFolder($this->report_no)
+            : \App\Support\GoogleDrive::reportFolder($this->machine->unit_id, $this->report_no);
+    }
+
+    /** File name part after the report no.: unit ID, or the client's model. */
+    public function fileLabel(): string
+    {
+        return $this->client_machine ? trim('Client '.($this->client_model ?? '')) : ($this->machine->unit_id ?? 'machine');
     }
 
     public function isDraft(): bool

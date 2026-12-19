@@ -15,7 +15,8 @@ class ReportPdf
     {
         $report->loadMissing('machine', 'photos');
         $type = $report->machine_type;
-        $sections = Checklists::sections($type);
+        $power = $report->power();
+        $sections = Checklists::sections($type, $power);
         $level = Checklists::level($report->kind, $report->inspection_type, $type);
         $answers = $report->answers();
 
@@ -46,7 +47,7 @@ class ReportPdf
         $html = view('pdf.report', [
             'r' => $report, 'm' => $report->machine, 'type' => $type, 'sections' => $sections, 'results' => $results,
             'batteries' => $report->batteries(), 'cca' => $answers['pre_operational'][Checklists::CCA_KEY]['value'] ?? null,
-            'parts' => $report->parts(), 'photos' => $photos, 'slots' => Checklists::photoGroups($type),
+            'parts' => $report->parts(), 'photos' => $photos, 'slots' => Checklists::photoGroups($type, $power), 'power' => $power,
             'sigInspected' => $sig($report->inspected_signature_url), 'sigChecked' => $sig($report->checked_signature_url),
             'logo' => $asset('logo.png'),
             'drawing' => $asset(['boom_lift' => 'boom-sides.png', 'scissor_lift' => 'scissor-sides.png', 'awp' => 'awp.png'][$type]),

@@ -38,7 +38,7 @@
             <tr data-href="{{ $r->isDraft() && auth()->user()->can('module', ['service', 'edit']) ? route('service.reports.edit', $r) : route('service.reports.show', $r) }}">
               <td class="nowrap"><a href="{{ route('service.reports.show', $r) }}"><strong>{{ $r->report_no ?? '#'.$r->id }}</strong></a>@if ($r->isDraft())<small><span class="chip orange">Draft</span></small>@endif</td>
               <td class="nowrap">{{ $r->report_date?->format('j M Y') ?? '–' }}</td>
-              <td class="nowrap"><strong>{{ $r->machine->unit_id ?? '–' }}</strong><small>{{ $r->machine->model ?? '' }}</small></td>
+              <td class="nowrap"><strong>{{ $r->unitLabel() }}</strong><small>{{ $r->modelName() ?? '' }}</small></td>
               <td class="nowrap"><span class="chip">{{ InspectionReport::KINDS[$r->kind] ?? $r->kind }}</span><small>{{ \Illuminate\Support\Str::limit($r->inspection_type, 28) }}</small></td>
               <td class="wide clip-cell">{{ $r->customer ?: '–' }}<small>{{ $r->site_location }}</small></td>
               <td class="wide num nowrap">{{ $r->hourmeter !== null ? number_format($r->hourmeter, 1) : '–' }}</td>

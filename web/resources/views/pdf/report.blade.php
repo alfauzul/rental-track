@@ -52,8 +52,11 @@
 {{-- ---------------------------------------------------------------- Page 1 --}}
 <table style="margin-bottom:6pt"><tr>
   <td style="width:50%">
-    @if ($boom)
+    @if ($boom && ! $r->power_type)
       <table class="box" style="width:85%"><tr><td style="padding:3pt 6pt">BOOM TYPE &nbsp;:&nbsp; {!! $box($r->boom_type === 'IC') !!} IC &nbsp;&nbsp;&nbsp;&nbsp; {!! $box($r->boom_type === 'DC') !!} DC</td></tr></table>
+    @elseif (isset(Checklists::POWER[$type]))
+      {{-- update-46: power option for every type (boom / scissor: DC or RT, AWP: AC or DC). --}}
+      <table class="box" style="width:85%"><tr><td style="padding:3pt 6pt">{{ $boom ? 'BOOM TYPE' : 'POWER' }} &nbsp;:&nbsp; @foreach (Checklists::POWER[$type] as $p){!! $box($power === $p) !!} {{ $p }} &nbsp;&nbsp;&nbsp;&nbsp; @endforeach</td></tr></table>
     @endif
   </td>
   <td class="r" style="font-size:8.5pt"><i>REPORT NO.:</i> <b>{{ $r->report_no }}</b>@if ($r->isDraft()) <span class="muted">(DRAFT)</span>@endif</td>
@@ -62,8 +65,13 @@
 <table><tr>
   <td style="width:49%">
     <table class="info">
-      <tr><td class="k">MODEL</td><td class="colon">:</td><td>{{ $m->unit_id ?? '' }}{{ $m?->model ? '  ( '.$m->model.' )' : '' }}</td></tr>
-      <tr><td class="k">SERIAL NO.</td><td class="colon">:</td><td>{{ $m->serial_no ?? '' }}</td></tr>
+      @if ($r->client_machine)
+        <tr><td class="k">MODEL</td><td class="colon">:</td><td>{{ $r->client_model }}  ( CLIENT'S MACHINE )</td></tr>
+        <tr><td class="k">SERIAL NO.</td><td class="colon">:</td><td>{{ $r->client_serial_no }}</td></tr>
+      @else
+        <tr><td class="k">MODEL</td><td class="colon">:</td><td>{{ $m->unit_id ?? '' }}{{ $m?->model ? '  ( '.$m->model.' )' : '' }}</td></tr>
+        <tr><td class="k">SERIAL NO.</td><td class="colon">:</td><td>{{ $m->serial_no ?? '' }}</td></tr>
+      @endif
       <tr><td class="k">PMA NO. (ON EQUIPMENT)</td><td class="colon">:</td><td>{{ $m->pma_no ?? '' }}</td></tr>
       <tr><td class="k">PMA CERT. NO.</td><td class="colon">:</td><td></td></tr>
       <tr><td class="k">PMA CERT. EXPIRY DATE</td><td class="colon">:</td><td>{{ $date($m->pma_expiry ?? null) }}</td></tr>

@@ -5,15 +5,27 @@
   $names = ['pm' => 'Preventive maintenance (PM)', 'pdi' => 'Pre-delivery inspection (PDI)', 'receiving' => 'Receiving inspection (RI)', 'others' => 'Other inspection'];
   $v = fn ($f, $d = null) => old($f, $report->{$f} instanceof \DateTimeInterface ? $report->{$f}->format($f === 'checked_by_date' ? 'Y-m-d' : 'Y-m-d\TH:i') : ($report->{$f} ?? $d));
   $editing = $report->exists;
-  $title = $editing ? $report->report_no.' · '.($report->machine->unit_id ?? '') : 'New '.$names[$report->kind];
+  $title = $editing ? $report->report_no.' · '.($report->client_machine ? "Client's machine" : ($report->machine->unit_id ?? '')) : 'New '.$names[$report->kind];
   $general = (array) $report->general_checks;
   $partsOther = collect($parts)->filter(fn ($p) => str_starts_with($p, 'Others: '))->map(fn ($p) => substr($p, 8))->implode("\n");
   $types = $editing ? [$report->machine_type] : array_keys(Checklists::PREFIX);
+  $client = (bool) old('client_machine', $report->client_machine);
+  $typeNames = ['boom_lift' => 'Boom Lift', 'scissor_lift' => 'Scissor Lift', 'awp' => 'AWP'];
+  $power = old('power_type', $power);
+  // One checklist per machine type and power option; the one matching the form is shown (the others are disabled).
+  // A draft without a power option yet also gets the full list (power '').
+  $wraps = [];
+  foreach ($types as $t) {
+      foreach (array_merge(Checklists::POWER[$t] ?? [], $editing && ! $power ? [''] : []) as $p) {
+          $wraps[] = [$t, $p];
+      }
+  }
+  $unit = $editing ? ($report->client_machine ? "Client's machine" : ($report->machine->unit_id ?? '')) : '';
 @endphp
 @extends('layouts.app', ['title' => $title])
 
 @section('content')
-  <x-page-header :title="$title" :sub="$editing ? 'Draft · '.$names[$report->kind].' · saved '.($report->updated_at ?? $report->report_date)?->format('j M, g:i A') : 'The report no. (PM-B- / PM-S-) is given when you first save'"
+  <x-page-header :title="$title" :sub="$editing ? 'Draft · '.$names[$report->kind].' · saved '.($report->updated_at ?? $report->report_date)?->format('j M, g:i A') : 'The report no. (PM-B- / PM-S- / PM-AWP-) is given when you first save'"
     :back="$editing ? route('service.reports', ['kind' => $report->kind]) : route('service.new')">
     @if ($editing && Checklists::supports($report->machine_type))<a class="btn white" href="{{ route('service.reports.pdf', $report) }}" target="_blank" rel="noopener">Preview PDF</a>@endif
   </x-page-header>
@@ -27,18 +39,38 @@
       <div class="panel form">
         <h2>Machine</h2>
         <div class="field-grid">
-          @if ($editing)
+          @if ($editing && $report->client_machine)
+            <div class="field">Machine<strong class="static">Client's machine · {{ $typeNames[$report->machine_type] ?? $report->machine_type }}</strong></div>
+          @elseif ($editing)
             <div class="field">Machine<strong class="static">{{ $report->machine?->label() ?? '–' }}</strong></div>
           @else
-            <label class="field">Machine
-              <select name="machine_id" required id="rep-machine">
-                <option value="">Choose a machine</option>
-                @foreach ($machines as $m)
-                  <option value="{{ $m->id }}" data-type="{{ $m->machine_type }}" data-hours="{{ $m->current_hourmeter }}" @selected((int) $v('machine_id') === $m->id)>{{ $m->unit_id }}{{ $m->model ? ' · '.$m->model : '' }}{{ $m->hidden ? ' (inactive)' : '' }}</option>
-                @endforeach
-              </select>
-            </label>
+            <div class="field machine-pick">
+              <label class="field">Machine
+                <select name="machine_id" required id="rep-machine" @disabled($client)>
+                  <option value="">Choose a machine</option>
+                  @foreach ($machines as $m)
+                    <option value="{{ $m->id }}" data-type="{{ $m->machine_type }}" data-hours="{{ $m->current_hourmeter }}" data-power="{{ $guess[$m->id] ?? '' }}" @selected((int) $v('machine_id') === $m->id)>{{ $m->unit_id }}{{ $m->model ? ' · '.$m->model : '' }}{{ $m->hidden ? ' (inactive)' : '' }}</option>
+                  @endforeach
+                </select>
+              </label>
+              <label class="tick client-tick"><input type="checkbox" name="client_machine" value="1" id="rep-client" @checked($client)> Client's machine</label>
+            </div>
           @endif
+          @if (! $editing || $report->client_machine)
+            <label class="field client-only" @if (! $client) hidden @endif>Machine model<input name="client_model" value="{{ $v('client_model') }}" placeholder="e.g. Genie Z-45/25J" @disabled(! $client) required></label>
+            <label class="field client-only" @if (! $client) hidden @endif>Machine serial no.<input name="client_serial_no" value="{{ $v('client_serial_no') }}" @disabled(! $client) required></label>
+          @endif
+          @if (! $editing)
+            <div class="field client-only" @if (! $client) hidden @endif>Machine type
+              <div class="owner-toggle small" id="rep-ctype">@foreach ($typeNames as $k => $l)<label><input type="radio" name="client_type" value="{{ $k }}" @checked(old('client_type') === $k) @disabled(! $client)><span>{{ $l }}</span></label>@endforeach</div>
+            </div>
+          @endif
+          <div class="field" id="rep-power-field" @if (! $editing) hidden @endif>Power option
+            <div class="owner-toggle small" id="rep-power">
+              @foreach (['DC', 'RT', 'AC'] as $p)<label data-power="{{ $p }}" @if ($editing && ! in_array($p, Checklists::POWER[$report->machine_type] ?? [], true)) hidden @endif><input type="radio" name="power_type" value="{{ $p }}" @checked($power === $p)><span title="{{ Checklists::POWER_LABELS[$p] }}">{{ $p }}</span></label>@endforeach
+            </div>
+            <small class="hint" id="rep-power-hint">The checklist follows it, e.g. no engine or fuel items on DC.</small>
+          </div>
           <label class="field">Date and time<input type="datetime-local" name="report_date" value="{{ $v('report_date') }}" required></label>
           <label class="field">Hourmeter<input type="number" name="hourmeter" step="0.1" min="0" inputmode="decimal" value="{{ $v('hourmeter') }}" id="rep-hours"><small class="hint" id="rep-hours-hint">@if ($editing && $report->machine?->current_hourmeter)Last recorded: {{ $report->machine->current_hourmeter }} h @endif</small></label>
           @if ($report->kind === 'pm')
@@ -51,9 +83,6 @@
             <label class="field">Inspection type<input name="inspection_type" value="{{ $v('inspection_type', $report->kind === 'others' ? null : 'Daily / Every 8 Hours') }}" id="rep-interval" list="intervals" placeholder="Optional"></label>
             <datalist id="intervals">@foreach (array_merge(['Daily / Every 8 Hours', 'Monthly'], ServiceController::PM_TYPES) as $t)<option value="{{ $t }}">@endforeach</datalist>
           @endif
-          <div class="field boom-only" @if (! in_array('boom_lift', $types, true)) hidden @endif>Boom type
-            <div class="owner-toggle small">@foreach (['IC', 'DC'] as $b)<label><input type="radio" name="boom_type" value="{{ $b }}" @checked($v('boom_type', $report->machine?->boom_type) === $b)><span>{{ $b }}</span></label>@endforeach</div>
-          </div>
           <label class="field">Client<input name="customer" value="{{ $v('customer') }}" id="rep-customer"></label>
           <label class="field">Site / location<input name="site_location" value="{{ $v('site_location') }}" id="rep-site"></label>
           <label class="field">MOB / DEMOB
@@ -78,11 +107,11 @@
         </div>
       </div>
 
-      @if (! $editing)<p class="notice" id="pick-machine">Choose the machine to see its checklist (boom, scissor and AWP each have their own).</p>@endif
-      @foreach ($types as $t)
+      <p class="notice" id="pick-machine" @if ($editing && $power) hidden @endif>{{ $editing ? 'Pick the power option to fit the checklist to this machine.' : 'Choose the machine (or tick Client\'s machine and pick its type), then the power option, to see its checklist.' }}</p>
+      @foreach ($wraps as [$t, $p])
         @if (Checklists::supports($t))
-          <div class="cl-wrap" data-type="{{ $t }}" @if (! $editing) hidden @endif>
-            @include('service._checklist', ['type' => $t, 'answers' => $answers, 'batteries' => $batteries])
+          <div class="cl-wrap" data-type="{{ $t }}" data-power="{{ $p }}" @if (! $editing || $p !== (string) $power) hidden @endif>
+            @include('service._checklist', ['type' => $t, 'power' => $p ?: null, 'answers' => $answers, 'batteries' => $batteries, 'off' => ! $editing || $p !== (string) $power])
           </div>
         @endif
       @endforeach
@@ -94,7 +123,7 @@
         @elseif (! $drive)
           <p class="notice warn" style="margin:0">Google Drive is not connected, so photos can't be saved yet. An admin can connect it under Settings &gt; Google Drive.</p>
         @else
-          @foreach (Checklists::photoGroups($report->machine_type) as $group => $slots)
+          @foreach (Checklists::photoGroups($report->machine_type, $power) as $group => $slots)
             <h3 class="cl-group">{{ $group }}</h3>
             <div class="slot-grid">
               @foreach ($slots as $code => $label)
@@ -131,7 +160,8 @@
         <label class="field">Remarks<textarea name="remarks" rows="3">{{ $v('remarks') }}</textarea></label>
         <div class="field">Parts replaced
           <div class="parts-grid">
-            @foreach (Checklists::PARTS as $p)<label class="tick"><input type="checkbox" name="parts[]" value="{{ $p }}" @checked(in_array($p, old('parts', collect($parts)->all()), true))> {{ $p }}</label>@endforeach
+            @php $engineParts = array_diff(Checklists::PARTS, Checklists::parts('boom_lift', 'DC')); @endphp
+            @foreach (Checklists::PARTS as $p)<label class="tick" @if (in_array($p, $engineParts, true)) data-rt-part @endif @if ($p === 'Battery') data-batt-part @endif><input type="checkbox" name="parts[]" value="{{ $p }}" @checked(in_array($p, old('parts', collect($parts)->all()), true))> {{ $p }}</label>@endforeach
           </div>
         </div>
         <label class="field">Other parts<textarea name="parts_other" rows="2" placeholder="One per line">{{ old('parts_other', $partsOther) }}</textarea></label>
@@ -173,6 +203,10 @@
       const interval = document.getElementById('rep-interval');
       const sel = document.getElementById('rep-machine');
       const jobs = @json($jobs);
+      const powers = @json(Checklists::POWER);
+      const fixedType = @json($editing ? $report->machine_type : null);
+      const client = document.getElementById('rep-client');
+      const powerBox = document.getElementById('rep-power');
 
       // Same rule as App\Support\Checklists::level().
       const level = () => {
@@ -207,22 +241,61 @@
         document.getElementById('cl-progress').textContent = all ? done + ' / ' + all + ' done' : '';
       };
 
+      // Machine type: fixed on a saved report; else the client's pick or the chosen machine's.
+      const machineType = () => {
+        if (fixedType) return fixedType;
+        if (client && client.checked) return form.querySelector('[name=client_type]:checked')?.value || '';
+        return sel?.selectedOptions[0]?.dataset.type || '';
+      };
+      const powerNow = () => powerBox.querySelector('input:checked')?.value || '';
+
+      // Shows the checklist for the machine type + power option; only that one is sent with the form.
       const pickType = () => {
-        if (!sel) return;
-        const opt = sel.selectedOptions[0], type = opt?.dataset.type || '';
+        const isClient = client ? client.checked : @json($editing && $report->client_machine);
+        if (sel) sel.disabled = isClient;
+        document.querySelectorAll('.client-only').forEach((el) => {
+          el.hidden = !isClient;
+          el.querySelectorAll('input').forEach((i) => { i.disabled = !isClient; });
+        });
+        const type = machineType(), allowed = powers[type] || [];
+        document.getElementById('rep-power-field').hidden = !allowed.length;
+        powerBox.querySelectorAll('label').forEach((l) => {
+          const on = allowed.includes(l.dataset.power);
+          l.hidden = !on;
+          if (!on) l.querySelector('input').checked = false;
+        });
+        allowed.forEach((pw) => powerBox.append(powerBox.querySelector(`label[data-power="${pw}"]`))); // AWP: AC first
+        const power = powerNow();
+        const want = power || (fixedType ? '' : null);
+        let shown = false;
         document.querySelectorAll('.cl-wrap').forEach((w) => {
-          const on = w.dataset.type === type;
+          const on = w.dataset.type === type && want !== null && w.dataset.power === want;
           w.hidden = !on;
           w.querySelector('fieldset').disabled = !on;
+          shown = shown || on;
         });
-        document.getElementById('pick-machine').hidden = ['boom_lift', 'scissor_lift', 'awp'].includes(type);
-        document.querySelectorAll('.boom-only').forEach((b) => { b.hidden = type !== 'boom_lift'; });
-        const j = jobs[sel.value], c = document.getElementById('rep-customer'), s = document.getElementById('rep-site');
-        if (j) { if (!c.value) c.value = j.customer; if (!s.value) s.value = j.site; }
-        document.getElementById('rep-hours-hint').textContent = opt && opt.dataset.hours ? 'Last recorded: ' + opt.dataset.hours + ' h' : '';
+        document.getElementById('pick-machine').hidden = shown && !!power;
+        // Engine parts only on RT machines (and none on AWPs); battery not on AC AWPs.
+        document.querySelectorAll('[data-rt-part]').forEach((l) => { l.hidden = type === 'awp' || (power === 'DC' && type !== ''); });
+        document.querySelectorAll('[data-batt-part]').forEach((l) => { l.hidden = type === 'awp' && power === 'AC'; });
+        if (sel && !isClient) {
+          const opt = sel.selectedOptions[0];
+          const j = jobs[sel.value], c = document.getElementById('rep-customer'), s = document.getElementById('rep-site');
+          if (j) { if (!c.value) c.value = j.customer; if (!s.value) s.value = j.site; }
+          document.getElementById('rep-hours-hint').textContent = opt && opt.dataset.hours ? 'Last recorded: ' + opt.dataset.hours + ' h' : '';
+        } else if (sel) {
+          document.getElementById('rep-hours-hint').textContent = '';
+        }
         refresh();
       };
-      sel?.addEventListener('change', pickType);
+      // A newly chosen own machine starts with its usual power option (from its model).
+      sel?.addEventListener('change', () => {
+        const g = sel.selectedOptions[0]?.dataset.power;
+        powerBox.querySelectorAll('input').forEach((i) => { i.checked = !!g && i.value === g; });
+        pickType();
+      });
+      client?.addEventListener('change', () => { powerBox.querySelectorAll('input').forEach((i) => { i.checked = false; }); pickType(); });
+      form.querySelectorAll('[name=client_type], [name=power_type]').forEach((r) => r.addEventListener('change', pickType));
       interval?.addEventListener('change', refresh);
       interval?.addEventListener('input', refresh);
       form.addEventListener('change', (e) => { if (e.target.matches('[data-item] input')) refresh(); });
@@ -249,7 +322,7 @@
       form.addEventListener('submit', () => { dirty = false; });
       window.addEventListener('beforeunload', (e) => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
 
-      if (sel) pickType(); else refresh();
+      pickType();
 
       // ---- Photos: shrink on the phone (max 1600 px JPEG), then upload to Drive through the app.
       const msg = document.getElementById('photo-msg');
