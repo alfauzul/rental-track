@@ -6,7 +6,7 @@
     table.jobs td.task-cell { white-space: normal; min-width: 170px; max-width: 460px; }
     table.jobs td.task-cell small, table.jobs td .last-update { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
     table.jobs td .last-update { color: var(--muted); font-size: 12px; margin-top: 2px; }
-    .panel.task-tools { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; align-items: end; flex-direction: unset; }
+    .panel.task-tools { display: block; }
     .task-tools .field { margin: 0; }
     #task-results.loading { opacity: .55; transition: opacity .15s; }
   </style>
@@ -17,9 +17,9 @@
     <form method="get" action="{{ route('service.tasks') }}" class="panel task-tools" id="task-filter">
       <input type="hidden" name="tab" value="{{ $tab === 'open' ? '' : $tab }}">
       @if (request('sort'))<input type="hidden" name="sort" value="{{ request('sort') }}"><input type="hidden" name="dir" value="{{ request('dir') }}">@endif
-      <label class="field">Search<input type="search" name="q" value="{{ $q }}" placeholder="Machine, model or task" autocomplete="off"></label>
+      @if ($q)<input type="hidden" name="q" value="{{ $q }}">@endif
       <label class="field">Machine
-        <select name="machine">
+        <select name="machine" data-search="Type machine ID or model to search">
           <option value="">All machines</option>
           @foreach ($machines as $m)<option value="{{ $m->id }}" @selected($machine === $m->id)>{{ $m->unit_id }}{{ $m->model ? ' · '.$m->model : '' }}</option>@endforeach
         </select>
@@ -71,7 +71,7 @@
         const row = e.target.closest('tr[data-href]');
         if (row && !e.target.closest('a, button, form')) window.location = row.dataset.href;
       });
-      // Search while typing, and the machine filter, refresh the list without reloading the page.
+      // Picking a machine (the box above the dropdown narrows the list as you type) refreshes the list without reloading the page.
       const form = document.getElementById('task-filter');
       const box = document.getElementById('task-results');
       let timer, ctrl;
@@ -89,7 +89,6 @@
         } catch (err) { if (err.name !== 'AbortError') form.submit(); }
         box.classList.remove('loading');
       };
-      form.q.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(refresh, 300); });
       form.machine.addEventListener('change', refresh);
       form.addEventListener('submit', (e) => { e.preventDefault(); clearTimeout(timer); refresh(); });
     })();
