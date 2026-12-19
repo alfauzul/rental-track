@@ -6,10 +6,14 @@
     table.jobs td.task-cell { white-space: normal; min-width: 170px; max-width: 460px; }
     table.jobs td.task-cell small, table.jobs td .last-update { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
     table.jobs td .last-update { color: var(--muted); font-size: 12px; margin-top: 2px; }
-    .panel.task-tools { display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: end; }
-    .task-tools .field { margin: 0; }
-    .task-tools .find { height: 48px; width: 52px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
-    .task-tools .field { margin: 0; }
+    /* Machine label, type box, then dropdown + search button on one line, then the match note. */
+    .panel.task-tools { display: grid; grid-template-columns: 1fr auto; column-gap: 10px; row-gap: 6px; align-items: center; font-size: 14px; font-weight: 600; }
+    .task-tools .field { display: contents; }
+    .task-tools .lbl { grid-row: 1; grid-column: 1 / -1; }
+    .task-tools .select-search { grid-row: 2; grid-column: 1 / -1; }
+    .task-tools select { grid-row: 3; grid-column: 1; }
+    .task-tools .find { grid-row: 3; grid-column: 2; height: 48px; width: 52px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+    .task-tools .select-search-note { grid-row: 4; grid-column: 1 / -1; }
     #task-results.loading { opacity: .55; transition: opacity .15s; }
   </style>
   <x-page-header title="Workshop tasks" sub="An open task shows the machine as In service" :back="route('home')">
@@ -20,7 +24,7 @@
       <input type="hidden" name="tab" value="{{ $tab === 'open' ? '' : $tab }}">
       @if (request('sort'))<input type="hidden" name="sort" value="{{ request('sort') }}"><input type="hidden" name="dir" value="{{ request('dir') }}">@endif
       @if ($q)<input type="hidden" name="q" value="{{ $q }}">@endif
-      <label class="field">Machine
+      <label class="field"><span class="lbl">Machine</span>
         <select name="machine" data-search="Type machine ID or model to search">
           <option value="">All machines</option>
           @foreach ($machines as $m)<option value="{{ $m->id }}" @selected($machine === $m->id)>{{ $m->unit_id }}{{ $m->model ? ' · '.$m->model : '' }}</option>@endforeach
