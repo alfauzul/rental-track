@@ -12,9 +12,7 @@
 @endphp
 
 @section('content')
-  <x-page-header title="Analysis" sub="Utilization and income · own fleet unless stated" :back="route('services')">
-    <a href="{{ route('rates') }}" class="btn white">Rental Rate</a>
-  </x-page-header>
+  <x-page-header title="Analysis" sub="Utilization and income · own fleet unless stated" :back="route('services')" />
   <div class="section lift">
     <div class="stat-row an-cards">
       @foreach ($cards as $label => $v)
