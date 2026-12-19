@@ -237,6 +237,7 @@
 
       document.querySelectorAll('.batt').forEach((bt) => {
         const count = bt.querySelector('.batt-count');
+        if (!count) return;
         count.addEventListener('change', () => bt.querySelectorAll('.batt-cells label').forEach((l, i) => {
           const on = i < +count.value; l.hidden = !on; l.querySelector('input').disabled = !on;
         }));

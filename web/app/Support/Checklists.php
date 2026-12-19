@@ -31,7 +31,7 @@ class Checklists
         'V-Belt', 'Engine Oil', 'Hyd Oil', 'Drive Hub Oil'];
 
     /** Battery voltage readings: [max batteries] per machine type. */
-    public const MAX_BATTERIES = ['boom_lift' => 24, 'scissor_lift' => 8, 'awp' => 4];
+    public const MAX_BATTERIES = ['boom_lift' => 24, 'scissor_lift' => 8, 'awp' => 0];
 
     /** Report no. prefix and PDF title per machine type. */
     public const PREFIX = ['boom_lift' => 'PM-B-', 'scissor_lift' => 'PM-S-', 'awp' => 'PM-AWP-'];
@@ -108,27 +108,21 @@ class Checklists
             ["Operator's manual : Complete, legible and in the storage container in the platform"],
             ['Decals : All decals legible and in place'],
             ['Battery : Fluid leaks and proper fluid level (add distilled water if needed)', null, null, 'battery'],
+            ['Auxiliary batteries : 8 x 1.5V AA batteries; battery is not weak'],
             ['Hydraulic oil : AC & DC models: oil leaks and proper oil level'],
-            ['Tire pressure : RT base models (if equipped)'],
-            ['Air lubricator & filter : Air models (if equipped): lubricator oil level and drip rate, filter/regulator drained'],
             ['Electrical : Electrical components, wiring and electrical cables'],
             ['Hydraulic power unit : AC & DC models: power unit, reservoir, hoses, fittings and cylinder'],
-            ['Air power unit : Air models (if equipped): air power unit, air lines, fittings and cylinder'],
-            ['Platform entry mid-rail or gate : Damage, improperly installed or missing parts, unauthorized modifications'],
+            ['Platform entry : Damage, improperly installed or missing parts, unauthorized modifications'],
             ['Sequencing cables and pulleys : Damage, improperly installed or missing parts, unauthorized modifications'],
             ['Lifting chains and idler wheels : Damage, improperly installed or missing parts, unauthorized modifications'],
             ['Nuts, bolts and other fasteners : Damage, improperly installed or missing parts, unauthorized modifications'],
-            ['Mast columns and counterweight : Damage, improperly installed or missing parts, unauthorized modifications'],
+            ['Mast columns : Damage, improperly installed or missing parts, unauthorized modifications'],
             ['Breather cap : Damage, improperly installed or missing parts, unauthorized modifications'],
-            ['Outriggers, leveling jacks and footpads : Damage, improperly installed or missing parts, unauthorized modifications'],
-            ['Adjustable glide pads : Damage, improperly installed or missing parts, unauthorized modifications'],
+            ['Outriggers and footpads : Damage, improperly installed or missing parts, unauthorized modifications'],
             ['Lanyard anchorage points : Damage, improperly installed or missing parts, unauthorized modifications'],
             ['Casters and brakes (if equipped) : Damage, improperly installed or missing parts, unauthorized modifications'],
             ['Welds and structure : Cracks in welds or structural components'],
-            ['Dents or damage : Dents or damage to machine'],
-            ['Rust and corrosion : Excessive rust, corrosion or oxidation'],
             ['Battery terminals : Inspect and clean battery terminals and all battery cable connections'],
-            ['Critical components : All structural and other critical components present; fasteners and pins in place and properly tightened'],
         ],
     ];
 
@@ -183,7 +177,6 @@ class Checklists
         ],
         // Genie IWP Maintenance Inspection Report: [item, level, code].
         'awp' => [
-            ['Inspect the manuals and decals', 1, 'A-1'], ['Pre-operation inspection', 1, 'A-2'], ['Function tests', 1, 'A-3'],
             ['Damage, loose or missing parts', 1, 'A-4'], ['Hydraulic leaks', 1, 'A-5'], ['Check hydraulic oil level', 1, 'A-6'],
             ['Test base operation - IWP only', 1, 'A-7'], ['Auxiliary lowering', 1, 'A-8'], ['Manual lowering', 1, 'A-9'], ['Columns', 1, 'A-10'],
             ['Sequencing cables', 1, 'A-11'], ['Interlock system', 1, 'A-12'], ['Power and function controls', 1, 'A-13'],

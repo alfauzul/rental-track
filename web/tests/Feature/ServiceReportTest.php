@@ -91,20 +91,20 @@ class ServiceReportTest extends TestCase
     {
         Storage::fake('local');
         $awp = Checklists::sections('awp');
-        $this->assertSame([24, 8, 32], array_map('count', array_values($awp)));
+        $this->assertSame([18, 8, 29], array_map('count', array_values($awp)));
         $this->assertSame('3.1', $awp['service_maintenance'][0]['no']);
-        $this->assertSame('3.32', end($awp['service_maintenance'])['no']);
+        $this->assertSame('3.29', end($awp['service_maintenance'])['no']);
         $m = fn ($k, $i) => count(Checklists::forReport('awp', $k, $i)['service_maintenance']);
-        $this->assertSame(15, $m('receiving', null));   // PDI and RI follow the daily inspection (checklist A)
-        $this->assertSame(15, $m('pdi', null));
-        $this->assertSame(27, $m('pm', 'First Quarterly / Every 250 Hours'));
-        $this->assertSame(27, $m('pm', 'Semi-Annually / Every 500 Hours'));
-        $this->assertSame(32, $m('pm', 'Annually / Every 1000 Hours'));
+        $this->assertSame(12, $m('receiving', null));   // PDI and RI follow the daily inspection (checklist A)
+        $this->assertSame(12, $m('pdi', null));
+        $this->assertSame(24, $m('pm', 'First Quarterly / Every 250 Hours'));
+        $this->assertSame(24, $m('pm', 'Semi-Annually / Every 500 Hours'));
+        $this->assertSame(29, $m('pm', 'Annually / Every 1000 Hours'));
 
         $svc = $this->person('service');
         $mc = $this->machine('awp');
         $sig = 'data:image/png;base64,'.base64_encode(UploadedFile::fake()->image('s.png', 60, 20)->getContent());
-        $this->actingAs($svc)->get('/service/reports/new?kind=receiving')->assertOk()->assertSee('Test Outrigger Interlock')->assertSee('Adjustable glide pads')->assertDontSee('Checklist A');
+        $this->actingAs($svc)->get('/service/reports/new?kind=receiving')->assertOk()->assertSee('Test Outrigger Interlock')->assertSee('Auxiliary batteries')->assertDontSee('Adjustable glide pads')->assertDontSee('Checklist A');
         $this->actingAs($svc)->post('/service/reports', ['kind' => 'receiving', 'machine_id' => $mc->id, 'report_date' => now()->format('Y-m-d\TH:i'),
             'hourmeter' => '12', 'inspection_type' => 'Daily / Every 8 Hours', 'ans' => $this->allPass('awp', 'receiving', null),
             'checks' => array_fill(0, 8, 'Yes'), 'inspected_by_name' => 'Zaw', 'inspected_signature' => $sig, 'action' => 'complete']);
@@ -112,7 +112,7 @@ class ServiceReportTest extends TestCase
         $this->assertMatchesRegularExpression('/^PM-AWP-\d{4}$/', $r->report_no);
         $this->assertSame('awp', $r->machine_type);
         $this->assertSame('completed', $r->status, (string) session('error'));
-        $this->assertSame(15, DB::table('checklist_answers')->where('report_id', $r->id)->where('section', 'service_maintenance')->count());
+        $this->assertSame(12, DB::table('checklist_answers')->where('report_id', $r->id)->where('section', 'service_maintenance')->count());
         Storage::disk('local')->assertExists('reports/'.$r->report_no.'.pdf');
         $this->actingAs($svc)->get("/service/reports/{$r->id}")->assertSee('Sequencing cables')->assertSee('Interlock system');
     }

@@ -172,7 +172,7 @@
           <td>{{ $it['type'] === 'tire' ? 'Foam/Air/Solid' : $it['detail'] }}
             @if ($it['type'] === 'battery' && ($batteries->isNotEmpty() || $cca))
               <div class="muted" style="margin-top:2pt">
-                @if (isset($batteries['Battery Total Voltage']))Total voltage: {{ rtrim(rtrim(number_format($batteries['Battery Total Voltage'], 2), '0'), '.') }} V. @endif
+                @if (isset($batteries['Battery Total Voltage'])){{ $type === 'awp' ? 'Voltage' : 'Total voltage' }}: {{ rtrim(rtrim(number_format($batteries['Battery Total Voltage'], 2), '0'), '.') }} V. @endif
                 @if ($cca)CCA: {{ $cca }}. @endif
                 @if ($volts->isNotEmpty()){{ $volts->map(fn ($v, $k) => 'B'.substr($k, 8).' '.rtrim(rtrim(number_format($v, 2), '0'), '.').' V')->implode(', ') }}@endif
               </div>

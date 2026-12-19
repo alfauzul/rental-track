@@ -43,16 +43,20 @@
           @endif
           @if ($it['type'] === 'battery')
             <div class="batt">
-              <label class="field">Total voltage (V)<input type="number" step="0.01" min="0" inputmode="decimal" name="battery_total" value="{{ old('battery_total', $total) }}"></label>
+              <label class="field">{{ $maxBatt ? 'Total voltage (V)' : 'Voltage (V)' }}<input type="number" step="0.01" min="0" inputmode="decimal" name="battery_total" value="{{ old('battery_total', $total) }}"></label>
+              @if ($maxBatt)
               <label class="field">CCA<input name="battery_cca" value="{{ old('battery_cca', $cca) }}" inputmode="numeric"></label>
               <label class="field">No. of batteries
                 <select class="batt-count">@for ($n = 0; $n <= $maxBatt; $n++)<option value="{{ $n }}" @selected($volts->count() === $n)>{{ $n ?: '–' }}</option>@endfor</select>
               </label>
+              @endif
+              @if ($maxBatt)
               <div class="batt-cells">
                 @for ($n = 0; $n < $maxBatt; $n++)
                   <label class="field" @if ($n >= $volts->count()) hidden @endif>B{{ $n + 1 }} (V)<input type="number" step="0.01" min="0" inputmode="decimal" name="battery[{{ $n }}]" value="{{ old("battery.$n", $volts[$n] ?? null) }}" @disabled($n >= $volts->count())></label>
                 @endfor
               </div>
+              @endif
             </div>
           @endif
         </div>
