@@ -506,6 +506,8 @@ class RentalController extends Controller
             'machines' => $machines,
             'clients' => Client::live()->orderBy('name')->pluck('name'),
             'salesPics' => RentalJob::whereNotNull('sales_pic')->distinct()->orderBy('sales_pic')->pluck('sales_pic'),
+            // "Check rates" window (update-51): Rental Rate per model key, End User and Cross Rental Partners, by rental type.
+            'rateCard' => \App\Support\Analysis::rateCard(),
         ];
     }
 }

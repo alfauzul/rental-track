@@ -39,6 +39,23 @@ class Analysis
         return $out;
     }
 
+    /** For the job form: model key => [model, end_user => [monthly, weekly, daily], partner => [...]]. */
+    public static function rateCard(): array
+    {
+        $out = [];
+        foreach (DB::table('rate_card')->orderBy('id')->get() as $r) {
+            $key = self::modelKey($r->model);
+            $out[$key]['model'] ??= $r->model;
+            $out[$key][$r->ownership === 'cross_rent' ? 'partner' : 'end_user'] = [
+                'monthly' => $r->monthly_rate !== null ? (float) $r->monthly_rate : null,
+                'weekly' => $r->weekly_rate !== null ? (float) $r->weekly_rate : null,
+                'daily' => $r->daily_rate !== null ? (float) $r->daily_rate : null,
+            ];
+        }
+
+        return $out;
+    }
+
     /** Matches "JLG-E450AJ" to "E450AJ", "Z-45/25J dc" to "Z-45/25J DC". */
     public static function modelKey(?string $model): string
     {

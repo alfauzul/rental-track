@@ -41,7 +41,7 @@
             <option value="">Choose a machine</option>
             @foreach ($machines as $m)
               @php $over = $m->serviceDue?->overdue; @endphp
-              <option value="{{ $m->id }}" @selected((int) $v('machine_id') === $m->id) >
+              <option value="{{ $m->id }}" @selected((int) $v('machine_id') === $m->id) data-model="{{ $m->model }}" data-key="{{ \App\Support\Analysis::modelKey($m->model) }}" data-cross="{{ $m->ownership === 'cross_rent' ? 1 : 0 }}">
                 {{ $m->label() }}{{ $m->ownership === 'cross_rent' ? ' (cross rent)' : '' }}{{ $over ? ' – PM overdue' : '' }}
               </option>
             @endforeach
@@ -73,7 +73,13 @@
         <label class="field">Rental type
           <select name="rental_type" required>@foreach (RentalJob::TYPES as $k => $l)<option value="{{ $k }}" @selected($v('rental_type') === $k)>{{ $l }}</option>@endforeach</select>
         </label>
-        <label class="field">Rate (RM)<input type="number" name="rate" step="0.01" min="0" inputmode="decimal" value="{{ $v('rate') }}" required></label>
+        <div class="field">
+          <label for="rate-input">Rate (RM)</label>
+          <div class="rate-row">
+            <input id="rate-input" type="number" name="rate" step="0.01" min="0" inputmode="decimal" value="{{ $v('rate') }}" required>
+            <button type="button" class="btn ghost small" id="check-rates">Check rates</button>
+          </div>
+        </div>
         <label class="field">Transport
           <select name="transport">@foreach (RentalJob::TRANSPORT as $k => $l)<option value="{{ $k }}" @selected($v('transport') === $k)>{{ $l }}</option>@endforeach</select>
         </label>
@@ -156,5 +162,77 @@
         });
       </script>
     @endif
+
+    {{-- Check rates (zul 19 Dec, update-51): Rental Rate for the machine's model and the rental type. --}}
+    <dialog id="dlg-rates" class="sheet rate-sheet" aria-labelledby="rates-title"
+      data-card='@json($rateCard)' data-fixed-key="{{ $job->exists ? \App\Support\Analysis::modelKey($job->machine?->model) : '' }}" data-fixed-model="{{ $job->exists ? $job->machine?->model : '' }}">
+      <h2 id="rates-title">Check rates</h2>
+      <p class="muted rate-for" style="margin:0"></p>
+      <div class="seg yes-no" role="radiogroup" aria-label="Rate for">
+        <label><input type="radio" name="rate_for" value="end_user" checked><span>End User</span></label>
+        <label><input type="radio" name="rate_for" value="partner"><span>Cross Rental Partners</span></label>
+      </div>
+      <div class="rate-result"><strong></strong><small class="muted"></small></div>
+      <div class="form-actions plain">
+        <button type="button" class="btn ghost" data-close>Close</button>
+        <button type="button" class="btn" data-use>Use rate</button>
+      </div>
+    </dialog>
+    <script>
+      (() => {
+        const dlg = document.getElementById('dlg-rates');
+        const form = document.querySelector('form.panel.form');
+        if (!dlg || !form) return;
+        const card = JSON.parse(dlg.dataset.card || '{}');
+        const per = { monthly: 'month', weekly: 'week', daily: 'day' };
+        const typeName = { monthly: 'Monthly', weekly: 'Weekly', daily: 'Daily' };
+        const fmt = (n) => n.toLocaleString('en-MY', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        let rate = null;
+        function current() {
+          const sel = form.querySelector('select[name=machine_id]');
+          const opt = sel && sel.selectedOptions[0];
+          return {
+            key: opt && opt.value ? opt.dataset.key : dlg.dataset.fixedKey,
+            model: opt && opt.value ? opt.dataset.model : dlg.dataset.fixedModel,
+            type: (form.querySelector('select[name=rental_type]') || {}).value,
+          };
+        }
+        function show() {
+          const c = current();
+          const who = dlg.querySelector('input[name=rate_for]:checked').value;
+          const out = dlg.querySelector('.rate-result strong');
+          const note = dlg.querySelector('.rate-result small');
+          const use = dlg.querySelector('[data-use]');
+          dlg.querySelector('.rate-for').textContent = (c.model ? 'Model ' + c.model : 'No machine chosen') + ' · ' + (typeName[c.type] || '');
+          rate = null;
+          if (!c.model) { out.textContent = '–'; note.textContent = 'Choose the machine first.'; }
+          else if (!card[c.key] || !card[c.key][who] || card[c.key][who][c.type] == null) {
+            out.textContent = '–'; note.textContent = 'No ' + (who === 'partner' ? 'Cross Rental Partners' : 'End User') + ' ' + (typeName[c.type] || '').toLowerCase() + ' rate for ' + c.model + ' on Rental Rate.';
+          } else {
+            rate = card[c.key][who][c.type];
+            out.textContent = 'RM ' + fmt(rate); note.textContent = 'per ' + per[c.type];
+          }
+          use.disabled = rate === null;
+        }
+        document.getElementById('check-rates').addEventListener('click', () => {
+          const c = current();
+          const sel = form.querySelector('select[name=machine_id]');
+          const cross = sel && sel.selectedOptions[0] && sel.selectedOptions[0].dataset.cross === '1';
+          dlg.querySelector('input[name=rate_for][value=' + (cross ? 'partner' : 'end_user') + ']').checked = true;
+          show();
+          dlg.showModal();
+        });
+        dlg.querySelectorAll('input[name=rate_for]').forEach((r) => r.addEventListener('change', show));
+        dlg.querySelector('[data-close]').addEventListener('click', () => dlg.close());
+        dlg.querySelector('[data-use]').addEventListener('click', () => {
+          if (rate === null) return;
+          const input = document.getElementById('rate-input');
+          input.value = rate.toFixed(2);
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+          dlg.close();
+          input.focus();
+        });
+      })();
+    </script>
   </div>
 @endsection
