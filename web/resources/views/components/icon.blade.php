@@ -43,6 +43,8 @@ $paths = [
   'pay' => 'M2 7h20v12H2zM2 11h20M6 15h3M15 5l3-2 3 2',
   'chev' => 'M6 9l6 6 6-6',
   'filter' => 'M3 5h18l-7 8v6l-4 2v-8z',
+  'copy' => 'M9 9h11v11H9zM5 15H4V4h11v1',
+  'swap' => 'M7 4L3 8l4 4M3 8h14M17 12l4 4-4 4M21 16H7',
   'trash' => 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6',
 ];
 @endphp

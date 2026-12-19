@@ -9,9 +9,10 @@
 @section('content')
   <x-page-header :title="($job->machine->unit_id ?? 'Rental job')" :sub="$job->number().' · '.$phaseLabel" :back="route('rental')">
     @can('module', ['rental', 'edit'])
-      @if ($canSwap)<a href="{{ route('rental.swap', $job) }}" class="btn white ghostish">Swap machine</a>@endif
-      <a href="{{ route('rental.create', ['copy' => $job->id]) }}" class="btn white ghostish">Duplicate</a>
-      <a href="{{ route('rental.edit', $job) }}" class="btn white">Edit</a>
+      {{-- Icon buttons (zul 19 Dec, update-58); the name shows on hover and is read out by screen readers. --}}
+      @if ($canSwap)<a href="{{ route('rental.swap', $job) }}" class="head-icon" title="Swap machine" aria-label="Swap machine"><x-icon name="swap" :size="22" color="currentColor" /></a>@endif
+      <a href="{{ route('rental.create', ['copy' => $job->id]) }}" class="head-icon" title="Duplicate job" aria-label="Duplicate job"><x-icon name="copy" :size="22" color="currentColor" /></a>
+      <a href="{{ route('rental.edit', $job) }}" class="head-icon solid" title="Edit job" aria-label="Edit job"><x-icon name="pencil" :size="22" color="currentColor" /></a>
     @endcan
   </x-page-header>
 

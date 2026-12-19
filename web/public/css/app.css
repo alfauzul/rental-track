@@ -830,3 +830,9 @@ a.card.stat { color: inherit; text-decoration: none; } a.card.stat:hover { box-s
 .name-pick-list[hidden] { display: none; }
 .name-pick-item { text-align: left; background: none; border: 0; border-radius: 8px; padding: 11px 12px; font: inherit; font-size: 15px; font-weight: 500; color: var(--ink); cursor: pointer; }
 .name-pick-item:hover, .name-pick-item.on { background: var(--brand-tint); }
+/* Round icon buttons in a page header (rental job: swap, duplicate, edit; update-58) */
+.head-icon { width: 44px; height: 44px; flex: 0 0 44px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; color: #fff; border: 1px solid rgba(255, 255, 255, 0.7); background: transparent; }
+.head-icon:hover { background: rgba(255, 255, 255, 0.14); }
+.head-icon.solid { background: #fff; color: #1f5bc8; border-color: #fff; }
+.head-icon:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.header-actions:has(.head-icon) { gap: 8px; flex-wrap: nowrap; }
