@@ -23,7 +23,7 @@
       document.documentElement.dataset.theme = t;
     })();
   </script>
-  <link rel="stylesheet" href="{{ asset('css/app.css') }}?v=51b">
+  <link rel="stylesheet" href="{{ asset('css/app.css') }}?v=57">
 </head>
 <body>
   @hasSection('frame')
@@ -77,5 +77,6 @@
     });
   </script>
   <script src="{{ asset('js/select-search.js') }}?v=49" defer></script>
+  <script src="{{ asset('js/name-pick.js') }}?v=57" defer></script>
 </body>
 </html>

@@ -825,3 +825,8 @@ a.card.stat { color: inherit; text-decoration: none; } a.card.stat:hover { box-s
 .rate-sheet .form-actions { margin: 0; }
 .rate-sheet .btn:disabled { opacity: .45; cursor: default; }
 .notif-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+/* Pick-from-list boxes (update-57): the app's own list instead of the browser's datalist. */
+.name-pick-list { position: absolute; z-index: 40; max-height: 300px; overflow-y: auto; background: var(--card); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 8px 24px rgba(20, 35, 60, 0.16); padding: 4px; display: flex; flex-direction: column; }
+.name-pick-list[hidden] { display: none; }
+.name-pick-item { text-align: left; background: none; border: 0; border-radius: 8px; padding: 11px 12px; font: inherit; font-size: 15px; font-weight: 500; color: var(--ink); cursor: pointer; }
+.name-pick-item:hover, .name-pick-item.on { background: var(--brand-tint); }
