@@ -34,6 +34,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/notifications', [\App\Http\Controllers\NotificationController::class, 'index'])->name('notifications');
     Route::get('/notifications/{id}/open', [\App\Http\Controllers\NotificationController::class, 'open'])->whereNumber('id')->name('notifications.open');
     Route::post('/notifications/read-all', [\App\Http\Controllers\NotificationController::class, 'readAll'])->name('notifications.read-all');
+    Route::post('/notifications/clear-all', [\App\Http\Controllers\NotificationController::class, 'clearAll'])->name('notifications.clear-all');
     Route::get('/notifications/settings', [\App\Http\Controllers\NotificationController::class, 'settings'])->name('notifications.settings');
     Route::post('/notifications/settings', [\App\Http\Controllers\NotificationController::class, 'save'])->name('notifications.save');
     Route::post('/notifications/devices', [\App\Http\Controllers\NotificationController::class, 'subscribe'])->middleware('throttle:20,1')->name('notifications.subscribe');

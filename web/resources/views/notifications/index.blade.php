@@ -23,8 +23,13 @@
         <p class="muted" style="padding:16px 0;margin:0">No notifications yet. Choose what you want to hear about in <a href="{{ route('notifications.settings') }}">Settings</a>.</p>
       @endforelse
     </div>
-    @if ($items->whereNull('read_at')->isNotEmpty())
-      <form method="post" action="{{ route('notifications.read-all') }}">@csrf<button class="btn ghost small" type="submit">Mark all as read</button></form>
+    @if ($items->isNotEmpty())
+      <div class="notif-actions">
+        @if ($items->whereNull('read_at')->isNotEmpty())
+          <form method="post" action="{{ route('notifications.read-all') }}">@csrf<button class="btn ghost small" type="submit">Mark all as read</button></form>
+        @endif
+        <form method="post" action="{{ route('notifications.clear-all') }}" onsubmit="return confirm('Clear all your notifications? They will be removed from this list.')">@csrf<button class="btn danger small" type="submit">Clear all</button></form>
+      </div>
     @endif
   </div>
 @endsection

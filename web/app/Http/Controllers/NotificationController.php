@@ -35,6 +35,14 @@ class NotificationController extends Controller
         return redirect()->route('notifications')->with('status', 'All marked as read.');
     }
 
+    /** Clear all: removes every notification in the person's list (zul 19 Dec, update-51). */
+    public function clearAll(Request $request)
+    {
+        $n = DB::table('user_notifications')->where('staff_id', $request->user()->id)->delete();
+
+        return redirect()->route('notifications')->with('status', $n ? 'All notifications cleared.' : 'Nothing to clear.');
+    }
+
     public function settings(Request $request)
     {
         $me = $request->user();

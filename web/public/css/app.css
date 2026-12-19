@@ -824,3 +824,4 @@ a.card.stat { color: inherit; text-decoration: none; } a.card.stat:hover { box-s
 .rate-result strong { font-size: 26px; }
 .rate-sheet .form-actions { margin: 0; }
 .rate-sheet .btn:disabled { opacity: .45; cursor: default; }
+.notif-actions { display: flex; gap: 10px; flex-wrap: wrap; }
