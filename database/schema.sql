@@ -499,7 +499,7 @@ CREATE TABLE audit_log (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ---------------------------------------------------------------- views
--- Next service due: 3 months after the last quarterly PM; hours run since that PM.
+-- Next service due (own fleet only): 3 months after the last quarterly PM; hours run since that PM.
 CREATE VIEW machine_service_due AS
 SELECT m.id AS machine_id, m.unit_id,
   lp.report_no AS last_pm_report,
@@ -516,7 +516,8 @@ LEFT JOIN (
     FROM inspection_reports r
     WHERE r.deleted_at IS NULL AND r.status = 'completed' AND r.inspection_type REGEXP 'quarterly|semi-annually|annually'
   ) x WHERE rn = 1
-) lp ON lp.machine_id = m.id;
+) lp ON lp.machine_id = m.id
+WHERE m.ownership = 'own_fleet';  -- cross rent machines: no PM monitoring (update-48)
 
 -- Fleet status for the Home cards.
 -- on_rent: a confirmed job covers today. in_service: not on rent and has an open workshop task.

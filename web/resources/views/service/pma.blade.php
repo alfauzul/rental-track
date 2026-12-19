@@ -17,11 +17,6 @@
     <form method="get" action="{{ route('service.pma') }}" class="panel g-tools">
       @if ($tab !== 'expired')<input type="hidden" name="tab" value="{{ $tab }}">@endif
       <label class="field">Search<input type="search" name="q" value="{{ $q }}" placeholder="Machine ID, model or PMA no." autocomplete="off"></label>
-      <div class="owner-toggle" role="radiogroup" aria-label="Machines">
-        @foreach (Availability::OWNERS as $k => $l)
-          <label><input type="radio" name="owner" value="{{ $k }}" @checked($owner === $k) onchange="this.form.submit()"><span>{{ $l }}</span></label>
-        @endforeach
-      </div>
       <button class="btn small" type="submit">Search</button>
     </form>
     <nav class="seg-tabs" style="margin-top:14px">

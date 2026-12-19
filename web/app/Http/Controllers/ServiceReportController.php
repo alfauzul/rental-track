@@ -53,7 +53,9 @@ class ServiceReportController extends Controller
     private function form(InspectionReport $report)
     {
         $machine = $report->machine_id ? Machine::find($report->machine_id) : null;
-        $machines = Machine::orderBy('unit_id')->get(['id', 'unit_id', 'model', 'machine_type', 'boom_type', 'current_hourmeter', 'hidden']);
+        // Own fleet only: cross rent machines are not serviced by us (zul 19 Dec). A draft keeps its machine.
+        $machines = Machine::where(fn ($q) => $q->where('ownership', 'own_fleet')->when($report->machine_id, fn ($w) => $w->orWhere('id', $report->machine_id)))
+            ->orderBy('unit_id')->get(['id', 'unit_id', 'model', 'machine_type', 'boom_type', 'current_hourmeter', 'hidden']);
 
         return view('service.report-form', [
             'report' => $report,
@@ -161,7 +163,7 @@ class ServiceReportController extends Controller
         $client = $report ? $report->client_machine : $request->boolean('client_machine');
         if (! $report) {
             $rules['client_machine'] = ['nullable', 'boolean'];
-            $rules['machine_id'] = $client ? ['nullable'] : ['required', 'integer', Rule::exists('machines', 'id')];
+            $rules['machine_id'] = $client ? ['nullable'] : ['required', 'integer', Rule::exists('machines', 'id')->where('ownership', 'own_fleet')];
             $rules['client_type'] = $client ? ['required', Rule::in(array_keys(Checklists::POWER))] : ['nullable'];
         }
         if ($client) {
@@ -169,7 +171,7 @@ class ServiceReportController extends Controller
             $rules['client_serial_no'] = ['required', 'string', 'max:255'];
             $rules['power_type'] = ['required', Rule::in(['DC', 'RT', 'AC'])];
         }
-        $data = $request->validate($rules, ['machine_id.required' => 'Choose the machine, or tick Client\'s machine.',
+        $data = $request->validate($rules, ['machine_id.required' => 'Choose the machine, or tick Client\'s machine.', 'machine_id.exists' => 'Choose one of our own fleet machines. Cross rent machines have no PM reports.',
             'client_model.required' => 'Type the client\'s machine model.', 'client_serial_no.required' => 'Type the machine serial no.',
             'client_type.required' => 'Pick the machine type.', 'power_type.required' => 'Pick the power option.']);
         $type = $report ? $report->machine_type : ($client ? $data['client_type'] : Machine::find($data['machine_id'])?->machine_type);

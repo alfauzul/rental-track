@@ -162,7 +162,7 @@ class Notify
         }
         Settings::set('notify_pma_last_run', today()->toDateString(), 'system');
 
-        $machines = Machine::query()->where('hidden', false)->whereNotNull('pma_expiry')
+        $machines = Machine::query()->where('hidden', false)->where('ownership', 'own_fleet')->whereNotNull('pma_expiry')
             ->whereBetween('pma_expiry', [today()->toDateString(), today()->addDays(7)->toDateString()])
             ->orderBy('pma_expiry')->orderBy('unit_id')->get();
         foreach ($machines as $m) {

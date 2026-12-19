@@ -324,7 +324,7 @@ class ServiceController extends Controller
     public function pma(Request $request)
     {
         $tab = array_key_exists($request->query('tab'), self::PMA_TABS) ? $request->query('tab') : 'expired';
-        $owner = \App\Support\Availability::owner($request->query('owner'));
+        $owner = 'own_fleet'; // PMA is monitored for own fleet only (zul 19 Dec)
         $q = trim((string) $request->query('q'));
         $today = today()->toDateString();
         $near = today()->addDays(Machine::PMA_NEAR_DAYS)->toDateString();

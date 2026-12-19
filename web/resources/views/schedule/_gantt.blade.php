@@ -54,7 +54,7 @@
               @if ($pmFrom !== null)
                 <span class="g-pm" style="left: calc(var(--w) * {{ $pmFrom }}); width: calc(var(--w) * {{ $days - $pmFrom }})" title="PM due {{ $r->pmDue->format('j M Y') }}. Can still be booked; PM can be done at site">{{ $r->pmDue->lt($from) ? 'PM overdue' : 'PM due' }}</span>
               @endif
-              @php $pma = $m->pma_expiry ? $col($m->pma_expiry) : null; @endphp
+              @php $pma = $m->pma_expiry && $m->monitored() ? $col($m->pma_expiry) : null; @endphp
               @if ($pma !== null && $pma >= 0 && $pma < $days)
                 <span class="g-pma" style="left: calc(var(--w) * {{ $pma }}); width: var(--w)" title="PMA expires {{ $m->pma_expiry->format('j M Y') }}"></span>
               @endif

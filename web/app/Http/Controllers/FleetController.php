@@ -111,7 +111,7 @@ class FleetController extends Controller
     {
         $oldPma = $machine->pma_expiry;
         $machine->update($this->validated($request, $machine));
-        if ($machine->pma_expiry && (! $oldPma || $machine->pma_expiry->gt($oldPma))) {
+        if ($machine->monitored() && $machine->pma_expiry && (! $oldPma || $machine->pma_expiry->gt($oldPma))) {
             Notify::pmaRenewed($machine, $request->user());
         }
         if ($error = $this->uploadDocs($request, $machine)) {

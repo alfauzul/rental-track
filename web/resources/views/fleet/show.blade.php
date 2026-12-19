@@ -72,7 +72,7 @@
         <h2>PMA and documents</h2>
         <dl class="facts">
           <dt>PMA no.</dt><dd>{{ $machine->pma_no ?? '–' }}</dd>
-          <dt>PMA expiry</dt><dd>@if ($machine->pma_expiry)<span @class(['pma-past' => $machine->pma_expiry->lt(today())])>{{ $machine->pma_expiry->format('j M Y') }}</span>@else – @endif<x-pma :machine="$machine" /></dd>
+          <dt>PMA expiry</dt><dd>@if ($machine->pma_expiry)<span @class(['pma-past' => $machine->monitored() && $machine->pma_expiry->lt(today())])>{{ $machine->pma_expiry->format('j M Y') }}</span>@else – @endif<x-pma :machine="$machine" /></dd>
           @if ($machine->pma_renewal_status || $machine->pma_renewal_submitted)
             <dt>Renewal</dt><dd>{{ $machine->pma_renewal_status ?? '–' }}@if ($machine->pma_renewal_submitted) · submitted {{ $machine->pma_renewal_submitted->format('j M Y') }}@endif</dd>
           @endif
