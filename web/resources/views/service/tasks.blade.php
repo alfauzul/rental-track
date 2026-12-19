@@ -6,13 +6,12 @@
     table.jobs td.task-cell { white-space: normal; min-width: 170px; max-width: 460px; }
     table.jobs td.task-cell small, table.jobs td .last-update { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
     table.jobs td .last-update { color: var(--muted); font-size: 12px; margin-top: 2px; }
-    /* Machine label, type box, then dropdown + search button on one line, then the match note. */
-    .panel.task-tools { display: grid; grid-template-columns: 1fr auto; column-gap: 10px; row-gap: 6px; align-items: center; font-size: 14px; font-weight: 600; }
+    /* Machine label, type box, dropdown, then the match note. */
+    .panel.task-tools { display: grid; grid-template-columns: 1fr; column-gap: 10px; row-gap: 6px; align-items: center; font-size: 14px; font-weight: 600; }
     .task-tools .field { display: contents; }
     .task-tools .lbl { grid-row: 1; grid-column: 1 / -1; }
     .task-tools .select-search { grid-row: 2; grid-column: 1 / -1; }
     .task-tools select { grid-row: 3; grid-column: 1; }
-    .task-tools .find { grid-row: 3; grid-column: 2; height: 48px; width: 52px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
     .task-tools .select-search-note { grid-row: 4; grid-column: 1 / -1; }
     #task-results.loading { opacity: .55; transition: opacity .15s; }
   </style>
@@ -30,7 +29,7 @@
           @foreach ($machines as $m)<option value="{{ $m->id }}" @selected($machine === $m->id)>{{ $m->unit_id }}{{ $m->model ? ' · '.$m->model : '' }}</option>@endforeach
         </select>
       </label>
-      <button class="btn find" type="submit" title="Show this machine's tasks" aria-label="Show this machine's tasks"><x-icon name="search" :size="22" color="#fff" /></button>
+      <noscript><button class="btn small" type="submit">Show</button></noscript>
     </form>
     <x-flash />
 
