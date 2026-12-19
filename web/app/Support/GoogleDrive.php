@@ -181,6 +181,18 @@ class GoogleDrive
         return self::folder($reportNo, self::folder('Client machines', $root));
     }
 
+    /** Rental Track / Vehicles / <plate no.> for vehicle photos (update-59). */
+    public static function vehicleFolder(string $plateNo): string
+    {
+        $root = Settings::get('drive_root_folder');
+        if (! $root) {
+            $root = self::folder('Rental Track');
+            Settings::set('drive_root_folder', $root, 'system');
+        }
+
+        return self::folder($plateNo, self::folder('Vehicles', $root));
+    }
+
     /** A file's bytes (small files only, e.g. photos for a PDF). */
     public static function content(string $id): string
     {

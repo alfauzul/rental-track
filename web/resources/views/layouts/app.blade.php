@@ -46,6 +46,24 @@
             </div>
           </details>
         @endif
+        @php
+          $masterLinks = array_filter([
+            Gate::allows('module', ['master|rental']) ? ['clients', 'Clients', ['clients', 'clients.*']] : null,
+            Gate::allows('module', ['master|move']) ? ['drivers', 'Drivers', ['drivers', 'drivers.*']] : null,
+            Gate::allows('module', ['master|move']) ? ['vehicles', 'Vehicles', ['vehicles', 'vehicles.*']] : null,
+          ]);
+          $masterOpen = request()->routeIs('clients', 'clients.*', 'drivers', 'drivers.*', 'vehicles', 'vehicles.*');
+        @endphp
+        @if ($masterLinks)
+          <details class="side-group" @if ($masterOpen) open @endif>
+            <summary @class(['on' => $masterOpen])><x-icon name="client" :size="20" color="currentColor" />Clients &amp; transport<span class="chev"><x-icon name="chev" :size="16" color="currentColor" /></span></summary>
+            <div class="side-sub">
+              @foreach ($masterLinks as [$route, $label, $match])
+                <a href="{{ route($route) }}" @class(['on' => request()->routeIs(...$match)])>{{ $label }}</a>
+              @endforeach
+            </div>
+          </details>
+        @endif
         @can('module', ['reports'])
           <a href="{{ route('analysis') }}" @class(['on' => request()->routeIs('analysis', 'rates*')])><x-icon name="chart" :size="20" color="currentColor" />Analysis</a>
         @endcan

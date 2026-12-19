@@ -54,6 +54,37 @@ Route::middleware('auth')->group(function () {
         Route::put('/fleet/{machine}', [\App\Http\Controllers\FleetController::class, 'update'])->middleware('module:master,edit')->name('fleet.update');
     });
 
+    // Clients (master data or rental jobs), drivers and vehicles (master data or MOB/DEMOB) (update-59).
+    Route::middleware('module:master|rental')->group(function () {
+        Route::get('/clients', [ClientController::class, 'index'])->name('clients');
+        Route::get('/clients/{client}', [ClientController::class, 'show'])->whereNumber('client')->name('clients.show');
+        Route::middleware('module:master|rental,edit')->group(function () {
+            Route::get('/clients/new', [ClientController::class, 'create'])->name('clients.create');
+            Route::post('/clients', [ClientController::class, 'store'])->name('clients.store');
+            Route::get('/clients/{client}/edit', [ClientController::class, 'edit'])->whereNumber('client')->name('clients.edit');
+            Route::put('/clients/{client}', [ClientController::class, 'update'])->whereNumber('client')->name('clients.update');
+            Route::delete('/clients/{client}', [ClientController::class, 'destroy'])->whereNumber('client')->name('clients.destroy');
+        });
+    });
+    Route::middleware('module:master|move')->group(function () {
+        Route::get('/drivers', [\App\Http\Controllers\DriverController::class, 'index'])->name('drivers');
+        Route::get('/drivers/{driver}', [\App\Http\Controllers\DriverController::class, 'show'])->whereNumber('driver')->name('drivers.show');
+        Route::get('/vehicles', [\App\Http\Controllers\VehicleController::class, 'index'])->name('vehicles');
+        Route::get('/vehicles/{vehicle}', [\App\Http\Controllers\VehicleController::class, 'show'])->whereNumber('vehicle')->name('vehicles.show');
+        Route::middleware('module:master|move,edit')->group(function () {
+            Route::get('/drivers/new', [\App\Http\Controllers\DriverController::class, 'create'])->name('drivers.create');
+            Route::post('/drivers', [\App\Http\Controllers\DriverController::class, 'store'])->name('drivers.store');
+            Route::get('/drivers/{driver}/edit', [\App\Http\Controllers\DriverController::class, 'edit'])->whereNumber('driver')->name('drivers.edit');
+            Route::put('/drivers/{driver}', [\App\Http\Controllers\DriverController::class, 'update'])->whereNumber('driver')->name('drivers.update');
+            Route::delete('/drivers/{driver}', [\App\Http\Controllers\DriverController::class, 'destroy'])->whereNumber('driver')->name('drivers.destroy');
+            Route::get('/vehicles/new', [\App\Http\Controllers\VehicleController::class, 'create'])->name('vehicles.create');
+            Route::post('/vehicles', [\App\Http\Controllers\VehicleController::class, 'store'])->name('vehicles.store');
+            Route::get('/vehicles/{vehicle}/edit', [\App\Http\Controllers\VehicleController::class, 'edit'])->whereNumber('vehicle')->name('vehicles.edit');
+            Route::put('/vehicles/{vehicle}', [\App\Http\Controllers\VehicleController::class, 'update'])->whereNumber('vehicle')->name('vehicles.update');
+            Route::delete('/vehicles/{vehicle}', [\App\Http\Controllers\VehicleController::class, 'destroy'])->whereNumber('vehicle')->name('vehicles.destroy');
+        });
+    });
+
     // Rental jobs (module "rental")
     Route::middleware('module:rental')->group(function () {
         Route::get('/rental', [RentalController::class, 'index'])->name('rental');
@@ -69,7 +100,6 @@ Route::middleware('auth')->group(function () {
         Route::post('/rental/{job}/dates', [RentalController::class, 'changeDates'])->name('rental.dates');
         Route::get('/rental/{job}/swap', [RentalController::class, 'swapForm'])->middleware('module:rental,edit')->name('rental.swap');
         Route::post('/rental/{job}/swap', [RentalController::class, 'swap'])->middleware('module:rental,edit')->name('rental.swap.store');
-        Route::get('/clients/{client}', [ClientController::class, 'show'])->name('clients.show');
     });
 
     // MOB and DEMOB (module "move")

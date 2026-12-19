@@ -138,7 +138,7 @@ class RentalController extends Controller
             $job->end_date ??= $copy->end_date;
         }
 
-        return view('rental.form', ['job' => $job, 'copy' => $copy, 'clientName' => $copy?->client?->name,
+        return view('rental.form', ['job' => $job, 'copy' => $copy, 'clientName' => $copy?->client?->name ?? (trim((string) $request->query('client', '')) ?: null),
             'availabilityBack' => route('rental.create', array_filter([
                 'start' => $start?->toDateString(), 'end' => $end?->toDateString(), 'model' => $request->query('model'), 'copy' => $copy?->id,
             ])), ...$this->formLists()]);

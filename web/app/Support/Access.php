@@ -59,11 +59,17 @@ class Access
         return $levels;
     }
 
+    /** $module may list several modules, e.g. 'master|rental': any one of them at $level is enough. */
     public static function allows(Staff $staff, string $module, string $level = 'view'): bool
     {
-        $have = self::levelsFor($staff)[$module] ?? 'none';
+        $levels = self::levelsFor($staff);
+        foreach (explode('|', $module) as $m) {
+            if (self::RANK[$levels[$m] ?? 'none'] >= self::RANK[$level]) {
+                return true;
+            }
+        }
 
-        return self::RANK[$have] >= self::RANK[$level];
+        return false;
     }
 
     /** Save a role and keep only the module levels that differ from that role's defaults. */
