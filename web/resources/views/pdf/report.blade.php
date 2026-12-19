@@ -43,6 +43,7 @@
   .ph td { text-align: center; }
   .page { page-break-before: always; }
   .keep { page-break-inside: avoid; }
+  tr { page-break-inside: avoid; }
   .grid .plain td { border: none; padding: 0; }
 </style></head>
 <body>
@@ -158,7 +159,8 @@
         @php $gi++; @endphp
         @foreach ($gItems as $k => $it)
           <tr>
-            @if ($k === 0)<td class="no" rowspan="{{ $gItems->count() }}">{{ $scissor ? $it['no'] : $sn.'.'.$gi }}</td><td rowspan="{{ $gItems->count() }}" style="width:22%">{{ $group }}</td>@endif
+            @php $last = $k === $gItems->count() - 1; $edge = ($k ? 'border-top:none;' : '').($last ? '' : 'border-bottom:none;'); @endphp
+            <td class="no" style="{{ $edge }}">{{ $k === 0 ? ($scissor ? $it['no'] : $sn.'.'.$gi) : '' }}</td><td style="width:22%;{{ $edge }}">{{ $k === 0 ? $group : '' }}</td>
             <td>{{ $it['label'] }}</td><td class="res">{{ $results[$section][$it['key']] ?? '' }}</td>
           </tr>
         @endforeach
@@ -180,12 +182,8 @@
         </tr>
       @endforeach
     @else
-      @php $mg = null; @endphp
       @foreach ($items as $it)
-        @if ($it['group'] && $it['group'] !== $mg)
-          @php $mg = $it['group']; @endphp
-          <tr><td></td><td colspan="3" style="font-weight:bold;background:#f6f6f6">{{ $mg }}</td></tr>
-        @endif
+        @continue($type === 'awp' && ($results[$section][$it['key']] ?? '') === '-')
         <tr><td class="no">{{ $it['no'] }}</td><td colspan="2">{{ $it['label'] }}</td><td class="res">{{ $results[$section][$it['key']] ?? '' }}</td></tr>
       @endforeach
     @endif
@@ -196,6 +194,7 @@
 <div style="height:10pt"></div>
 @foreach ($slots as $group => $codes)
   @php
+    $codes = array_filter($codes, fn ($l, $c) => ! in_array($c, Checklists::OPTIONAL_PHOTOS[$type] ?? [], true) || ! empty($photos[$c]), ARRAY_FILTER_USE_BOTH);
     $photoNo++;
     $cols = count($codes) === 4 ? 4 : 2;
     $chunks = array_chunk($codes, $cols, true);

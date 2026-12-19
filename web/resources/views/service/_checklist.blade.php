@@ -16,7 +16,7 @@
         <button type="button" class="btn ghost small cl-all">Rest ✓</button>
       </div>
       @if ($section === 'service_maintenance')
-        <p class="muted cl-note">{{ $type === 'awp' ? 'Checklist A for every inspection (PDI and RI too), + B quarterly / 250 h, + C annually / 1000 h.' : 'Items for the chosen PM interval.' }} The others print as “-” on the PDF.</p>
+        <p class="muted cl-note">{{ $type === 'awp' ? 'Items for this inspection: PDI and RI use the daily list; quarterly and annual PMs add their items.' : 'Items for the chosen PM interval. The others print as “-” on the PDF.' }}</p>
       @endif
       @php $group = null; @endphp
       @foreach ($items as $i => $it)

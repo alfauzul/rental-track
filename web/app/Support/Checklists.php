@@ -13,8 +13,9 @@ namespace App\Support;
  * 3 = semi-annual (500 h), 4 = annual (1000 h). An item is in a report when its level <= the report's level;
  * the rest print as "-" like the Service App. Receiving inspections have no maintenance section (zul, 19 Dec).
  *
- * AWP (push-around mast lifts, Genie IWP manual, zul 19 Dec): maintenance = the manual's Checklist A (daily, level 1),
- * B (quarterly / 250 h, level 2) and C (annual / 1000 h, level 4); PDI and RI both follow the daily inspection (A).
+ * AWP (push-around mast lifts, Genie manuals, zul 19 Dec): maintenance = the manual's Checklist A (daily, level 1),
+ * B (quarterly / 250 h, level 2) and C (annual / 1000 h, level 4) shown combined, without the A/B/C names, and only
+ * the items of that inspection (no "-" rows); PDI and RI both follow the daily inspection (A).
  */
 class Checklists
 {
@@ -33,14 +34,17 @@ class Checklists
     public const MAX_BATTERIES = ['boom_lift' => 24, 'scissor_lift' => 8, 'awp' => 4];
 
     /** Report no. prefix and PDF title per machine type. */
-    public const PREFIX = ['boom_lift' => 'PM-B-', 'scissor_lift' => 'PM-S-', 'awp' => 'PM-A-'];
+    public const PREFIX = ['boom_lift' => 'PM-B-', 'scissor_lift' => 'PM-S-', 'awp' => 'PM-AWP-'];
 
     public const TITLES = ['boom_lift' => 'BOOM LIFTS INSPECTION REPORT', 'scissor_lift' => 'SCISSOR LIFTS INSPECTION REPORT',
-        'awp' => 'AWP (MAST LIFT) INSPECTION REPORT'];
+        'awp' => 'AWP INSPECTION REPORT'];
 
     public const TIRE_KEY = 'Tire Type : Foam/Air/Solid';
 
     public const CCA_KEY = 'Battery CCA';
+
+    /** Photo slots printed on the PDF only when a photo was taken. */
+    public const OPTIONAL_PHOTOS = ['awp' => ['F1']];
 
     /** Photo slots (Glide slot codes kept): code => [group, label]. */
     public const PHOTOS = [
@@ -66,7 +70,7 @@ class Checklists
             'C1' => ['Control panel', 'Ground controls'], 'C2' => ['Control panel', 'Platform controls'],
             'A1' => ['Others', 'Casters and wheels'], 'A2' => ['Others', 'Outriggers and footpads'],
             'E2' => ['Others', 'Columns, chains and cables'], 'E1' => ['Others', 'Hydraulic power unit / tank'],
-            'D1' => ['Others', 'Battery'], 'D2' => ['Others', 'Hour meter'], 'G1' => ['Others', 'Serial plate'],
+            'D1' => ['Others', 'Battery'], 'G1' => ['Others', 'Serial plate'], 'F1' => ['Others', 'Tilt-back frame'],
         ],
     ];
 
@@ -99,19 +103,32 @@ class Checklists
             ['Fuel Level : More than half tank'],
             [self::TIRE_KEY, null, null, 'tire'],
         ],
+        // Genie AWP Super Series operator's manual, Pre-operation Inspection (zul, 19 Dec).
         'awp' => [
-            ['Manuals & decals : Operator\'s, safety and responsibilities manuals in the storage container; decals legible and in place'],
-            ['Battery : Fluid level, terminals, cables and connections, charger, battery voltage', null, null, 'battery'],
-            ['Hydraulics : Oil leak, oil level, hoses, fittings, power unit, tank'],
-            ['Electrical : Components, wiring, electrical cables, control box'],
-            ['Columns : Damage, dents, cracks, column alignment and wear pads'],
-            ['Lifting chains, sequencing cables & idler wheels : Wear, damage, tension, improper installation'],
-            ['Outriggers & footpads : Damage, pins, sockets, footpads, outrigger interlock switches'],
-            ['Casters & wheels : Damage, wheel bolts, caster locks'],
-            ['Platform & gate : Guardrails, entry gate / bar, floor, lanyard anchorage'],
-            ['Base & tilt-back : Base damage, tilt-back handle, transport wheels'],
-            ['Nuts, bolts, fasteners : Component damage, improper installation'],
-            ['Breather cap : Clean, not blocked, in place'],
+            ["Operator's manual : Complete, legible and in the storage container in the platform"],
+            ['Decals : All decals legible and in place'],
+            ['Battery : Fluid leaks and proper fluid level (add distilled water if needed)', null, null, 'battery'],
+            ['Hydraulic oil : AC & DC models: oil leaks and proper oil level'],
+            ['Tire pressure : RT base models (if equipped)'],
+            ['Air lubricator & filter : Air models (if equipped): lubricator oil level and drip rate, filter/regulator drained'],
+            ['Electrical : Electrical components, wiring and electrical cables'],
+            ['Hydraulic power unit : AC & DC models: power unit, reservoir, hoses, fittings and cylinder'],
+            ['Air power unit : Air models (if equipped): air power unit, air lines, fittings and cylinder'],
+            ['Platform entry mid-rail or gate : Damage, improperly installed or missing parts, unauthorized modifications'],
+            ['Sequencing cables and pulleys : Damage, improperly installed or missing parts, unauthorized modifications'],
+            ['Lifting chains and idler wheels : Damage, improperly installed or missing parts, unauthorized modifications'],
+            ['Nuts, bolts and other fasteners : Damage, improperly installed or missing parts, unauthorized modifications'],
+            ['Mast columns and counterweight : Damage, improperly installed or missing parts, unauthorized modifications'],
+            ['Breather cap : Damage, improperly installed or missing parts, unauthorized modifications'],
+            ['Outriggers, leveling jacks and footpads : Damage, improperly installed or missing parts, unauthorized modifications'],
+            ['Adjustable glide pads : Damage, improperly installed or missing parts, unauthorized modifications'],
+            ['Lanyard anchorage points : Damage, improperly installed or missing parts, unauthorized modifications'],
+            ['Casters and brakes (if equipped) : Damage, improperly installed or missing parts, unauthorized modifications'],
+            ['Welds and structure : Cracks in welds or structural components'],
+            ['Dents or damage : Dents or damage to machine'],
+            ['Rust and corrosion : Excessive rust, corrosion or oxidation'],
+            ['Battery terminals : Inspect and clean battery terminals and all battery cable connections'],
+            ['Critical components : All structural and other critical components present; fasteners and pins in place and properly tightened'],
         ],
     ];
 
@@ -127,11 +144,12 @@ class Checklists
             'Platform Control' => ['Test Horn', 'Up/Down & Enable function', 'Test Steering', 'Test Drive & Braking', 'Test Limited Drive Speed',
                 'Test Up Limit Switch / Outriggers', 'Test Tilt Sensor Operation', 'Test Auxiliary Lowering'],
         ],
+        // Genie AWP Super Series operator's manual, Function Tests.
         'awp' => [
-            'Ground Control' => ['Test Emergency Stop', 'Test Up/Down function', 'Test Outrigger Interlock System (no lifting unless all outriggers are set)',
-                'Test Auxiliary Lowering', 'Test Manual Lowering'],
-            'Platform Control' => ['Test Emergency Stop', 'Test Up/Down function', 'Test Level Sensing / Tilt Alarm (IWP models)',
-                'Test Base Operation (IWP only)', 'Test Auxiliary Platform Lowering'],
+            'Ground Control' => ['Outrigger interlock display lights on for each outrigger', 'Test Emergency Stop (up/down should not operate)',
+                'Test Auxiliary Platform Lowering - AC & DC models', 'Test Manual Lowering (valve at the bottom of the hydraulic cylinder)'],
+            'Platform Control' => ['Test Emergency Stop (up/down should not operate)', 'Test Up/Down function',
+                'Test Outrigger Interlock (up/down should not operate with a leveling jack released)', 'Test Auxiliary Platform Lowering - AC & DC models'],
         ],
     ];
 
@@ -178,9 +196,6 @@ class Checklists
             ['Auxiliary platform lowering batteries', 4, 'C-5'],
         ],
     ];
-
-    private const AWP_GROUPS = ['A' => 'Checklist A (daily / every 8 hours)', 'B' => 'Checklist B (quarterly / every 250 hours)',
-        'C' => 'Checklist C (annually / every 1000 hours)'];
 
     public static function supports(?string $type): bool
     {
@@ -229,7 +244,7 @@ class Checklists
                     'legacy' => $label === 'Test Auxiliary Controls' && $group === 'Platform Control' ? 'Test Auxilliary Controls' : $label];
             }
         }
-        $mt = array_map(fn ($r) => ['key' => isset($r[2]) ? $r[2].' '.$r[0] : $r[0], 'label' => $r[0], 'detail' => null, 'group' => isset($r[2]) ? self::AWP_GROUPS[$r[2][0]] : null,
+        $mt = array_map(fn ($r) => ['key' => isset($r[2]) ? $r[2].' '.$r[0] : $r[0], 'label' => $r[0], 'detail' => null, 'group' => null,
             'type' => 'check', 'level' => $r[1], 'legacy' => null, 'code' => $r[2] ?? null], self::MAINTENANCE[$type]);
 
         $out = ['pre_operational' => $pre, 'function_test' => $fn, 'service_maintenance' => $mt];
@@ -246,7 +261,7 @@ class Checklists
                     $n++;
                     $group = $it['group'];
                 }
-                $out[$s][$k]['no'] = $it['code'] ?? ($type === 'scissor_lift' ? (string) $n : $sec.'.'.$i);
+                $out[$s][$k]['no'] = $type === 'scissor_lift' ? (string) $n : $sec.'.'.$i;
             }
         }
 
