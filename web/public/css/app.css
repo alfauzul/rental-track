@@ -729,3 +729,88 @@ a.card.stat { color: inherit; text-decoration: none; } a.card.stat:hover { box-s
 /* update-49: type-to-search above machine dropdowns */
 .select-search { margin-bottom: 6px; }
 .select-search-note { display: block; margin-top: 4px; }
+
+/* Analysis and Rental Rate (update-51) */
+.field-grid.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 420px) { .field-grid.three { grid-template-columns: 1fr 1fr; } }
+.an-cards .panel.stat strong { font-size: 26px; }
+.an-range { gap: 12px; }
+.an-dates { display: grid; grid-template-columns: 1fr 1fr auto; gap: 10px; align-items: end; }
+.an-presets .pill { display: inline-flex; align-items: center; height: 32px; text-decoration: none; }
+.an-summary h2 small, .panel h2 small { font-weight: 500; font-size: 13px; }
+.an-kpis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.an-kpi { border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; display: flex; flex-direction: column; gap: 4px; }
+.an-kpi span { font-size: 13px; color: var(--muted); font-weight: 600; }
+.an-kpi strong { font-size: 24px; letter-spacing: -0.01em; }
+.an-kpi small { font-size: 12px; color: var(--muted); }
+.an-meters { display: grid; gap: 14px; }
+.an-meter-top { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; margin-bottom: 6px; }
+.an-meter-top span { display: flex; flex-direction: column; }
+.an-meter-top small { color: var(--muted); font-size: 12px; }
+.an-meter-top strong { font-size: 18px; }
+.an-track { height: 10px; border-radius: 5px; background: var(--seg); overflow: hidden; }
+.an-track i { display: block; height: 100%; border-radius: 5px; background: var(--brand); }
+.panel.stat.flat { box-shadow: none; border: 1px solid var(--line); border-radius: 14px; }
+.panel.stat.flat strong small { font-size: 13px; font-weight: 500; color: var(--muted); }
+.table-wrap.flat { box-shadow: none; border: 1px solid var(--line); overflow-x: auto; }
+.an-two { display: grid; gap: 12px; }
+.an-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.an-search input { height: 38px; border-radius: 10px; border: 1px solid var(--field-line); background: var(--field); color: var(--ink); padding: 0 12px; min-width: 220px; font: inherit; }
+.an-mini { display: inline-block; width: 48px; height: 6px; border-radius: 3px; background: var(--seg); margin-right: 8px; vertical-align: middle; overflow: hidden; }
+.an-mini i { display: block; height: 100%; background: var(--brand); }
+.an-notes li { font-size: 13px; color: var(--muted); line-height: 1.5; }
+.an-notes li b { color: var(--ink); }
+.an-notes a { color: var(--brand-ink); }
+.an-charts { display: grid; gap: 16px; }
+.an-chart { margin: 0; --s1: #257de0; --s2: #f47230; }
+[data-theme="dark"] .an-chart { --s1: #338ced; --s2: #e76624; }
+.an-chart figcaption { font-size: 13px; font-weight: 600; margin-bottom: 8px; display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.an-key { font-weight: 500; color: var(--muted); display: inline-flex; align-items: center; gap: 6px; }
+.an-key i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+.an-key i + i, .an-key i:not(:first-child) { margin-left: 8px; }
+.an-key .s1, .an-stack .s1 { background: var(--s1); }
+.an-key .s2, .an-stack .s2 { background: var(--s2); }
+.an-bars { margin-bottom: 22px; display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 4px; height: 160px; border-bottom: 1px solid var(--line); background: linear-gradient(to top, var(--line-soft) 1px, transparent 1px) 0 0 / 100% 25%; }
+.an-col { position: relative; display: flex; flex-direction: column; justify-content: flex-end; outline: none; }
+.an-col span { position: absolute; bottom: -20px; left: 0; right: 0; text-align: center; font-size: 11px; color: var(--muted); }
+.an-stack { height: 100%; display: flex; align-items: flex-end; justify-content: center; gap: 2px; }
+.an-stack i { display: block; width: min(70%, 28px); border-radius: 4px 4px 0 0; min-height: 1px; }
+.an-stack.pair i { width: min(42%, 16px); }
+.an-col:hover .an-stack i, .an-col:focus .an-stack i { filter: brightness(1.1); }
+.an-col::after { content: attr(data-tip); position: absolute; bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%); background: var(--ink); color: var(--card); font-size: 12px; padding: 6px 8px; border-radius: 8px; white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity .1s; z-index: 3; }
+.an-col:hover::after, .an-col:focus::after { opacity: 1; }
+.an-col:first-child::after { left: 0; transform: none; }
+.an-col:last-child::after { left: auto; right: 0; transform: none; }
+
+
+.rate-table th.grp { text-align: center; border-bottom: 1px solid var(--line-soft); }
+@media (min-width: 1024px) {
+  .an-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .an-meters { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 28px; }
+  .an-charts { grid-template-columns: 1fr 1fr; }
+  .an-two { grid-template-columns: 1fr 1fr; align-items: start; }
+  .an-more { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+}
+@media (max-width: 520px) {
+  .an-dates { grid-template-columns: 1fr 1fr; }
+  .an-dates .btn { grid-column: 1 / -1; }
+  .an-kpi strong { font-size: 20px; }
+  .an-search input { min-width: 0; width: 100%; }
+  .an-search { flex: 1; }
+}
+.an-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.an-summary, .an-trend, .an-two > .panel, .an-range { min-width: 0; }
+.an-two > * { min-width: 0; }
+@media (max-width: 520px) {
+  .an-kpis { grid-template-columns: 1fr; }
+  .an-cards .panel.stat { padding: 10px; }
+  .an-cards .panel.stat strong { font-size: 20px; }
+  .an-cards .panel.stat small { font-size: 11px; }
+  .an-more { grid-template-columns: 1fr 1fr; }
+}
+.page-head .header-actions .btn { white-space: nowrap; }
+.panel:has(> .table-wrap.flat), .panel:has(> .an-head) { min-width: 0; max-width: 100%; }
+.table-wrap.flat { max-width: 100%; }
+.an-col::after { display: none; }
+.an-col:hover::after, .an-col:focus::after { display: block; }
+.an-chart { overflow-x: clip; overflow-y: visible; }

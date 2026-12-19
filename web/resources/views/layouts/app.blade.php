@@ -46,6 +46,9 @@
             </div>
           </details>
         @endif
+        @can('module', ['reports'])
+          <a href="{{ route('analysis') }}" @class(['on' => request()->routeIs('analysis', 'rates*')])><x-icon name="chart" :size="20" color="currentColor" />Analysis</a>
+        @endcan
         @can('admin')
           <a href="{{ route('team') }}" @class(['on' => request()->routeIs('team*')])><x-icon name="team" :size="20" color="currentColor" />Team access</a>
           <a href="{{ route('settings.accounts') }}" @class(['on' => request()->routeIs('settings.accounts*')])><x-icon name="settings" :size="20" color="currentColor" />Account settings</a>

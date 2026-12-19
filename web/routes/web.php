@@ -155,6 +155,16 @@ Route::middleware('auth')->group(function () {
         Route::post('/service/reports/{report}/photos', [\App\Http\Controllers\ServiceReportController::class, 'uploadPhoto'])->middleware('module:service,edit')->name('service.reports.photos.store');
         Route::delete('/service/reports/{report}/photos/{photo}', [\App\Http\Controllers\ServiceReportController::class, 'deletePhoto'])->middleware('module:service,edit')->name('service.reports.photos.destroy');
     });
+    // Analysis and Rental Rate (module "reports": sales, accounts, admin; rates edited with edit level = admin) (update-51).
+    Route::middleware('module:reports')->group(function () {
+        Route::get('/analysis', [\App\Http\Controllers\AnalysisController::class, 'index'])->name('analysis');
+        Route::get('/rates', [\App\Http\Controllers\AnalysisController::class, 'rates'])->name('rates');
+        Route::middleware('module:reports,edit')->group(function () {
+            Route::get('/rates/edit', [\App\Http\Controllers\AnalysisController::class, 'editRate'])->name('rates.edit');
+            Route::post('/rates', [\App\Http\Controllers\AnalysisController::class, 'saveRate'])->name('rates.save');
+            Route::post('/rates/delete', [\App\Http\Controllers\AnalysisController::class, 'deleteRate'])->name('rates.delete');
+        });
+    });
     Route::get('/soon', fn () => app(HomeController::class)->soon())->name('soon');
 
     Route::middleware('can:admin')->group(function () {

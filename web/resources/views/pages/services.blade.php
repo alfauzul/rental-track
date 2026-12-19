@@ -3,10 +3,10 @@
   $groups = [
     'Operations' => [['Rental', 'rental', 'rental'], ['Add New Job', 'add', 'rental.create'], ['MOB', 'mob', 'mob'], ['DEMOB', 'demob', 'demob'], ['Schedule', 'cal', 'schedule'], ['Location Transfer', 'transfer', null]],
     'Service' => [['Service', 'service', 'service'], ['Service Call', 'call', 'service.calls'], ['PM due', 'pm', 'service.due'], ['PDI', 'pdi', ['service.reports', ['kind' => 'pdi']]], ['RI', 'ri', ['service.reports', ['kind' => 'receiving']]], ['PMA', 'pma', ['fleet', ['sort' => 'pma']]]],
-    'Accounts' => [['Invoice', 'invoice', 'accounts'], ['Credit Note', 'cn', 'credit-notes'], ['Payments', 'pay', 'payments'], ['Back Charge', 'back', 'back-charges'], ['Rental Rate', 'rate', null]],
+    'Accounts' => [['Invoice', 'invoice', 'accounts'], ['Credit Note', 'cn', 'credit-notes'], ['Payments', 'pay', 'payments'], ['Back Charge', 'back', 'back-charges'], ['Rental Rate', 'rate', 'rates']],
     'Master data' => [['Fleet', 'fleet', 'fleet'], ['Client', 'client', null], ['Driver', 'driver', null], ['Vehicle', 'vehicle', null]],
     'MMHE' => [['MMHE', 'ship', null], ['Machine E-Pass', 'pass', null]],
-    'Reports' => [['Analysis', 'chart', null], ['Download', 'down', null]],
+    'Reports' => [['Analysis', 'chart', 'analysis'], ['Download', 'down', null]],
   ];
 @endphp
 
