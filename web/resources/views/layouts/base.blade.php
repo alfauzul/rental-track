@@ -23,7 +23,7 @@
       document.documentElement.dataset.theme = t;
     })();
   </script>
-  <link rel="stylesheet" href="{{ asset('css/app.css') }}?v=47">
+  <link rel="stylesheet" href="{{ asset('css/app.css') }}?v=49">
 </head>
 <body>
   @hasSection('frame')
@@ -76,5 +76,6 @@
       try { localStorage.setItem('rt-theme', next); } catch (err) {}
     });
   </script>
+  <script src="{{ asset('js/select-search.js') }}?v=49" defer></script>
 </body>
 </html>

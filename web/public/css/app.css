@@ -726,3 +726,6 @@ a.card.stat { color: inherit; text-decoration: none; } a.card.stat:hover { box-s
 }
 @media (max-width: 370px) { .header .brand strong { display: none; } }
 .notif-list a.notif > .who { margin-left: 0; white-space: normal; font-size: inherit; flex-shrink: 1; }
+/* update-49: type-to-search above machine dropdowns */
+.select-search { margin-bottom: 6px; }
+.select-search-note { display: block; margin-top: 4px; }
