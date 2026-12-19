@@ -150,6 +150,37 @@ class GoogleDrive
         return $id;
     }
 
+    /** Uploads bytes held in memory (photos, report PDFs); returns the file id. */
+    public static function uploadBytes(string $bytes, string $name, string $mime, string $folderId): string
+    {
+        $start = self::api()->withHeaders(['X-Upload-Content-Type' => $mime, 'X-Upload-Content-Length' => (string) strlen($bytes)])
+            ->post(self::UPLOAD.'?uploadType=resumable', ['name' => $name, 'parents' => [$folderId]])->throw();
+        $session = $start->header('Location');
+        if (! $session) {
+            throw new RuntimeException('Google Drive did not start the upload.');
+        }
+
+        return Http::withToken(self::token())->timeout(300)->withBody($bytes, $mime)->put($session)->throw()->json('id');
+    }
+
+    /** Rental Track / Machines / <unit ID> / <report no.> for a service report's photos and PDF. */
+    public static function reportFolder(string $unitId, string $reportNo): string
+    {
+        return self::folder($reportNo, self::machineFolder($unitId));
+    }
+
+    /** A file's bytes (small files only, e.g. photos for a PDF). */
+    public static function content(string $id): string
+    {
+        return Http::withToken(self::token())->timeout(120)->get(self::API.'/files/'.rawurlencode($id), ['alt' => 'media'])->throw()->body();
+    }
+
+    /** Moves a file to the Drive bin (it can still be restored there for 30 days). */
+    public static function trash(string $id): void
+    {
+        self::api()->patch(self::API.'/files/'.rawurlencode($id), ['trashed' => true])->throw();
+    }
+
     /** Name, type and size of a file the app can see, or null. */
     public static function meta(string $id): ?array
     {

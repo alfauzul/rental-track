@@ -112,18 +112,19 @@ class ServiceTest extends TestCase
         $this->actingAs($svc)->get('/rental')->assertDontSee('aria-label="Service"', false);
         // PMA: 60 days left counts as expiring (within 90 days).
         $this->actingAs($svc)->get('/service/pma?tab=near&q='.$m->unit_id)->assertSee('<strong>'.$m->unit_id.'</strong>', false)->assertSee('in 60 days');
-        // New PM report: interval required; numbered after the last PM-B.
-        $this->actingAs($svc)->post('/service/reports', ['kind' => 'pm', 'machine_id' => $m->id, 'report_date' => now()->format('Y-m-d\TH:i'), 'inspected_by_name' => 'Zaw'])
-            ->assertSessionHasErrors('inspection_type');
+        // New PM report: saved as a draft first, numbered after the last PM-B.
         $last = (int) DB::table('inspection_reports')->where('report_no', 'like', 'PM-B-%')->selectRaw('max(cast(substring(report_no, 6) as unsigned)) n')->value('n');
         $this->actingAs($svc)->post('/service/reports', ['kind' => 'pm', 'machine_id' => $m->id, 'report_date' => now()->format('Y-m-d\TH:i'), 'hourmeter' => '150.5',
-            'inspection_type' => 'First Quarterly / Every 250 Hours', 'checks' => [0 => 'Yes', 1 => 'No'], 'parts' => "Filter\nHose", 'inspected_by_name' => 'Zaw'])->assertRedirect();
+            'inspection_type' => 'First Quarterly / Every 250 Hours', 'checks' => [0 => 'Yes', 1 => 'No'], 'parts' => ['V-Belt'], 'parts_other' => "Hose", 'inspected_by_name' => 'Zaw'])->assertRedirect();
         $r = InspectionReport::latest('id')->first();
         $this->assertSame('PM-B-'.str_pad((string) ($last + 1), 4, '0', STR_PAD_LEFT), $r->report_no);
+        $this->assertSame('draft', $r->status);
         $this->assertSame(['General Items Available' => 'Yes', 'Machine walkabout with customer' => 'No'], $r->general_checks);
         $this->assertSame(150.5, (float) $m->fresh()->current_hourmeter);
-        $this->actingAs($svc)->get("/service/reports/{$r->id}")->assertSee($r->report_no)->assertSee('Hose');
-        // The new quarterly PM resets Service Due for the machine.
+        $this->actingAs($svc)->get("/service/reports/{$r->id}")->assertSee($r->report_no)->assertSee('Others: Hose')->assertSee('Draft');
+        // A draft doesn't count for Service Due; completing it does.
+        $this->assertNull(DB::table('machine_service_due')->where('machine_id', $m->id)->value('next_pm_due'));
+        $r->update(['status' => 'completed', 'completed_at' => now()]);
         $this->assertSame(today()->addMonths(3)->toDateString(), DB::table('machine_service_due')->where('machine_id', $m->id)->value('next_pm_due'));
     }
 }

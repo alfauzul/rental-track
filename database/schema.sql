@@ -404,6 +404,8 @@ CREATE TABLE inspection_reports (
   job_id          BIGINT UNSIGNED,
   machine_type    ENUM('boom_lift','scissor_lift','other') NOT NULL,
   kind            ENUM('pm','pdi','receiving','others') NOT NULL DEFAULT 'pm',
+  status          ENUM('draft','completed') NOT NULL DEFAULT 'completed', -- drafts can be resumed (update-44)
+  completed_at    DATETIME,
   inspection_type VARCHAR(255),             -- e.g. First Quarterly / Every 250 Hours
   report_date     DATETIME NOT NULL,
   hourmeter       DECIMAL(10,1),
@@ -414,12 +416,16 @@ CREATE TABLE inspection_reports (
   mob_demob       VARCHAR(255),
   general_checks  JSON,                    -- pre-delivery and general YES/NO items
   remarks         TEXT,
+  damage_notes    TEXT,                     -- scratch / dents / damage
   inspected_by_email VARCHAR(255),
   inspected_by_name  VARCHAR(255),
-  inspected_signature_url TEXT,
+  inspected_signature_url MEDIUMTEXT,      -- URL, or a data: URL drawn in the app
   checked_by_name    VARCHAR(255),
-  checked_signature_url TEXT,
+  checked_by_date    DATE,
+  checked_signature_url MEDIUMTEXT,
   pdf_url         TEXT,
+  pdf_file        VARCHAR(255),             -- local copy under storage/app/private
+  updated_at      DATETIME,
   glide_row_id    VARCHAR(64),
   deleted_at      DATETIME,
   KEY (machine_id, report_date),
@@ -501,7 +507,7 @@ LEFT JOIN (
   SELECT machine_id, report_no, report_date, hourmeter FROM (
     SELECT r.*, ROW_NUMBER() OVER (PARTITION BY machine_id ORDER BY report_date DESC) AS rn
     FROM inspection_reports r
-    WHERE r.deleted_at IS NULL AND r.inspection_type REGEXP 'quarterly|semi-annually|annually'
+    WHERE r.deleted_at IS NULL AND r.status = 'completed' AND r.inspection_type REGEXP 'quarterly|semi-annually|annually'
   ) x WHERE rn = 1
 ) lp ON lp.machine_id = m.id;
 

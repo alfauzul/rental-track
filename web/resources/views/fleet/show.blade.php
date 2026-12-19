@@ -116,7 +116,7 @@
         <div class="row" style="border-top:0;padding:0"><h2>Service reports</h2><small class="muted">Latest 10</small></div>
         @forelse ($reports as $r)
           <div class="row">
-            <div>@can('module', ['service'])<a class="link" href="{{ route('service.reports.show', $r->id) }}"><strong>{{ $r->report_no }}</strong></a>@else<strong>{{ $r->report_no }}</strong>@endcan<small>{{ $kinds[$r->kind] ?? $r->kind }}{{ $r->inspection_type ? ' · '.$r->inspection_type : '' }}{{ $r->hourmeter !== null ? ' · '.number_format($r->hourmeter, 1).' h' : '' }}</small></div>
+            <div>@can('module', ['service'])<a class="link" href="{{ route('service.reports.show', $r->id) }}"><strong>{{ $r->report_no }}</strong></a>{!! ($r->status ?? null) === 'draft' ? ' <span class="chip orange">Draft</span>' : '' !!}@else<strong>{{ $r->report_no }}</strong>@endcan<small>{{ $kinds[$r->kind] ?? $r->kind }}{{ $r->inspection_type ? ' · '.$r->inspection_type : '' }}{{ $r->hourmeter !== null ? ' · '.number_format($r->hourmeter, 1).' h' : '' }}</small></div>
             <div class="right"><small>{{ \Carbon\Carbon::parse($r->report_date)->format('j M Y') }}</small>@if ($r->pdf_url)<small><a class="link-inline" href="{{ $r->pdf_url }}" target="_blank" rel="noopener">PDF ›</a></small>@endif</div>
           </div>
         @empty

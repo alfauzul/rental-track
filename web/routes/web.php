@@ -128,9 +128,16 @@ Route::middleware('auth')->group(function () {
         Route::get('/service/reports', [\App\Http\Controllers\ServiceController::class, 'reports'])->name('service.reports');
         Route::get('/service/pma', [\App\Http\Controllers\ServiceController::class, 'pma'])->name('service.pma');
         Route::get('/service/new', [\App\Http\Controllers\ServiceController::class, 'chooser'])->middleware('module:service,edit')->name('service.new');
-        Route::get('/service/reports/new', [\App\Http\Controllers\ServiceController::class, 'createReport'])->middleware('module:service,edit')->name('service.reports.create');
-        Route::post('/service/reports', [\App\Http\Controllers\ServiceController::class, 'storeReport'])->middleware('module:service,edit')->name('service.reports.store');
-        Route::get('/service/reports/{report}', [\App\Http\Controllers\ServiceController::class, 'showReport'])->whereNumber('report')->name('service.reports.show');
+        Route::get('/service/reports/new', [\App\Http\Controllers\ServiceReportController::class, 'create'])->middleware('module:service,edit')->name('service.reports.create');
+        Route::post('/service/reports', [\App\Http\Controllers\ServiceReportController::class, 'store'])->middleware('module:service,edit')->name('service.reports.store');
+        Route::get('/service/reports/{report}', [\App\Http\Controllers\ServiceReportController::class, 'show'])->whereNumber('report')->name('service.reports.show');
+        Route::get('/service/reports/{report}/pdf', [\App\Http\Controllers\ServiceReportController::class, 'pdf'])->whereNumber('report')->name('service.reports.pdf');
+        Route::get('/service/reports/{report}/edit', [\App\Http\Controllers\ServiceReportController::class, 'edit'])->middleware('module:service,edit')->name('service.reports.edit');
+        Route::put('/service/reports/{report}', [\App\Http\Controllers\ServiceReportController::class, 'update'])->middleware('module:service,edit')->name('service.reports.update');
+        Route::delete('/service/reports/{report}', [\App\Http\Controllers\ServiceReportController::class, 'destroy'])->middleware('module:service,edit')->name('service.reports.destroy');
+        Route::post('/service/reports/{report}/reopen', [\App\Http\Controllers\ServiceReportController::class, 'reopen'])->middleware('module:service,edit')->name('service.reports.reopen');
+        Route::post('/service/reports/{report}/photos', [\App\Http\Controllers\ServiceReportController::class, 'uploadPhoto'])->middleware('module:service,edit')->name('service.reports.photos.store');
+        Route::delete('/service/reports/{report}/photos/{photo}', [\App\Http\Controllers\ServiceReportController::class, 'deletePhoto'])->middleware('module:service,edit')->name('service.reports.photos.destroy');
     });
     Route::get('/soon', fn () => app(HomeController::class)->soon())->name('soon');
 

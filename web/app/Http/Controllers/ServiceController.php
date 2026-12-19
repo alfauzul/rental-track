@@ -291,6 +291,7 @@ class ServiceController extends Controller
         $f = $this->filterValues($request);
         $reports = InspectionReport::live()->with('machine')
             ->when($kind, fn ($w) => $w->where('kind', $kind))
+            ->when(in_array($request->query('status'), ['draft', 'completed'], true), fn ($w) => $w->where('status', $request->query('status')))
             ->when($request->query('type') === 'boom_lift' || $request->query('type') === 'scissor_lift', fn ($w) => $w->where('machine_type', $request->query('type')))
             ->tap(fn ($w) => $this->applyFilters($w, ['q' => ''] + $f, 'date(report_date)', [], 'customer'))
             ->when($f['q'] !== '', function ($w) use ($f) {
@@ -304,15 +305,9 @@ class ServiceController extends Controller
             ->paginate($f['per'])->withQueryString();
         $counts = InspectionReport::live()->select('kind', DB::raw('count(*) n'))->groupBy('kind')->pluck('n', 'kind');
 
-        return view('service.reports', compact('reports', 'kind', 'counts', 'f'));
-    }
+        $drafts = InspectionReport::live()->where('kind', $kind)->where('status', 'draft')->count();
 
-    public function showReport(InspectionReport $report)
-    {
-        abort_if($report->deleted_at, 404);
-        $report->load('machine', 'job.client', 'photos');
-
-        return view('service.report', ['report' => $report, 'parts' => $report->parts()]);
+        return view('service.reports', compact('reports', 'kind', 'counts', 'f', 'drafts'));
     }
 
     // ---------------------------------------------------------------- PMA
@@ -345,75 +340,5 @@ class ServiceController extends Controller
     public function chooser()
     {
         return view('service.new');
-    }
-
-    public function createReport(Request $request)
-    {
-        $kind = array_key_exists($request->query('kind'), InspectionReport::KINDS) ? $request->query('kind') : 'pm';
-        $report = new InspectionReport(['kind' => $kind, 'report_date' => now(), 'inspected_by_name' => $request->user()->name,
-            'machine_id' => $request->integer('machine') ?: null, 'mob_demob' => ['pdi' => 'Mob', 'receiving' => 'Demob'][$kind] ?? null]);
-
-        return view('service.report-form', ['report' => $report, 'machines' => Machine::orderBy('unit_id')->get(['id', 'unit_id', 'model', 'machine_type', 'current_hourmeter', 'hidden']),
-            'staff' => $this->serviceStaff(), 'jobs' => $this->currentJobs()]);
-    }
-
-    public function storeReport(Request $request)
-    {
-        $data = $request->validate([
-            'kind' => ['required', Rule::in(array_keys(InspectionReport::KINDS))],
-            'machine_id' => ['required', 'integer', Rule::exists('machines', 'id')],
-            'report_date' => ['required', 'date'],
-            'hourmeter' => ['nullable', 'numeric', 'min:0', 'max:999999'],
-            'inspection_type' => ['nullable', 'string', 'max:255'],
-            'customer' => ['nullable', 'string', 'max:255'],
-            'site_location' => ['nullable', 'string', 'max:255'],
-            'mob_demob' => ['nullable', 'string', 'max:255'],
-            'category' => ['nullable', Rule::in(['Claimable', 'Non-Claimable'])],
-            'checks' => ['nullable', 'array'],
-            'checks.*' => ['nullable', Rule::in(['Yes', 'No', 'N/A'])],
-            'remarks' => ['nullable', 'string', 'max:5000'],
-            'parts' => ['nullable', 'string', 'max:5000'],
-            'inspected_by_name' => ['required', 'string', 'max:255'],
-            'checked_by_name' => ['nullable', 'string', 'max:255'],
-        ], ['inspection_type.required' => 'Pick the PM interval.']);
-        if ($data['kind'] === 'pm' && blank($data['inspection_type'] ?? null)) {
-            return back()->withInput()->withErrors(['inspection_type' => 'Pick the PM interval.']);
-        }
-        $machine = Machine::find($data['machine_id']);
-        $checks = collect(self::GENERAL_CHECKS)->mapWithKeys(fn ($c, $i) => [$c => $request->input("checks.$i")])->filter()->all();
-
-        $report = DB::transaction(function () use ($data, $machine, $checks, $request) {
-            $prefix = $machine->machine_type === 'boom_lift' ? 'PM-B-' : ($machine->machine_type === 'scissor_lift' ? 'PM-S-' : 'PM-O-');
-            $last = InspectionReport::where('report_no', 'like', $prefix.'%')->lockForUpdate()
-                ->selectRaw('max(cast(substring(report_no, ?) as unsigned)) n', [strlen($prefix) + 1])->value('n');
-            $report = InspectionReport::create([
-                'report_no' => $prefix.str_pad((string) ((int) $last + 1), 4, '0', STR_PAD_LEFT),
-                'machine_id' => $machine->id, 'machine_type' => in_array($machine->machine_type, ['boom_lift', 'scissor_lift'], true) ? $machine->machine_type : 'other',
-                'job_id' => $this->jobFor($machine->id, $data['report_date']),
-                'kind' => $data['kind'], 'inspection_type' => $data['inspection_type'] ?? null, 'report_date' => $data['report_date'],
-                'hourmeter' => $data['hourmeter'] ?? null, 'customer' => $data['customer'] ?? null, 'site_location' => $data['site_location'] ?? null,
-                'mob_demob' => $data['mob_demob'] ?? null, 'category' => $data['category'] ?? null, 'general_checks' => $checks ?: null,
-                'remarks' => $data['remarks'] ?? null, 'inspected_by_name' => $data['inspected_by_name'], 'inspected_by_email' => $request->user()->email,
-                'checked_by_name' => $data['checked_by_name'] ?? null,
-            ]);
-            foreach (array_filter(array_map('trim', preg_split('/\R/', (string) ($data['parts'] ?? '')))) as $part) {
-                DB::table('parts_replaced')->insert(['report_id' => $report->id, 'part_name' => mb_substr($part, 0, 255)]);
-            }
-            // A higher hourmeter reading updates the machine.
-            if (($data['hourmeter'] ?? null) !== null && (float) $data['hourmeter'] > (float) $machine->current_hourmeter) {
-                $machine->update(['current_hourmeter' => $data['hourmeter']]);
-            }
-
-            return $report;
-        });
-
-        return redirect()->route('service.reports.show', $report)->with('status', $report->report_no.' saved.');
-    }
-
-    /** machine id => [client, site] of its rental today, to prefill the report. */
-    private function currentJobs(): array
-    {
-        return RentalJob::live()->with('client')->where('status', 'confirmed')->where('start_date', '<=', today())->where('end_date', '>=', today())->get()
-            ->mapWithKeys(fn ($j) => [$j->machine_id => ['customer' => $j->client->name ?? '', 'site' => $j->site_name ?? '']])->all();
     }
 }

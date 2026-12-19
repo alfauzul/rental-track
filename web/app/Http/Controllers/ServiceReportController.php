@@ -1,0 +1,391 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\InspectionReport;
+use App\Models\Machine;
+use App\Models\Photo;
+use App\Models\RentalJob;
+use App\Models\Staff;
+use App\Support\Checklists;
+use App\Support\GoogleDrive;
+use App\Support\ReportPdf;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\Rule;
+use Throwable;
+
+/**
+ * PM / PDI / Receiving / Others reports made in the app: save as draft and resume, complete (all checklist items
+ * answered + inspector's signature), then the PDF is made (boom / scissor layouts) and kept locally and on Drive.
+ */
+class ServiceReportController extends Controller
+{
+    public function create(Request $request)
+    {
+        $kind = array_key_exists($request->query('kind'), InspectionReport::KINDS) ? $request->query('kind') : 'pm';
+        $report = new InspectionReport(['kind' => $kind, 'status' => 'draft', 'report_date' => now(), 'inspected_by_name' => $request->user()->name,
+            'machine_id' => $request->integer('machine') ?: null, 'mob_demob' => ['pdi' => 'Mob', 'receiving' => 'Demob'][$kind] ?? null]);
+
+        return $this->form($report);
+    }
+
+    public function show(InspectionReport $report)
+    {
+        abort_if($report->deleted_at, 404);
+        $report->load('machine', 'job.client', 'photos');
+
+        return view('service.report', ['report' => $report, 'parts' => $report->parts(), 'answers' => $report->answers(),
+            'batteries' => $report->batteries(), 'sections' => Checklists::supports($report->machine_type)
+                ? Checklists::forReport($report->machine_type, $report->kind, $report->inspection_type) : []]);
+    }
+
+    public function edit(InspectionReport $report)
+    {
+        abort_if($report->deleted_at, 404);
+        if (! $report->isDraft()) {
+            return redirect()->route('service.reports.show', $report)->with('status', $report->report_no.' is completed. An admin can reopen it.');
+        }
+
+        return $this->form($report);
+    }
+
+    private function form(InspectionReport $report)
+    {
+        $machine = $report->machine_id ? Machine::find($report->machine_id) : null;
+
+        return view('service.report-form', [
+            'report' => $report,
+            'machines' => Machine::orderBy('unit_id')->get(['id', 'unit_id', 'model', 'machine_type', 'current_hourmeter', 'hidden']),
+            'staff' => Staff::where('active', true)->whereIn('role', ['service', 'admin'])->orderBy('name')->pluck('name'),
+            'jobs' => $this->currentJobs(),
+            'type' => $report->exists ? $report->machine_type : ($machine->machine_type ?? null),
+            'answers' => $report->exists ? $report->answers() : [],
+            'batteries' => $report->exists ? $report->batteries() : collect(),
+            'parts' => $report->exists ? $report->parts() : collect(),
+            'photos' => $report->exists ? $report->photos()->get()->groupBy('slot') : collect(),
+            'drive' => GoogleDrive::connected(),
+        ]);
+    }
+
+    public function store(Request $request)
+    {
+        $data = $this->validated($request, null);
+        $machine = Machine::findOrFail($data['machine_id']);
+
+        $report = DB::transaction(function () use ($data, $machine, $request) {
+            $prefix = $machine->machine_type === 'boom_lift' ? 'PM-B-' : ($machine->machine_type === 'scissor_lift' ? 'PM-S-' : 'PM-O-');
+            $last = InspectionReport::where('report_no', 'like', $prefix.'%')->lockForUpdate()
+                ->selectRaw('max(cast(substring(report_no, ?) as unsigned)) n', [strlen($prefix) + 1])->value('n');
+            $report = InspectionReport::create([
+                'report_no' => $prefix.str_pad((string) ((int) $last + 1), 4, '0', STR_PAD_LEFT),
+                'machine_id' => $machine->id, 'machine_type' => in_array($machine->machine_type, ['boom_lift', 'scissor_lift'], true) ? $machine->machine_type : 'other',
+                'kind' => $data['kind'], 'status' => 'draft', 'report_date' => $data['report_date'], 'inspected_by_email' => $request->user()->email,
+            ]);
+            $this->fill($report, $data, $request, $machine);
+
+            return $report;
+        });
+
+        return $this->after($request, $report);
+    }
+
+    public function update(Request $request, InspectionReport $report)
+    {
+        abort_if($report->deleted_at, 404);
+        abort_unless($report->isDraft(), 403, 'This report is completed.');
+        $data = $this->validated($request, $report);
+        DB::transaction(fn () => $this->fill($report, $data, $request, $report->machine));
+
+        return $this->after($request, $report);
+    }
+
+    /** Draft saved -> back to the form; Complete -> checks everything is filled, makes the PDF. */
+    private function after(Request $request, InspectionReport $report)
+    {
+        if ($request->input('action') !== 'complete') {
+            return redirect()->route('service.reports.edit', $report)->with('status', $report->report_no.' saved as a draft. You can come back to it any time.');
+        }
+        $missing = $this->missing($report->fresh());
+        if ($missing) {
+            return redirect()->route('service.reports.edit', $report)
+                ->with('error', 'Saved as a draft. To complete it, fill in: '.implode('; ', $missing).'.');
+        }
+        $report->update(['status' => 'completed', 'completed_at' => now(), 'updated_at' => now()]);
+        $note = $this->makePdf($report);
+
+        return redirect()->route('service.reports.show', $report)->with('status', $report->report_no.' completed.'.($note ? ' '.$note : ''));
+    }
+
+    private function validated(Request $request, ?InspectionReport $report): array
+    {
+        $rules = [
+            'kind' => ['required', Rule::in(array_keys(InspectionReport::KINDS))],
+            'report_date' => ['required', 'date'],
+            'hourmeter' => ['nullable', 'numeric', 'min:0', 'max:999999'],
+            'inspection_type' => ['nullable', 'string', 'max:255'],
+            'customer' => ['nullable', 'string', 'max:255'],
+            'site_location' => ['nullable', 'string', 'max:255'],
+            'boom_type' => ['nullable', Rule::in(['IC', 'DC'])],
+            'mob_demob' => ['nullable', 'string', 'max:255'],
+            'category' => ['nullable', Rule::in(['Claimable', 'Non-Claimable'])],
+            'checks' => ['nullable', 'array'],
+            'checks.*' => ['nullable', Rule::in(['Yes', 'No', 'N/A'])],
+            'ans' => ['nullable', 'array'],
+            'ans.*' => ['nullable', Rule::in(['pass', 'fail', 'na'])],
+            'tire_type' => ['nullable', Rule::in(Checklists::TIRE_TYPES)],
+            'battery_total' => ['nullable', 'numeric', 'min:0', 'max:1000'],
+            'battery_cca' => ['nullable', 'string', 'max:50'],
+            'battery' => ['nullable', 'array', 'max:24'],
+            'battery.*' => ['nullable', 'numeric', 'min:0', 'max:100'],
+            'parts' => ['nullable', 'array'],
+            'parts.*' => ['string', Rule::in(Checklists::PARTS)],
+            'parts_other' => ['nullable', 'string', 'max:2000'],
+            'damage_notes' => ['nullable', 'string', 'max:5000'],
+            'remarks' => ['nullable', 'string', 'max:5000'],
+            'inspected_by_name' => ['required', 'string', 'max:255'],
+            'checked_by_name' => ['nullable', 'string', 'max:255'],
+            'checked_by_date' => ['nullable', 'date'],
+            'inspected_signature' => ['nullable', 'string', 'max:400000'],
+            'checked_signature' => ['nullable', 'string', 'max:400000'],
+        ];
+        if (! $report) {
+            $rules['machine_id'] = ['required', 'integer', Rule::exists('machines', 'id')];
+        }
+        $data = $request->validate($rules, ['machine_id.required' => 'Choose the machine.']);
+        foreach (['inspected_signature', 'checked_signature'] as $sig) {
+            $v = $data[$sig] ?? null;
+            if ($v !== null && $v !== '' && $v !== 'clear' && ! preg_match('~^data:image/png;base64,[A-Za-z0-9+/=]+$~', $v)) {
+                abort(422, 'Signature not readable.');
+            }
+        }
+
+        return $data;
+    }
+
+    /** Writes the form into the report (details, general checks, checklist, batteries, parts). */
+    private function fill(InspectionReport $report, array $data, Request $request, Machine $machine): void
+    {
+        $checks = collect(ServiceController::GENERAL_CHECKS)->mapWithKeys(fn ($c, $i) => [$c => $request->input("checks.$i")])->filter()->all();
+        $sig = fn ($k, $old) => match ($data[$k] ?? null) { null, '' => $old, 'clear' => null, default => $data[$k] };
+        $report->update([
+            'kind' => $data['kind'], 'report_date' => $data['report_date'], 'hourmeter' => $data['hourmeter'] ?? null,
+            'job_id' => $this->jobFor($machine->id, $data['report_date']),
+            'inspection_type' => $data['inspection_type'] ?? null, 'customer' => $data['customer'] ?? null, 'site_location' => $data['site_location'] ?? null,
+            'boom_type' => $report->machine_type === 'boom_lift' ? ($data['boom_type'] ?? $machine->boom_type) : null,
+            'mob_demob' => $data['mob_demob'] ?? null, 'category' => $data['category'] ?? null, 'general_checks' => $checks ?: null,
+            'damage_notes' => $data['damage_notes'] ?? null, 'remarks' => $data['remarks'] ?? null,
+            'inspected_by_name' => $data['inspected_by_name'], 'checked_by_name' => $data['checked_by_name'] ?? null,
+            'checked_by_date' => $data['checked_by_date'] ?? null,
+            'inspected_signature_url' => $sig('inspected_signature', $report->inspected_signature_url),
+            'checked_signature_url' => $sig('checked_signature', $report->checked_signature_url),
+            'updated_at' => now(),
+        ]);
+
+        // Checklist: answers come keyed by item index per section so long item texts stay out of field names.
+        DB::table('checklist_answers')->where('report_id', $report->id)->delete();
+        $rows = [];
+        foreach (Checklists::forReport($report->machine_type, $report->kind, $report->inspection_type) as $section => $items) {
+            foreach ($items as $i => $it) {
+                if ($it['type'] === 'tire') {
+                    if (filled($data['tire_type'] ?? null)) {
+                        $rows[] = ['report_id' => $report->id, 'section' => $section, 'item' => $it['key'], 'result' => null, 'value' => $data['tire_type']];
+                    }
+
+                    continue;
+                }
+                $a = $request->input("ans.$section-$i");
+                if (in_array($a, ['pass', 'fail', 'na'], true)) {
+                    $rows[] = ['report_id' => $report->id, 'section' => $section, 'item' => $it['key'], 'result' => $a, 'value' => null];
+                }
+            }
+        }
+        if (filled($data['battery_cca'] ?? null)) {
+            $rows[] = ['report_id' => $report->id, 'section' => 'pre_operational', 'item' => Checklists::CCA_KEY, 'result' => null, 'value' => $data['battery_cca']];
+        }
+        if ($rows) {
+            DB::table('checklist_answers')->insert($rows);
+        }
+
+        DB::table('battery_readings')->where('report_id', $report->id)->delete();
+        $volts = [];
+        if (($data['battery_total'] ?? null) !== null) {
+            $volts[] = ['report_id' => $report->id, 'label' => 'Battery Total Voltage', 'voltage' => $data['battery_total']];
+        }
+        foreach (array_values($data['battery'] ?? []) as $i => $v) {
+            if ($v !== null && $v !== '') {
+                $volts[] = ['report_id' => $report->id, 'label' => 'Battery '.($i + 1), 'voltage' => $v];
+            }
+        }
+        if ($volts) {
+            DB::table('battery_readings')->insert($volts);
+        }
+
+        DB::table('parts_replaced')->where('report_id', $report->id)->delete();
+        $parts = array_values(array_unique($data['parts'] ?? []));
+        foreach (array_filter(array_map('trim', preg_split('/\R/', (string) ($data['parts_other'] ?? '')))) as $p) {
+            $parts[] = 'Others: '.$p;
+        }
+        if ($parts) {
+            DB::table('parts_replaced')->insert(array_map(fn ($p) => ['report_id' => $report->id, 'part_name' => mb_substr($p, 0, 255)], $parts));
+        }
+
+        // A higher hourmeter reading updates the machine.
+        if (($data['hourmeter'] ?? null) !== null && (float) $data['hourmeter'] > (float) $machine->current_hourmeter) {
+            $machine->update(['current_hourmeter' => $data['hourmeter']]);
+        }
+    }
+
+    /** What still has to be filled before the report can be completed. */
+    private function missing(InspectionReport $report): array
+    {
+        $m = [];
+        if ($report->kind === 'pm' && blank($report->inspection_type)) {
+            $m[] = 'PM interval';
+        }
+        if ($report->hourmeter === null) {
+            $m[] = 'hourmeter';
+        }
+        $general = count(array_filter((array) $report->general_checks));
+        if ($general < count(ServiceController::GENERAL_CHECKS)) {
+            $m[] = (count(ServiceController::GENERAL_CHECKS) - $general).' general check(s)';
+        }
+        $answers = $report->answers();
+        foreach (Checklists::forReport($report->machine_type, $report->kind, $report->inspection_type) as $section => $items) {
+            $left = collect($items)->filter(fn ($it) => ! isset($answers[$section][$it['key']]))->count();
+            if ($left) {
+                $m[] = $left.' '.strtolower(Checklists::SECTIONS[$section]).' item(s)';
+            }
+        }
+        if (blank($report->inspected_signature_url)) {
+            $m[] = 'inspector\'s signature';
+        }
+
+        return $m;
+    }
+
+    /** Makes the PDF, keeps it under storage and (when connected) on Drive. Returns a note when Drive failed. */
+    private function makePdf(InspectionReport $report): ?string
+    {
+        $bytes = ReportPdf::render($report);
+        $file = 'reports/'.$report->report_no.'.pdf';
+        Storage::disk('local')->put($file, $bytes);
+        $report->update(['pdf_file' => $file, 'pdf_url' => route('service.reports.pdf', $report)]);
+        if (! GoogleDrive::connected() || ! $report->machine) {
+            return null;
+        }
+        try {
+            $id = GoogleDrive::uploadBytes($bytes, $report->report_no.' - '.$report->machine->unit_id.'.pdf', 'application/pdf',
+                GoogleDrive::reportFolder($report->machine->unit_id, $report->report_no));
+            $report->update(['pdf_url' => GoogleDrive::viewLink($id)]);
+        } catch (Throwable $e) {
+            report($e);
+
+            return 'The PDF is saved in the app, but Google Drive did not take it ('.$e->getMessage().').';
+        }
+
+        return null;
+    }
+
+    /** The PDF: the stored copy, or made now (drafts get a fresh preview each time). */
+    public function pdf(InspectionReport $report)
+    {
+        abort_if($report->deleted_at, 404);
+        abort_unless(Checklists::supports($report->machine_type), 404);
+        $bytes = ! $report->isDraft() && $report->pdf_file && Storage::disk('local')->exists($report->pdf_file)
+            ? Storage::disk('local')->get($report->pdf_file)
+            : ReportPdf::render($report);
+
+        return response($bytes, 200, ['Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'inline; filename="'.$report->report_no.($report->isDraft() ? ' (draft)' : '').'.pdf"']);
+    }
+
+    /** Admins: back to draft so it can be corrected; the PDF is made again on completion. */
+    public function reopen(Request $request, InspectionReport $report)
+    {
+        abort_unless($request->user()->isAdmin(), 403);
+        abort_if($report->deleted_at || $report->isDraft() || ! Checklists::supports($report->machine_type), 404);
+        $report->update(['status' => 'draft', 'updated_at' => now()]);
+
+        return redirect()->route('service.reports.edit', $report)->with('status', $report->report_no.' is a draft again.');
+    }
+
+    /** Drafts only, by whoever can edit service: removes the report and its photos. */
+    public function destroy(InspectionReport $report)
+    {
+        abort_unless($report->isDraft() && ! $report->deleted_at, 403);
+        $report->update(['deleted_at' => now()]);
+
+        return redirect()->route('service.reports', ['kind' => $report->kind, 'status' => 'draft'])->with('status', $report->report_no.' (draft) deleted.');
+    }
+
+    // ---------------------------------------------------------------- Photos (one per slot, plus additional photos)
+
+    public function uploadPhoto(Request $request, InspectionReport $report)
+    {
+        abort_unless($report->isDraft() && ! $report->deleted_at, 403);
+        $data = $request->validate([
+            'slot' => ['required', Rule::in(array_merge(array_keys(Checklists::PHOTOS[$report->machine_type] ?? []), ['additional']))],
+            'photo' => ['required', 'file', 'image', 'max:15360'],
+            'title' => ['nullable', 'string', 'max:255'],
+            'description' => ['nullable', 'string', 'max:2000'],
+        ]);
+        if (! GoogleDrive::connected()) {
+            return response()->json(['message' => 'Google Drive is not connected, so photos cannot be saved. An admin can connect it under Settings > Google Drive.'], 422);
+        }
+        try {
+            $file = $request->file('photo');
+            $name = $report->report_no.' - '.$data['slot'].' - '.now()->format('Ymd-His').'.'.($file->extension() ?: 'jpg');
+            $id = GoogleDrive::upload($file, $name, GoogleDrive::reportFolder($report->machine->unit_id, $report->report_no));
+        } catch (Throwable $e) {
+            report($e);
+
+            return response()->json(['message' => 'Google Drive did not take the photo: '.$e->getMessage()], 502);
+        }
+        if ($data['slot'] !== 'additional') {
+            $report->photos()->where('slot', $data['slot'])->get()->each(fn ($p) => $this->dropPhoto($p));
+        }
+        $photo = Photo::create(['report_id' => $report->id, 'slot' => $data['slot'], 'title' => $data['title'] ?? null,
+            'description' => $data['description'] ?? null, 'drive_file_id' => $id]);
+
+        return response()->json(['id' => $photo->id, 'url' => $photo->url(), 'delete' => route('service.reports.photos.destroy', [$report, $photo])]);
+    }
+
+    public function deletePhoto(InspectionReport $report, Photo $photo)
+    {
+        abort_unless($report->isDraft() && $photo->report_id === $report->id, 403);
+        $this->dropPhoto($photo);
+
+        return request()->expectsJson() ? response()->json(['ok' => true]) : back()->with('status', 'Photo removed.');
+    }
+
+    private function dropPhoto(Photo $photo): void
+    {
+        if ($photo->drive_file_id && GoogleDrive::connected()) {
+            try {
+                GoogleDrive::trash($photo->drive_file_id);
+            } catch (Throwable $e) {
+                report($e);
+            }
+        }
+        $photo->delete();
+    }
+
+    // ---------------------------------------------------------------- helpers
+
+    private function jobFor(int $machineId, $at): ?int
+    {
+        $day = \Carbon\Carbon::parse($at)->toDateString();
+
+        return RentalJob::live()->where('machine_id', $machineId)->where('status', 'confirmed')
+            ->where('start_date', '<=', $day)->where('end_date', '>=', $day)->orderByDesc('start_date')->value('id');
+    }
+
+    /** machine id => [client, site] of its rental today, to prefill the report. */
+    private function currentJobs(): array
+    {
+        return RentalJob::live()->with('client')->where('status', 'confirmed')->where('start_date', '<=', today())->where('end_date', '>=', today())->get()
+            ->mapWithKeys(fn ($j) => [$j->machine_id => ['customer' => $j->client->name ?? '', 'site' => $j->site_name ?? '']])->all();
+    }
+}

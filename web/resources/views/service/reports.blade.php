@@ -20,17 +20,23 @@
       <label class="field">Type
         <select name="type"><option value="">Boom and scissor</option><option value="boom_lift" @selected(request('type') === 'boom_lift')>Boom lift</option><option value="scissor_lift" @selected(request('type') === 'scissor_lift')>Scissor lift</option></select>
       </label>
+      <label class="field">Status
+        <select name="status"><option value="">All</option><option value="draft" @selected(request('status') === 'draft')>Draft</option><option value="completed" @selected(request('status') === 'completed')>Completed</option></select>
+      </label>
       <button class="btn small" type="submit">Apply</button>
     </form>
     <x-flash />
+    @if ($drafts && request('status') !== 'draft')
+      <p class="notice"><strong>{{ $drafts }} draft {{ \Illuminate\Support\Str::plural('report', $drafts) }}</strong> not completed yet. <a class="link" href="{{ route('service.reports', ['kind' => $kind, 'status' => 'draft']) }}">Show drafts</a></p>
+    @endif
     <div class="table-wrap">
       <table class="jobs">
         <thead><tr><x-sort-th key="no" label="Report" /><x-sort-th key="date" label="Date" /><x-sort-th key="unit" label="Machine" /><x-sort-th key="kind" label="Kind" />
           <th class="wide">Client / site</th><x-sort-th key="hours" label="Hours" class="wide num" /><th class="wide">Inspected by</th></tr></thead>
         <tbody>
           @forelse ($reports as $r)
-            <tr data-href="{{ route('service.reports.show', $r) }}">
-              <td class="nowrap"><a href="{{ route('service.reports.show', $r) }}"><strong>{{ $r->report_no ?? '#'.$r->id }}</strong></a></td>
+            <tr data-href="{{ $r->isDraft() && auth()->user()->can('module', ['service', 'edit']) ? route('service.reports.edit', $r) : route('service.reports.show', $r) }}">
+              <td class="nowrap"><a href="{{ route('service.reports.show', $r) }}"><strong>{{ $r->report_no ?? '#'.$r->id }}</strong></a>@if ($r->isDraft())<small><span class="chip orange">Draft</span></small>@endif</td>
               <td class="nowrap">{{ $r->report_date?->format('j M Y') ?? '–' }}</td>
               <td class="nowrap"><strong>{{ $r->machine->unit_id ?? '–' }}</strong><small>{{ $r->machine->model ?? '' }}</small></td>
               <td class="nowrap"><span class="chip">{{ InspectionReport::KINDS[$r->kind] ?? $r->kind }}</span><small>{{ \Illuminate\Support\Str::limit($r->inspection_type, 28) }}</small></td>

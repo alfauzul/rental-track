@@ -1,85 +1,311 @@
-@extends('layouts.app', ['title' => 'New '.\App\Models\InspectionReport::KINDS[$report->kind].' report'])
 @php
   use App\Http\Controllers\ServiceController;
   use App\Models\InspectionReport;
+  use App\Support\Checklists;
   $names = ['pm' => 'Preventive maintenance (PM)', 'pdi' => 'Pre-delivery inspection (PDI)', 'receiving' => 'Receiving inspection (RI)', 'others' => 'Other inspection'];
-  $v = fn ($f, $d = null) => old($f, $report->{$f} instanceof \DateTimeInterface ? $report->{$f}->format('Y-m-d\TH:i') : ($report->{$f} ?? $d));
+  $v = fn ($f, $d = null) => old($f, $report->{$f} instanceof \DateTimeInterface ? $report->{$f}->format($f === 'checked_by_date' ? 'Y-m-d' : 'Y-m-d\TH:i') : ($report->{$f} ?? $d));
+  $editing = $report->exists;
+  $title = $editing ? $report->report_no.' · '.($report->machine->unit_id ?? '') : 'New '.$names[$report->kind];
+  $general = (array) $report->general_checks;
+  $partsOther = collect($parts)->filter(fn ($p) => str_starts_with($p, 'Others: '))->map(fn ($p) => substr($p, 8))->implode("\n");
+  $types = $editing ? [$report->machine_type] : ['boom_lift', 'scissor_lift'];
 @endphp
+@extends('layouts.app', ['title' => $title])
 
 @section('content')
-  <x-page-header :title="'New '.$names[$report->kind]" sub="The report no. (PM-B- / PM-S-) is given when you save" :back="route('service.new')" />
+  <x-page-header :title="$title" :sub="$editing ? 'Draft · '.$names[$report->kind].' · saved '.($report->updated_at ?? $report->report_date)?->format('j M, g:i A') : 'The report no. (PM-B- / PM-S-) is given when you first save'"
+    :back="$editing ? route('service.reports', ['kind' => $report->kind]) : route('service.new')">
+    @if ($editing && Checklists::supports($report->machine_type))<a class="btn white" href="{{ route('service.reports.pdf', $report) }}" target="_blank" rel="noopener">Preview PDF</a>@endif
+  </x-page-header>
   <div class="section lift">
-    <form method="post" action="{{ route('service.reports.store') }}" class="panel form" novalidate>
+    <form method="post" action="{{ $editing ? route('service.reports.update', $report) : route('service.reports.store') }}" class="report-form" id="report-form" novalidate>
       @csrf
-      <input type="hidden" name="kind" value="{{ $report->kind }}">
+      @if ($editing) @method('put') @endif
+      <input type="hidden" name="kind" value="{{ $report->kind }}" id="rep-kind">
       <x-flash />
-      <h2>Machine</h2>
-      <div class="field-grid">
-        <label class="field">Machine
-          <select name="machine_id" required id="rep-machine">
-            <option value="">Choose a machine</option>
-            @foreach ($machines as $m)
-              <option value="{{ $m->id }}" data-hours="{{ $m->current_hourmeter }}" @selected((int) $v('machine_id') === $m->id)>{{ $m->unit_id }}{{ $m->model ? ' · '.$m->model : '' }}{{ $m->hidden ? ' (inactive)' : '' }}</option>
-            @endforeach
-          </select>
-        </label>
-        <label class="field">Date and time<input type="datetime-local" name="report_date" value="{{ $v('report_date') }}" required></label>
-        <label class="field">Hourmeter<input type="number" name="hourmeter" step="0.1" min="0" inputmode="decimal" value="{{ $v('hourmeter') }}" id="rep-hours"><small class="hint" id="rep-hours-hint"></small></label>
-        @if ($report->kind === 'pm')
-          <label class="field">PM interval
-            <select name="inspection_type" required><option value="">Choose</option>
-              @foreach (ServiceController::PM_TYPES as $t)<option @selected($v('inspection_type') === $t)>{{ $t }}</option>@endforeach
-            </select>
-          </label>
-        @else
-          <label class="field">Inspection type<input name="inspection_type" value="{{ $v('inspection_type') }}" placeholder="Optional"></label>
-        @endif
-        <label class="field">Client<input name="customer" value="{{ $v('customer') }}" id="rep-customer"></label>
-        <label class="field">Site / location<input name="site_location" value="{{ $v('site_location') }}" id="rep-site"></label>
-        <label class="field">MOB / DEMOB
-          <select name="mob_demob"><option value="">–</option>@foreach (['Mob', 'Demob', 'Other'] as $o)<option @selected($v('mob_demob') === $o)>{{ $o }}</option>@endforeach</select>
-        </label>
-        <label class="field">Category
-          <select name="category"><option value="">–</option>@foreach (['Claimable', 'Non-Claimable'] as $o)<option @selected($v('category') === $o)>{{ $o }}</option>@endforeach</select>
-        </label>
-      </div>
 
-      <h2>General checks</h2>
-      <div class="check-list">
-        @foreach (ServiceController::GENERAL_CHECKS as $i => $c)
-          <div class="check-row"><span>{{ $c }}</span>
-            <div class="owner-toggle small">
-              @foreach (['Yes', 'No', 'N/A'] as $a)<label><input type="radio" name="checks[{{ $i }}]" value="{{ $a }}" @checked(old("checks.$i") === $a)><span>{{ $a }}</span></label>@endforeach
-            </div>
+      <div class="panel form">
+        <h2>Machine</h2>
+        <div class="field-grid">
+          @if ($editing)
+            <div class="field">Machine<strong class="static">{{ $report->machine?->label() ?? '–' }}</strong></div>
+          @else
+            <label class="field">Machine
+              <select name="machine_id" required id="rep-machine">
+                <option value="">Choose a machine</option>
+                @foreach ($machines as $m)
+                  <option value="{{ $m->id }}" data-type="{{ $m->machine_type }}" data-hours="{{ $m->current_hourmeter }}" @selected((int) $v('machine_id') === $m->id)>{{ $m->unit_id }}{{ $m->model ? ' · '.$m->model : '' }}{{ $m->hidden ? ' (inactive)' : '' }}</option>
+                @endforeach
+              </select>
+            </label>
+          @endif
+          <label class="field">Date and time<input type="datetime-local" name="report_date" value="{{ $v('report_date') }}" required></label>
+          <label class="field">Hourmeter<input type="number" name="hourmeter" step="0.1" min="0" inputmode="decimal" value="{{ $v('hourmeter') }}" id="rep-hours"><small class="hint" id="rep-hours-hint">@if ($editing && $report->machine?->current_hourmeter)Last recorded: {{ $report->machine->current_hourmeter }} h @endif</small></label>
+          @if ($report->kind === 'pm')
+            <label class="field">PM interval
+              <select name="inspection_type" required id="rep-interval"><option value="">Choose</option>
+                @foreach (ServiceController::PM_TYPES as $t)<option @selected($v('inspection_type') === $t)>{{ $t }}</option>@endforeach
+              </select>
+            </label>
+          @else
+            <label class="field">Inspection type<input name="inspection_type" value="{{ $v('inspection_type', $report->kind === 'others' ? null : 'Daily / Every 8 Hours') }}" id="rep-interval" list="intervals" placeholder="Optional"></label>
+            <datalist id="intervals">@foreach (array_merge(['Daily / Every 8 Hours', 'Monthly'], ServiceController::PM_TYPES) as $t)<option value="{{ $t }}">@endforeach</datalist>
+          @endif
+          <div class="field boom-only" @if (! in_array('boom_lift', $types, true)) hidden @endif>Boom type
+            <div class="owner-toggle small">@foreach (['IC', 'DC'] as $b)<label><input type="radio" name="boom_type" value="{{ $b }}" @checked($v('boom_type', $report->machine?->boom_type) === $b)><span>{{ $b }}</span></label>@endforeach</div>
           </div>
-        @endforeach
+          <label class="field">Client<input name="customer" value="{{ $v('customer') }}" id="rep-customer"></label>
+          <label class="field">Site / location<input name="site_location" value="{{ $v('site_location') }}" id="rep-site"></label>
+          <label class="field">MOB / DEMOB
+            <select name="mob_demob"><option value="">–</option>@foreach (['Mob', 'Demob', 'Other'] as $o)<option @selected($v('mob_demob') === $o)>{{ $o }}</option>@endforeach</select>
+          </label>
+          <label class="field">Category
+            <select name="category"><option value="">–</option>@foreach (['Claimable', 'Non-Claimable'] as $o)<option @selected($v('category') === $o)>{{ $o }}</option>@endforeach</select>
+          </label>
+        </div>
       </div>
-      <p class="muted" style="margin:0;font-size:13px">The full checklist, photos, signatures and the PDF are being added next.</p>
 
-      <h2>Findings</h2>
-      <label class="field">Remarks<textarea name="remarks" rows="3">{{ $v('remarks') }}</textarea></label>
-      <label class="field">Parts replaced<textarea name="parts" rows="3" placeholder="One part per line">{{ old('parts') }}</textarea></label>
-      <div class="field-grid">
-        <label class="field">Inspected by<input name="inspected_by_name" list="staff" value="{{ $v('inspected_by_name') }}" required></label>
-        <label class="field">Checked by<input name="checked_by_name" list="staff" value="{{ $v('checked_by_name') }}"></label>
+      <div class="panel">
+        <div class="cl-head"><h2>General checks</h2></div>
+        <div class="check-list">
+          @foreach (ServiceController::GENERAL_CHECKS as $i => $c)
+            <div class="check-row"><span>{{ $c }}</span>
+              <div class="owner-toggle small">
+                @foreach (['Yes', 'No', 'N/A'] as $a)<label><input type="radio" name="checks[{{ $i }}]" value="{{ $a }}" @checked(old("checks.$i", $general[$c] ?? null) === $a)><span>{{ $a }}</span></label>@endforeach
+              </div>
+            </div>
+          @endforeach
+        </div>
       </div>
-      <datalist id="staff">@foreach ($staff as $s)<option value="{{ $s }}">@endforeach</datalist>
-      <div class="form-actions">
-        <a class="btn ghost" href="{{ route('service.new') }}">Cancel</a>
-        <button class="btn" type="submit">Save report</button>
+
+      @if (! $editing)<p class="notice" id="pick-machine">Choose the machine to see its checklist (boom and scissor lifts have their own).</p>@endif
+      @foreach ($types as $t)
+        @if (Checklists::supports($t))
+          <div class="cl-wrap" data-type="{{ $t }}" @if (! $editing) hidden @endif>
+            @include('service._checklist', ['type' => $t, 'answers' => $answers, 'batteries' => $batteries])
+          </div>
+        @endif
+      @endforeach
+
+      <div class="panel">
+        <h2>Photos</h2>
+        @if (! $editing)
+          <p class="muted" style="margin:0">Save as a draft first, then add the photos (tires, sides, panels, battery, hour meter…).</p>
+        @elseif (! $drive)
+          <p class="notice warn" style="margin:0">Google Drive is not connected, so photos can't be saved yet. An admin can connect it under Settings &gt; Google Drive.</p>
+        @else
+          @foreach (Checklists::photoGroups($report->machine_type) as $group => $slots)
+            <h3 class="cl-group">{{ $group }}</h3>
+            <div class="slot-grid">
+              @foreach ($slots as $code => $label)
+                @php $ph = ($photos[$code] ?? collect())->first(); @endphp
+                <div class="slot" data-slot="{{ $code }}">
+                  <div class="slot-img">@if ($ph)<img src="{{ $ph->url() }}" alt="{{ $label }}">@endif</div>
+                  <div class="slot-foot"><span>{{ $label }}</span>
+                    <label class="btn ghost small file-btn">{{ $ph ? 'Replace' : 'Add' }}<input type="file" accept="image/*" capture="environment" class="slot-input" hidden></label>
+                  </div>
+                </div>
+              @endforeach
+            </div>
+          @endforeach
+          <h3 class="cl-group">Additional photos</h3>
+          <div class="slot-grid" id="extra-photos">
+            @foreach ($photos['additional'] ?? [] as $ph)
+              <div class="slot"><div class="slot-img"><img src="{{ $ph->url() }}" alt="{{ $ph->title }}"></div>
+                <div class="slot-foot"><span>{{ $ph->title ?: 'Photo' }}@if ($ph->description)<small>{{ $ph->description }}</small>@endif</span>
+                  <button type="button" class="btn ghost small photo-del" data-url="{{ route('service.reports.photos.destroy', [$report, $ph]) }}">Remove</button></div></div>
+            @endforeach
+          </div>
+          <div class="field-grid extra-add">
+            <label class="field">Title<input id="extra-title" placeholder="e.g. Broken guard rail"></label>
+            <label class="field">Description<input id="extra-desc" placeholder="Optional"></label>
+            <label class="btn small file-btn" style="align-self:end">+ Add photo<input type="file" accept="image/*" id="extra-input" hidden></label>
+          </div>
+          <p class="hint" id="photo-msg" role="status"></p>
+        @endif
+      </div>
+
+      <div class="panel form">
+        <h2>Findings</h2>
+        <label class="field">Scratch / dents / damage<textarea name="damage_notes" rows="2" placeholder="Where and what, e.g. dent on rear left cover">{{ $v('damage_notes') }}</textarea></label>
+        <label class="field">Remarks<textarea name="remarks" rows="3">{{ $v('remarks') }}</textarea></label>
+        <div class="field">Parts replaced
+          <div class="parts-grid">
+            @foreach (Checklists::PARTS as $p)<label class="tick"><input type="checkbox" name="parts[]" value="{{ $p }}" @checked(in_array($p, old('parts', collect($parts)->all()), true))> {{ $p }}</label>@endforeach
+          </div>
+        </div>
+        <label class="field">Other parts<textarea name="parts_other" rows="2" placeholder="One per line">{{ old('parts_other', $partsOther) }}</textarea></label>
+      </div>
+
+      <div class="panel form">
+        <h2>Sign-off</h2>
+        <div class="sign-grid">
+          <div>
+            <label class="field">Inspected by<input name="inspected_by_name" list="staff" value="{{ $v('inspected_by_name') }}" required></label>
+            <x-signature-pad name="inspected_signature" :value="$report->inspected_signature_url" label="Inspector's signature" />
+          </div>
+          <div>
+            <label class="field">Checked by (customer)<input name="checked_by_name" value="{{ $v('checked_by_name') }}"></label>
+            <label class="field">Date<input type="date" name="checked_by_date" value="{{ $v('checked_by_date') }}"></label>
+            <x-signature-pad name="checked_signature" :value="$report->checked_signature_url" label="Customer's signature" />
+          </div>
+        </div>
+        <datalist id="staff">@foreach ($staff as $s)<option value="{{ $s }}">@endforeach</datalist>
+      </div>
+
+      <div class="report-actions">
+        <span class="muted" id="cl-progress"></span>
+        <button class="btn ghost" type="submit" name="action" value="draft">Save draft</button>
+        <button class="btn" type="submit" name="action" value="complete">Complete</button>
       </div>
     </form>
+    @if ($editing)
+      <form method="post" action="{{ route('service.reports.destroy', $report) }}" class="inline" style="margin-top:10px" onsubmit="return confirm('Delete draft {{ $report->report_no }}? Its photos go to the Drive bin (kept 30 days).')">
+        @csrf @method('delete')<button class="btn ghost small danger" type="submit">Delete draft</button>
+      </form>
+    @endif
   </div>
+
   <script>
     (() => {
-      const jobs = @json($jobs), sel = document.getElementById('rep-machine');
-      const fill = () => {
-        const j = jobs[sel.value], opt = sel.selectedOptions[0];
-        const c = document.getElementById('rep-customer'), s = document.getElementById('rep-site');
+      const form = document.getElementById('report-form');
+      const kind = document.getElementById('rep-kind').value;
+      const interval = document.getElementById('rep-interval');
+      const sel = document.getElementById('rep-machine');
+      const jobs = @json($jobs);
+
+      // Same rule as App\Support\Checklists::level().
+      const level = () => {
+        if (kind === 'receiving') return 0;
+        const t = (interval?.value || '').toLowerCase();
+        if (kind === 'pdi') return 1;
+        if (t.includes('1000') || t.startsWith('annually')) return 4;
+        if (t.includes('500') || t.includes('semi')) return 3;
+        if (t.includes('250') || t.includes('750') || t.includes('quarterly')) return 2;
+        return 1;
+      };
+      const active = () => [...document.querySelectorAll('.cl-wrap')].find((w) => !w.hidden);
+
+      const refresh = () => {
+        const lv = level();
+        document.querySelectorAll('.cl-section[data-section="service_maintenance"]').forEach((s) => {
+          s.hidden = lv === 0;
+          s.querySelectorAll('.cl-row').forEach((r) => {
+            const on = lv > 0 && +r.dataset.level <= lv;
+            r.hidden = !on;
+            r.querySelectorAll('input').forEach((i) => { i.disabled = !on; });
+          });
+        });
+        let done = 0, all = 0;
+        const wrap = active();
+        wrap?.querySelectorAll('.cl-section').forEach((s) => {
+          let d = 0, a = 0;
+          s.querySelectorAll('.cl-row:not([hidden]) [data-item]').forEach((g) => { a++; if (g.querySelector('input:checked')) d++; });
+          s.querySelector('.cl-count').textContent = a ? d + ' / ' + a : '';
+          if (!s.hidden) { done += d; all += a; }
+        });
+        document.getElementById('cl-progress').textContent = all ? done + ' / ' + all + ' done' : '';
+      };
+
+      const pickType = () => {
+        if (!sel) return;
+        const opt = sel.selectedOptions[0], type = opt?.dataset.type || '';
+        document.querySelectorAll('.cl-wrap').forEach((w) => {
+          const on = w.dataset.type === type;
+          w.hidden = !on;
+          w.querySelector('fieldset').disabled = !on;
+        });
+        document.getElementById('pick-machine').hidden = type === 'boom_lift' || type === 'scissor_lift';
+        document.querySelectorAll('.boom-only').forEach((b) => { b.hidden = type !== 'boom_lift'; });
+        const j = jobs[sel.value], c = document.getElementById('rep-customer'), s = document.getElementById('rep-site');
         if (j) { if (!c.value) c.value = j.customer; if (!s.value) s.value = j.site; }
         document.getElementById('rep-hours-hint').textContent = opt && opt.dataset.hours ? 'Last recorded: ' + opt.dataset.hours + ' h' : '';
+        refresh();
       };
-      sel.addEventListener('change', fill); fill();
+      sel?.addEventListener('change', pickType);
+      interval?.addEventListener('change', refresh);
+      interval?.addEventListener('input', refresh);
+      form.addEventListener('change', (e) => { if (e.target.matches('[data-item] input')) refresh(); });
+
+      document.querySelectorAll('.cl-all').forEach((b) => b.addEventListener('click', () => {
+        b.closest('.cl-section').querySelectorAll('.cl-row:not([hidden]) [data-item]').forEach((g) => {
+          const pass = g.querySelector('input[value="pass"]');
+          if (pass && !g.querySelector('input:checked')) pass.checked = true;
+        });
+        refresh();
+      }));
+
+      document.querySelectorAll('.batt').forEach((bt) => {
+        const count = bt.querySelector('.batt-count');
+        count.addEventListener('change', () => bt.querySelectorAll('.batt-cells label').forEach((l, i) => {
+          const on = i < +count.value; l.hidden = !on; l.querySelector('input').disabled = !on;
+        }));
+      });
+
+      // Unsaved changes warning (not when submitting).
+      let dirty = false;
+      form.addEventListener('input', () => { dirty = true; });
+      form.addEventListener('submit', () => { dirty = false; });
+      window.addEventListener('beforeunload', (e) => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
+
+      if (sel) pickType(); else refresh();
+
+      // ---- Photos: shrink on the phone (max 1600 px JPEG), then upload to Drive through the app.
+      const msg = document.getElementById('photo-msg');
+      const shrink = (file) => new Promise((resolve) => {
+        const img = new Image();
+        img.onload = () => {
+          const k = Math.min(1, 1600 / Math.max(img.width, img.height));
+          const c = document.createElement('canvas');
+          c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+          c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+          URL.revokeObjectURL(img.src);
+          c.toBlob((b) => resolve(b || file), 'image/jpeg', 0.8);
+        };
+        img.onerror = () => resolve(file);
+        img.src = URL.createObjectURL(file);
+      });
+      const upload = async (file, slot, extra = {}) => {
+        msg.textContent = 'Uploading photo…';
+        const fd = new FormData();
+        fd.append('photo', await shrink(file), 'photo.jpg');
+        fd.append('slot', slot);
+        Object.entries(extra).forEach(([k, val]) => fd.append(k, val));
+        const res = await fetch(@json($editing ? route('service.reports.photos.store', $report) : ''), {
+          method: 'POST', body: fd, headers: { 'X-CSRF-TOKEN': form.querySelector('[name=_token]').value, Accept: 'application/json' },
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) { msg.textContent = data.message || 'The photo did not upload. Try again.'; return null; }
+        msg.textContent = 'Photo saved.';
+        return data;
+      };
+      document.querySelectorAll('.slot-input').forEach((inp) => inp.addEventListener('change', async () => {
+        const slot = inp.closest('.slot'); if (!inp.files[0]) return;
+        slot.classList.add('busy');
+        const data = await upload(inp.files[0], slot.dataset.slot);
+        slot.classList.remove('busy'); inp.value = '';
+        if (data) { slot.querySelector('.slot-img').innerHTML = ''; const im = new Image(); im.src = data.url; slot.querySelector('.slot-img').append(im); inp.parentElement.firstChild.textContent = 'Replace'; }
+      }));
+      const extra = document.getElementById('extra-input');
+      extra?.addEventListener('change', async () => {
+        if (!extra.files[0]) return;
+        const t = document.getElementById('extra-title'), d = document.getElementById('extra-desc');
+        const data = await upload(extra.files[0], 'additional', { title: t.value, description: d.value });
+        extra.value = '';
+        if (data) {
+          const box = document.createElement('div'); box.className = 'slot';
+          const pic = document.createElement('div'); pic.className = 'slot-img'; const im = new Image(); im.src = data.url; pic.append(im);
+          const foot = document.createElement('div'); foot.className = 'slot-foot'; const sp = document.createElement('span'); sp.textContent = t.value || 'Photo';
+          const del = document.createElement('button'); del.type = 'button'; del.className = 'btn ghost small photo-del'; del.dataset.url = data.delete; del.textContent = 'Remove';
+          foot.append(sp, del); box.append(pic, foot); document.getElementById('extra-photos').append(box);
+          t.value = ''; d.value = '';
+        }
+      });
+      document.addEventListener('click', async (e) => {
+        const b = e.target.closest('.photo-del'); if (!b) return;
+        const res = await fetch(b.dataset.url, { method: 'DELETE', headers: { 'X-CSRF-TOKEN': form.querySelector('[name=_token]').value, Accept: 'application/json' } });
+        if (res.ok) b.closest('.slot').remove(); else msg.textContent = 'Could not remove the photo.';
+      });
     })();
   </script>
 @endsection

@@ -81,7 +81,7 @@ class FleetController extends Controller
         $tasks = DB::table('service_tasks')->where('machine_id', $machine->id)->whereNull('deleted_at')
             ->orderBy('done')->orderByDesc('added_at')->limit(8)->get();
         $reports = DB::table('inspection_reports')->where('machine_id', $machine->id)->whereNull('deleted_at')
-            ->orderByDesc('report_date')->limit(10)->get(['id', 'report_no', 'kind', 'inspection_type', 'report_date', 'hourmeter', 'customer', 'pdf_url']);
+            ->orderByDesc('report_date')->limit(10)->get(['id', 'report_no', 'status', 'kind', 'inspection_type', 'report_date', 'hourmeter', 'customer', 'pdf_url']);
 
         return view('fleet.show', compact('machine', 'status', 'jobs', 'next', 'tasks', 'reports'));
     }
