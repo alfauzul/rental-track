@@ -126,6 +126,10 @@ Route::middleware('auth')->group(function () {
         Route::post('/service/tasks/{task}/done', [\App\Http\Controllers\ServiceController::class, 'doneTask'])->middleware('module:service,edit')->name('service.tasks.done');
         Route::get('/service/due', [\App\Http\Controllers\ServiceController::class, 'due'])->name('service.due');
         Route::get('/service/reports', [\App\Http\Controllers\ServiceController::class, 'reports'])->name('service.reports');
+        Route::get('/service/pma', [\App\Http\Controllers\ServiceController::class, 'pma'])->name('service.pma');
+        Route::get('/service/new', [\App\Http\Controllers\ServiceController::class, 'chooser'])->middleware('module:service,edit')->name('service.new');
+        Route::get('/service/reports/new', [\App\Http\Controllers\ServiceController::class, 'createReport'])->middleware('module:service,edit')->name('service.reports.create');
+        Route::post('/service/reports', [\App\Http\Controllers\ServiceController::class, 'storeReport'])->middleware('module:service,edit')->name('service.reports.store');
         Route::get('/service/reports/{report}', [\App\Http\Controllers\ServiceController::class, 'showReport'])->whereNumber('report')->name('service.reports.show');
     });
     Route::get('/soon', fn () => app(HomeController::class)->soon())->name('soon');

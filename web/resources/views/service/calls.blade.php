@@ -2,7 +2,7 @@
 @php use App\Http\Controllers\ServiceController; @endphp
 
 @section('content')
-  <x-page-header title="Service calls" :sub="$counts['open'].' open'" :back="route('service')">
+  <x-page-header title="Service calls" :sub="$counts['open'].' open'" :back="route('home')">
     @can('module', ['service', 'edit'])<a href="{{ route('service.calls.create') }}" class="btn white">+ Service call</a>@endcan
   </x-page-header>
   <div class="section lift">

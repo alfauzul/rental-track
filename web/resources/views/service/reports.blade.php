@@ -2,10 +2,18 @@
 @php use App\Models\InspectionReport; @endphp
 
 @section('content')
-  <x-page-header title="Service reports" :sub="$kind ? InspectionReport::KINDS[$kind].' reports' : 'PM, PDI, Receiving and other inspections'" :back="route('service')" />
+  @php $tabs = ['pm' => 'Preventive Maintenance', 'receiving' => 'Receiving Inspection', 'pdi' => 'Pre-Delivery Inspection', 'others' => 'Others']; @endphp
+  <x-page-header title="PM" :sub="$tabs[$kind]" :back="route('home')">
+    @can('module', ['service', 'edit'])<a href="{{ route('service.reports.create', ['kind' => $kind]) }}" class="btn white">+ New {{ InspectionReport::KINDS[$kind] }}</a>@endcan
+  </x-page-header>
   <div class="section lift">
-    <form method="get" action="{{ route('service.reports') }}" class="panel g-tools">
-      @if ($kind)<input type="hidden" name="kind" value="{{ $kind }}">@endif
+    <nav class="u-tabs panel-tabs" aria-label="Report kinds">
+      @foreach ($tabs as $k => $label)
+        <a href="{{ route('service.reports', ['kind' => $k]) }}" @class(['on' => $kind === $k])>{{ $label }} <small class="muted">{{ $counts[$k] ?? 0 }}</small></a>
+      @endforeach
+    </nav>
+    <form method="get" action="{{ route('service.reports') }}" class="panel g-tools" style="margin-top:14px">
+      <input type="hidden" name="kind" value="{{ $kind }}">
       <label class="field">Search<input type="search" name="q" value="{{ $f['q'] }}" placeholder="Report no., machine, client, site" autocomplete="off"></label>
       <label class="field">From<input type="date" name="from" value="{{ $f['from'] }}"></label>
       <label class="field">To<input type="date" name="to" value="{{ $f['to'] }}"></label>
@@ -14,12 +22,7 @@
       </label>
       <button class="btn small" type="submit">Apply</button>
     </form>
-    <nav class="seg-tabs" style="margin-top:14px">
-      <a href="{{ route('service.reports') }}" @class(['on' => ! $kind])>All <b>{{ $counts->sum() }}</b></a>
-      @foreach (InspectionReport::KINDS as $k => $label)
-        <a href="{{ route('service.reports', ['kind' => $k]) }}" @class(['on' => $kind === $k])>{{ $label }} <b>{{ $counts[$k] ?? 0 }}</b></a>
-      @endforeach
-    </nav>
+    <x-flash />
     <div class="table-wrap">
       <table class="jobs">
         <thead><tr><x-sort-th key="no" label="Report" /><x-sort-th key="date" label="Date" /><x-sort-th key="unit" label="Machine" /><x-sort-th key="kind" label="Kind" />

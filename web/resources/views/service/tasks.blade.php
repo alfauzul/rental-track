@@ -2,7 +2,7 @@
 @php use App\Http\Controllers\ServiceController; @endphp
 
 @section('content')
-  <x-page-header title="Workshop tasks" sub="An open task shows the machine as In service" :back="route('service')" />
+  <x-page-header title="Workshop tasks" sub="An open task shows the machine as In service" :back="route('home')" />
   <div class="section lift">
     @can('module', ['service', 'edit'])
       <form method="post" action="{{ route('service.tasks.store') }}" class="panel form" novalidate>

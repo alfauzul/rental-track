@@ -3,7 +3,7 @@
 @php
   $side = [
     ['home', 'Home', 'home'], ['rental', 'Rental', 'rental'], ['schedule', 'Schedule', 'cal'], ['fleet', 'Fleet', 'fleet'], ['mob', 'MOB', 'mob'], ['demob', 'DEMOB', 'demob'],
-    ['service', 'Service', 'service'], ['services', 'All services', 'more'],
+    ['services', 'All services', 'more'],
   ];
 @endphp
 
@@ -16,6 +16,17 @@
         @foreach ($side as [$route, $label, $icon])
           <a href="{{ route($route) }}" @class(['on' => request()->routeIs($route, $route.'.*')])><x-icon :name="$icon" :size="20" color="currentColor" />{{ $label }}</a>
         @endforeach
+        @can('module', ['service'])
+          @php $svcOpen = request()->routeIs('service', 'service.*'); @endphp
+          <details class="side-group" @if ($svcOpen) open @endif>
+            <summary @class(['on' => $svcOpen])><x-icon name="service" :size="20" color="currentColor" />Service<span class="chev"><x-icon name="chev" :size="16" color="currentColor" /></span></summary>
+            <div class="side-sub">
+              @foreach ([['service', 'Overview', ['service']], ['service.calls', 'Service Call', ['service.calls*']], ['service.pma', 'PMA', ['service.pma']], ['service.new', '+PM (new job)', ['service.new', 'service.reports.create']], ['service.reports', 'PM reports', ['service.reports', 'service.reports.show']], ['service.due', 'Service Due', ['service.due']], ['service.tasks', 'Workshop tasks', ['service.tasks']]] as [$r, $l, $on])
+                <a href="{{ route($r) }}" @class(['on' => request()->routeIs(...$on)])>{{ $l }}</a>
+              @endforeach
+            </div>
+          </details>
+        @endcan
         @php
           $accLinks = array_filter([
             Gate::allows('module', ['accounts']) ? ['accounts', 'Invoices', 'invoice', ['accounts', 'accounts.*']] : null,
@@ -59,7 +70,17 @@
       @yield('content')
     </main>
 
-    {{-- Phone: bottom bar with Home raised in the middle --}}
+    {{-- Phone: bottom bar with Home raised in the middle. Inside Service it switches to the service bar (zul 19 Dec). --}}
+    @if (request()->routeIs('service', 'service.*'))
+      @php $kind = request('kind'); @endphp
+      <nav class="tabs" aria-label="Service">
+        <a href="{{ route('service.calls') }}" @class(['on' => request()->routeIs('service.calls*')])><x-icon name="call" :size="24" color="currentColor" />Service Call</a>
+        <a href="{{ route('service.pma') }}" @class(['on' => request()->routeIs('service.pma')])><x-icon name="pma" :size="24" color="currentColor" />PMA</a>
+        <a href="{{ route('service.new') }}" @class(['home-btn', 'on' => request()->routeIs('service.new', 'service.reports.create')]) aria-label="New service job"><span><x-icon name="add" :size="28" color="#fff" /></span>+PM</a>
+        <a href="{{ route('service.reports') }}" @class(['on' => request()->routeIs('service.reports', 'service.reports.show')])><x-icon name="pm" :size="24" color="currentColor" />PM</a>
+        <a href="{{ route('service.due') }}" @class(['on' => request()->routeIs('service.due')])><x-icon name="cal" :size="24" color="currentColor" />Service Due</a>
+      </nav>
+    @else
     <nav class="tabs" aria-label="Main">
       <a href="{{ route('rental') }}" @class(['on' => request()->routeIs('rental')])><x-icon name="rental" :size="24" color="currentColor" />Rental</a>
       <a href="{{ route('mob') }}" @class(['on' => request()->routeIs('mob')])><x-icon name="mob" :size="24" color="currentColor" />MOB</a>
@@ -67,5 +88,6 @@
       <a href="{{ route('demob') }}" @class(['on' => request()->routeIs('demob')])><x-icon name="demob" :size="24" color="currentColor" />DEMOB</a>
       <a href="{{ route('service') }}" @class(['on' => request()->routeIs('service', 'service.*')])><x-icon name="service" :size="24" color="currentColor" />Service</a>
     </nav>
+    @endif
   </div>
 @endsection

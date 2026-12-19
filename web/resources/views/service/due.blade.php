@@ -2,16 +2,16 @@
 @php use App\Http\Controllers\ServiceController; @endphp
 
 @section('content')
-  <x-page-header title="PM due" sub="Own fleet, active machines. Next PM = 3 months after the last quarterly PM." :back="route('service')" />
+  <x-page-header title="Service Due" sub="PM overdue or due within 30 days. Own fleet, active machines; next PM = 3 months after the last quarterly PM." :back="route('home')" />
   <div class="section lift">
     <form method="get" action="{{ route('service.due') }}" class="panel g-tools">
-      @if ($tab !== 'overdue')<input type="hidden" name="tab" value="{{ $tab }}">@endif
+      @if ($tab !== 'due')<input type="hidden" name="tab" value="{{ $tab }}">@endif
       <label class="field">Search<input type="search" name="q" value="{{ $q }}" placeholder="Machine ID or model" autocomplete="off"></label>
       <button class="btn small" type="submit">Search</button>
     </form>
     <nav class="seg-tabs" style="margin-top:14px">
       @foreach (ServiceController::DUE_TABS as $key => $label)
-        <a href="{{ route('service.due', array_filter(['tab' => $key === 'overdue' ? null : $key, 'q' => $q ?: null])) }}" @class(['on' => $tab === $key])>{{ $label }} <b>{{ $counts[$key] }}</b></a>
+        <a href="{{ route('service.due', array_filter(['tab' => $key === 'due' ? null : $key, 'q' => $q ?: null])) }}" @class(['on' => $tab === $key])>{{ $label }} <b>{{ $counts[$key] }}</b></a>
       @endforeach
     </nav>
     <div class="table-wrap">

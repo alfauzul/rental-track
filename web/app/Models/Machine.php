@@ -31,7 +31,7 @@ class Machine extends Model
     }
 
     /** Days before the PMA expiry date when it shows as near expiry. */
-    public const PMA_NEAR_DAYS = 30;
+    public const PMA_NEAR_DAYS = 90; // zul 19 Dec: "near to expiry (within 90 days)"
 
     /** 'expired', 'near' (within PMA_NEAR_DAYS) or null (valid or no PMA date on record). */
     public function pmaState(): ?string

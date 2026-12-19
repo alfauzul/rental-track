@@ -33,7 +33,8 @@ class ServiceTest extends TestCase
         $svc = $this->person('service');
         foreach (['/service', '/service/calls', '/service/calls?tab=closed', '/service/calls?tab=stale', '/service/calls?tab=all&sort=unit&dir=desc', '/service/calls/new',
             '/service/tasks', '/service/tasks?tab=done', '/service/due', '/service/due?tab=soon', '/service/due?tab=all', '/service/reports', '/service/reports?kind=pm&type=boom_lift&q=PM',
-            '/service/reports?sort=date&dir=asc'] as $url) {
+            '/service/reports?sort=date&dir=asc', '/service/pma', '/service/pma?tab=near&owner=cross_rent', '/service/pma?tab=all&q=EB', '/service/due?tab=due',
+            '/service/new', '/service/reports/new?kind=pm', '/service/reports/new?kind=receiving'] as $url) {
             $this->actingAs($svc)->get($url)->assertOk();
         }
         $r = InspectionReport::live()->whereNotNull('general_checks')->first();
@@ -99,5 +100,30 @@ class ServiceTest extends TestCase
         $this->actingAs($svc)->post("/service/tasks/{$task->id}/done")->assertRedirect();
         $this->assertTrue($task->fresh()->done);
         $this->assertSame('ready', $state());
+    }
+
+    public function test_service_bar_and_new_pm_report(): void
+    {
+        $svc = $this->person('service');
+        $m = $this->machine();
+        $m->update(['machine_type' => 'boom_lift', 'current_hourmeter' => 100, 'pma_expiry' => today()->addDays(60)]);
+        // Inside Service the bottom bar is the service bar.
+        $this->actingAs($svc)->get('/service/calls')->assertSee('aria-label="Service"', false)->assertSee('+PM')->assertSee('Service Due');
+        $this->actingAs($svc)->get('/rental')->assertDontSee('aria-label="Service"', false);
+        // PMA: 60 days left counts as expiring (within 90 days).
+        $this->actingAs($svc)->get('/service/pma?tab=near&q='.$m->unit_id)->assertSee('<strong>'.$m->unit_id.'</strong>', false)->assertSee('in 60 days');
+        // New PM report: interval required; numbered after the last PM-B.
+        $this->actingAs($svc)->post('/service/reports', ['kind' => 'pm', 'machine_id' => $m->id, 'report_date' => now()->format('Y-m-d\TH:i'), 'inspected_by_name' => 'Zaw'])
+            ->assertSessionHasErrors('inspection_type');
+        $last = (int) DB::table('inspection_reports')->where('report_no', 'like', 'PM-B-%')->selectRaw('max(cast(substring(report_no, 6) as unsigned)) n')->value('n');
+        $this->actingAs($svc)->post('/service/reports', ['kind' => 'pm', 'machine_id' => $m->id, 'report_date' => now()->format('Y-m-d\TH:i'), 'hourmeter' => '150.5',
+            'inspection_type' => 'First Quarterly / Every 250 Hours', 'checks' => [0 => 'Yes', 1 => 'No'], 'parts' => "Filter\nHose", 'inspected_by_name' => 'Zaw'])->assertRedirect();
+        $r = InspectionReport::latest('id')->first();
+        $this->assertSame('PM-B-'.str_pad((string) ($last + 1), 4, '0', STR_PAD_LEFT), $r->report_no);
+        $this->assertSame(['General Items Available' => 'Yes', 'Machine walkabout with customer' => 'No'], $r->general_checks);
+        $this->assertSame(150.5, (float) $m->fresh()->current_hourmeter);
+        $this->actingAs($svc)->get("/service/reports/{$r->id}")->assertSee($r->report_no)->assertSee('Hose');
+        // The new quarterly PM resets Service Due for the machine.
+        $this->assertSame(today()->addMonths(3)->toDateString(), DB::table('machine_service_due')->where('machine_id', $m->id)->value('next_pm_due'));
     }
 }
