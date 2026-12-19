@@ -43,5 +43,5 @@
       @endif
     </div>
   </div>
-  <script src="{{ asset('js/push.js') }}?v=47" defer></script>
+  <script src="{{ asset('js/push.js') }}?v=50" defer></script>
 @endsection

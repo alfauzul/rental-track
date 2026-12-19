@@ -54,7 +54,7 @@
     .then(function () { return navigator.serviceWorker.ready; });
 
   function refresh() {
-    return regReady.then(function (reg) { return reg.pushManager.getSubscription(); }).then(function (sub) {
+    return withTimeout(regReady, 15000, 'This browser did not start the app\'s background helper, so it cannot show alerts. Open www.boom-lift.com.my/rental in Chrome, Edge or Safari and try again.').then(function (reg) { return reg.pushManager.getSubscription(); }).then(function (sub) {
       btnOn.hidden = btnOff.hidden = true;
       if (Notification.permission === 'denied') {
         say('Alerts are blocked for this app. Allow notifications for this site in the browser or phone settings, then reload this page.');
@@ -69,19 +69,40 @@
     });
   }
 
+  // Chrome and Edge sometimes show the question only as a small bell icon in the address bar
+  // ("quiet" notification prompt), and some in-app browsers never answer. Don't just wait: explain.
+  function askPermission() {
+    if (Notification.permission === 'granted') return Promise.resolve('granted');
+    var hint = setTimeout(function () {
+      say('Waiting for your answer. Look for an "Allow notifications" box, or a bell icon at the right end of the address bar, and choose Allow. ' +
+        'If nothing appears, open www.boom-lift.com.my/rental in Chrome, Edge or Safari (not inside another app) and try again.');
+    }, 5000);
+    return new Promise(function (resolve) {
+      var p = Notification.requestPermission(resolve); // old Safari answers through the callback
+      if (p && p.then) p.then(resolve);
+    }).then(function (answer) { clearTimeout(hint); return answer; });
+  }
+
+  function withTimeout(promise, ms, message) {
+    return Promise.race([promise, new Promise(function (_, reject) { setTimeout(function () { reject(new Error(message)); }, ms); })]);
+  }
+
   btnOn.addEventListener('click', function () {
     btnOn.disabled = true;
-    say('Asking this device for permission…');
-    Notification.requestPermission().then(function (p) {
-      if (p !== 'granted') throw new Error('Alerts were not allowed on this device.');
-      return regReady;
+    say('Asking this device for permission… choose Allow when asked.');
+    askPermission().then(function (p) {
+      if (p !== 'granted') throw new Error(p === 'denied'
+        ? 'Alerts are blocked for this site. Click the lock or settings icon left of the address bar, set Notifications to Allow, then reload this page.'
+        : 'Alerts were not allowed. Tap "Turn on alerts here" again and choose Allow.');
+      say('Allowed. Connecting this device…');
+      return withTimeout(regReady, 15000, 'The app\'s background helper did not start. Reload this page and try again.');
     }).then(function (reg) {
       var opts = { userVisibleOnly: true, applicationServerKey: keyBytes(box.dataset.vapid) };
-      return reg.pushManager.subscribe(opts).catch(function () {
+      return withTimeout(reg.pushManager.subscribe(opts).catch(function () {
         // An old subscription with another key: drop it and try once more.
         return reg.pushManager.getSubscription().then(function (old) { return old ? old.unsubscribe() : null; })
           .then(function () { return reg.pushManager.subscribe(opts); });
-      });
+      }), 20000, 'The browser\'s push service did not answer. Check the internet connection and try again.');
     }).then(function (sub) {
       return post(box.dataset.subscribe, Object.assign(sub.toJSON(), { device: deviceName() }));
     }).then(function () { return refresh(); })
