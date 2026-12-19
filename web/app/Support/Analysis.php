@@ -88,94 +88,109 @@ class Analysis
     }
 
     /**
-     * Per-machine figures for the counted machines.
+     * Per-machine figures for the counted machines, with a month-by-month breakdown.
+     * Days are worked out as whole-day numbers (not date objects) so a year or more stays quick.
      *
-     * @return array<int, array{id:int, unit:string, model:?string, type:string, available:int, rented:int, firmed:float, potential:float, rate:?float}>
+     * @return array<int, array{id:int, unit:string, model:?string, type:string, available:int, rented:int, firmed:float, potential:float, rate:?float, months:array}>
      */
     public static function machines(CarbonImmutable $from, CarbonImmutable $to, bool $money = true): array
     {
         $machines = self::counted();
         $ids = $machines->pluck('id')->all();
         $jobs = RentalJob::live()->where('status', 'confirmed')->whereIn('machine_id', $ids)
-            ->where('start_date', '<=', $to->toDateString())->get(['id', 'machine_id', 'start_date', 'end_date', 'rental_type', 'rate'])
+            ->where('start_date', '<=', $to->toDateString())->where('end_date', '>=', $from->toDateString())
+            ->get(['id', 'machine_id', 'start_date', 'end_date', 'rental_type', 'rate'])
             ->groupBy('machine_id');
         $firstJob = RentalJob::live()->where('status', 'confirmed')->whereIn('machine_id', $ids)
             ->groupBy('machine_id')->selectRaw('machine_id, MIN(start_date) AS first')->pluck('first', 'machine_id');
         $rates = $money ? self::rates() : [];
+        $fromN = self::dayN($from);
+        $toN = self::dayN($to);
+        $months = self::months($from, $to);
+        $monthOf = [];
+        foreach ($months as $mk => [$ms, $me]) {
+            for ($d = $ms; $d <= $me; $d++) {
+                $monthOf[$d] = $mk;
+            }
+        }
 
         $out = [];
         foreach ($machines as $m) {
-            $start = $from;
+            $startN = $fromN;
             if ($m->own_date) {
-                $joined = CarbonImmutable::parse($m->own_date);
-                if (isset($firstJob[$m->id]) && CarbonImmutable::parse($firstJob[$m->id])->lt($joined)) {
-                    $joined = CarbonImmutable::parse($firstJob[$m->id]);
-                }
-                $start = $joined->gt($from) ? $joined : $from;
+                $joined = min(self::dayN($m->own_date), isset($firstJob[$m->id]) ? self::dayN($firstJob[$m->id]) : PHP_INT_MAX);
+                $startN = max($fromN, $joined);
             }
-            $available = $start->gt($to) ? 0 : $start->diffInDays($to) + 1;
+            $rate = $rates[self::modelKey($m->model)]['end_user'] ?? null;
+            $per = [];
+            foreach ($months as $mk => [$ms, $me, $dim]) {
+                $avail = max(0, min($me, $toN) - max($ms, $startN) + 1);
+                $per[$mk] = ['available' => $avail, 'rented' => 0, 'firmed' => 0.0, 'potential' => $rate ? $rate * $avail / $dim : 0.0];
+            }
 
             // Days on hire, overlapping jobs (e.g. a swap) counted once.
             $days = [];
-            $firmed = 0.0;
             foreach ($jobs[$m->id] ?? [] as $j) {
-                $js = CarbonImmutable::parse($j->start_date)->max($start);
-                $je = CarbonImmutable::parse($j->end_date)->min($to);
-                for ($d = $js; $d->lte($je); $d = $d->addDay()) {
-                    $days[$d->toDateString()] = true;
+                $je = min(self::dayN($j->end_date), $toN);
+                for ($d = max(self::dayN($j->start_date), $startN); $d <= $je; $d++) {
+                    $days[$d] = true;
                 }
                 if ($money) {
-                    $firmed += self::jobIncome($j, $from, $to);
+                    foreach (self::jobByMonth($j, $months) as $mk => $v) {
+                        $per[$mk]['firmed'] += $v;
+                    }
                 }
             }
-            $rate = $rates[self::modelKey($m->model)]['end_user'] ?? null;
+            foreach ($days as $d => $_) {
+                $per[$monthOf[$d]]['rented']++;
+            }
+
             $out[] = [
-                'id' => $m->id, 'unit' => $m->unit_id, 'model' => $m->model, 'type' => $m->machine_type,
-                'available' => $available, 'rented' => count($days), 'firmed' => round($firmed, 2), 'rate' => $rate ?: null,
-                'potential' => $rate && $available ? self::monthlyValue($rate, $start, $to) : 0.0,
+                'id' => $m->id, 'unit' => $m->unit_id, 'model' => $m->model, 'type' => $m->machine_type, 'rate' => $rate ?: null,
+                'available' => array_sum(array_column($per, 'available')), 'rented' => count($days),
+                'firmed' => round(array_sum(array_column($per, 'firmed')), 2),
+                'potential' => round(array_sum(array_column($per, 'potential')), 2),
+                'months' => $per,
             ];
         }
 
         return $out;
     }
 
-    /** Monthly rate over a stretch of days: full calendar months at the rate, part months pro rata. */
-    public static function monthlyValue(float $rate, CarbonImmutable $from, CarbonImmutable $to): float
+    /** Whole-day number of a date (days since 1970-01-01). */
+    public static function dayN($date): int
     {
-        $sum = 0.0;
+        return intdiv(strtotime(($date instanceof \DateTimeInterface ? $date->format('Y-m-d') : substr((string) $date, 0, 10)).' 00:00:00 UTC'), 86400);
+    }
+
+    /** "Y-m" => [first day number in range, last day number in range, days in the calendar month]. */
+    public static function months(CarbonImmutable $from, CarbonImmutable $to): array
+    {
+        $out = [];
         for ($m = $from->startOfMonth(); $m->lte($to); $m = $m->addMonthNoOverflow()) {
-            $s = $m->max($from);
-            $e = $m->endOfMonth()->startOfDay()->min($to);
-            $sum += $rate * ($s->diffInDays($e) + 1) / $m->daysInMonth;
+            $out[$m->format('Y-m')] = [max(self::dayN($m), self::dayN($from)), min(self::dayN($m->endOfMonth()), self::dayN($to)), $m->daysInMonth];
         }
 
-        return round($sum, 2);
+        return $out;
     }
 
-    /** A job's billed amount for the days that fall inside the range. */
-    public static function jobIncome(RentalJob $job, CarbonImmutable $from, CarbonImmutable $to): float
+    /** A job's billed amount by month, for the days inside the months given (each period spread evenly by day). */
+    public static function jobByMonth(RentalJob $job, array $months): array
     {
-        if (CarbonImmutable::parse($job->end_date)->lt($from) || CarbonImmutable::parse($job->start_date)->gt($to)) {
-            return 0.0;
-        }
-        $sum = 0.0;
+        $out = [];
         foreach (Billing::periods($job) as $p) {
-            $sum += self::spread($p['amount'], $p['start'], $p['end'], $from, $to);
+            $ps = self::dayN($p['start']);
+            $pe = self::dayN($p['end']);
+            $len = $pe - $ps + 1;
+            foreach ($months as $mk => [$ms, $me]) {
+                $o = min($pe, $me) - max($ps, $ms) + 1;
+                if ($o > 0) {
+                    $out[$mk] = ($out[$mk] ?? 0) + $p['amount'] * $o / $len;
+                }
+            }
         }
 
-        return $sum;
-    }
-
-    /** The part of an amount for [ps, pe] that falls in [from, to], spread evenly by day. */
-    public static function spread(float $amount, CarbonImmutable $ps, CarbonImmutable $pe, CarbonImmutable $from, CarbonImmutable $to): float
-    {
-        $s = $ps->max($from);
-        $e = $pe->min($to);
-        if ($e->lt($s)) {
-            return 0.0;
-        }
-
-        return $amount * ($s->diffInDays($e) + 1) / ($ps->diffInDays($pe) + 1);
+        return $out;
     }
 
     /** Everything the Analysis page shows for one range. */
@@ -196,29 +211,24 @@ class Analysis
         $tentative = 0.0;
         $ownFirmedForList = 0.0;
         $clients = [];
-        $months = self::monthKeys($from, $to);
+        $monthB = self::months($from, $to);
+        $months = array_keys($monthB);
         $trend = array_fill_keys($months, ['firmed' => 0.0, 'invoiced' => 0.0, 'potential' => 0.0, 'counted' => 0.0, 'rented' => 0, 'available' => 0]);
         $listValue = 0.0; // the same days at End User rates, for rate realisation
         foreach ($jobs as $j) {
             $own = ($owner[$j->machine_id] ?? 'own_fleet') === 'cross_rent' ? 'cross_rent' : 'own_fleet';
             if ($j->status === 'tentative') {
-                $tentative += self::jobIncome($j, $from, $to);
+                $tentative += array_sum(self::jobByMonth($j, $monthB));
 
                 continue;
             }
             $jobSum = 0.0;
-            foreach (Billing::periods($j) as $p) {
-                foreach ($months as $mk) {
-                    [$ms, $me] = self::monthBounds($mk, $from, $to);
-                    $v = self::spread($p['amount'], $p['start'], $p['end'], $ms, $me);
-                    if ($v) {
-                        $jobSum += $v;
-                        $firmed[$own] += $v;
-                        $trend[$mk]['firmed'] += $v;
-                        $name = $j->client->name ?? 'Unknown client';
-                        $clients[$name] = ($clients[$name] ?? 0) + $v;
-                    }
-                }
+            foreach (self::jobByMonth($j, $monthB) as $mk => $v) {
+                $jobSum += $v;
+                $firmed[$own] += $v;
+                $trend[$mk]['firmed'] += $v;
+                $name = $j->client->name ?? 'Unknown client';
+                $clients[$name] = ($clients[$name] ?? 0) + $v;
             }
             // Transport charge: counted once, in the month the job starts.
             if ((float) $j->transport_charge && CarbonImmutable::parse($j->start_date)->betweenIncluded($from, $to)) {
@@ -232,7 +242,7 @@ class Analysis
             $list = $endUser[self::modelKey($modelById[$j->machine_id] ?? null)]['end_user_by_type'][$j->rental_type] ?? 0;
             if ($own === 'own_fleet' && $list > 0) {
                 $listJob = new RentalJob(['rental_type' => $j->rental_type, 'rate' => $list, 'start_date' => $j->start_date, 'end_date' => $j->end_date]);
-                $listValue += self::jobIncome($listJob, $from, $to);
+                $listValue += array_sum(self::jobByMonth($listJob, $monthB));
                 $ownFirmedForList += $jobSum;
             }
         }
@@ -251,13 +261,12 @@ class Analysis
         }
 
         // Monthly utilization and potential (counted machines).
-        foreach ($months as $mk) {
-            [$ms, $me] = self::monthBounds($mk, $from, $to);
-            foreach (self::machines($ms, $me) as $r) {
-                $trend[$mk]['rented'] += $r['rented'];
-                $trend[$mk]['available'] += $r['available'];
-                $trend[$mk]['potential'] += $r['potential'];
-                $trend[$mk]['counted'] += $r['firmed'];
+        foreach ($rows as $r) {
+            foreach ($r['months'] as $mk => $v) {
+                $trend[$mk]['rented'] += $v['rented'];
+                $trend[$mk]['available'] += $v['available'];
+                $trend[$mk]['potential'] += $v['potential'];
+                $trend[$mk]['counted'] += $v['firmed'];
             }
         }
 
@@ -312,21 +321,5 @@ class Analysis
         ];
     }
 
-    /** "2026-01", "2026-02", ... for the months the range touches. */
-    private static function monthKeys(CarbonImmutable $from, CarbonImmutable $to): array
-    {
-        $out = [];
-        for ($m = $from->startOfMonth(); $m->lte($to); $m = $m->addMonthNoOverflow()) {
-            $out[] = $m->format('Y-m');
-        }
 
-        return $out;
-    }
-
-    private static function monthBounds(string $key, CarbonImmutable $from, CarbonImmutable $to): array
-    {
-        $m = CarbonImmutable::parse($key.'-01');
-
-        return [$m->max($from), $m->endOfMonth()->startOfDay()->min($to)];
-    }
 }
