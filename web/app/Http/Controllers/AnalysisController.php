@@ -10,8 +10,6 @@ use Illuminate\Support\Facades\DB;
 /** Analysis (module "reports": sales, accounts and admin by default) and the Rental Rate list (update-51). */
 class AnalysisController extends Controller
 {
-    private const SORT = ['unit', 'model', 'available', 'rented', 'util', 'firmed', 'potential', 'dollar'];
-
     public function index(Request $request)
     {
         $today = CarbonImmutable::today();
@@ -40,17 +38,8 @@ class AnalysisController extends Controller
             'Last 6 months' => Analysis::utilization($today->subMonthsNoOverflow(6)->addDay(), $today),
         ];
 
-        $q = trim((string) $request->query('q', '')) ?: null;
-        $rows = collect($a['rows'])->map(fn ($r) => $r + [
-            'util' => $r['available'] ? $r['rented'] / $r['available'] : null,
-            'dollar' => $r['potential'] ? $r['firmed'] / $r['potential'] : null,
-        ])->when($q, fn ($c) => $c->filter(fn ($r) => stripos($r['unit'].' '.$r['model'], $q) !== false));
-        $sort = in_array($request->query('sort'), self::SORT, true) ? $request->query('sort') : 'util';
-        $key = fn ($r) => match ($sort) { 'unit' => strtolower($r['unit']), 'model' => strtolower((string) $r['model']), default => $r[$sort] ?? -1 };
-        $rows = ($request->query('sort') ? $request->query('dir') === 'desc' : true) ? $rows->sortByDesc($key) : $rows->sortBy($key);
-
         return view('analysis.index', [
-            'a' => $a, 'from' => $from, 'to' => $to, 'preset' => $preset, 'cards' => $cards, 'rows' => $rows->values(), 'q' => $q,
+            'a' => $a, 'from' => $from, 'to' => $to, 'preset' => $preset, 'cards' => $cards,
             'excluded' => Analysis::excluded(),
         ]);
     }

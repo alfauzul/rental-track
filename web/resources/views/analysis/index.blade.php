@@ -177,43 +177,6 @@
       </section>
     </div>
 
-    <section class="panel" aria-label="By machine" id="machines">
-      <div class="an-head">
-        <h2>By machine</h2>
-        <form method="get" action="{{ route('analysis') }}#machines" class="an-search">
-          @foreach (['from' => $from->toDateString(), 'to' => $to->toDateString(), 'sort' => request('sort'), 'dir' => request('dir')] as $k => $val)
-            @if ($val)<input type="hidden" name="{{ $k }}" value="{{ $val }}">@endif
-          @endforeach
-          <input type="search" name="q" value="{{ $q }}" placeholder="Search unit or model" aria-label="Search machines" autocomplete="off">
-        </form>
-      </div>
-      <div class="table-wrap flat">
-        <table class="jobs">
-          <thead><tr>
-            <x-sort-th key="unit" label="Equipment ID" /><x-sort-th key="model" label="Model" class="wide" />
-            <x-sort-th key="rented" label="Days rented" class="num wide" /><x-sort-th key="util" label="Utilization" class="num" />
-            <x-sort-th key="firmed" label="Actual income" class="num" /><x-sort-th key="potential" label="Potential" class="num wide" />
-            <x-sort-th key="dollar" label="Dollar util." class="num" />
-          </tr></thead>
-          <tbody>
-            @forelse ($rows as $r)
-              <tr data-href="{{ route('fleet.show', $r['id']) }}">
-                <td class="nowrap"><a href="{{ route('fleet.show', $r['id']) }}"><strong>{{ $r['unit'] }}</strong></a><small class="narrow-only">{{ $r['model'] }}</small></td>
-                <td class="wide">{{ $r['model'] ?? '–' }}</td>
-                <td class="num wide">{{ $r['rented'] }} / {{ $r['available'] }}</td>
-                <td class="num"><span class="an-mini"><i style="width:{{ $bar($r['util']) }}%"></i></span>{{ $pct($r['util']) }}</td>
-                <td class="num">{{ number_format($r['firmed'], 0) }}</td>
-                <td class="num wide">{{ $r['rate'] ? number_format($r['potential'], 0) : 'no rate' }}</td>
-                <td class="num">{{ $pct($r['dollar']) }}</td>
-              </tr>
-            @empty
-              <tr><td colspan="7" class="muted empty">No machines match.</td></tr>
-            @endforelse
-          </tbody>
-        </table>
-      </div>
-    </section>
-
     <section class="panel an-notes" aria-label="How it is worked out">
       <h2>How it is worked out</h2>
       <ul class="plain-list">
