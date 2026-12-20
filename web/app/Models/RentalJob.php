@@ -25,7 +25,7 @@ class RentalJob extends Model
     {
         return [
             'start_date' => 'date', 'end_date' => 'date', 'mob_date' => 'date', 'demob_date' => 'date',
-            'rate' => 'decimal:2', 'transport_charge' => 'decimal:2',
+            'rate' => 'decimal:2', 'transport_charge' => 'decimal:2', 'site_updated_at' => 'datetime',
         ];
     }
 
