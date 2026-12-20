@@ -9,6 +9,7 @@ use App\Models\RentalJob;
 use App\Models\Staff;
 use App\Support\Checklists;
 use App\Support\GoogleDrive;
+use App\Support\Notify;
 use App\Support\ReportPdf;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -102,7 +103,10 @@ class ServiceReportController extends Controller
     public function update(Request $request, InspectionReport $report)
     {
         abort_if($report->deleted_at, 404);
-        abort_unless($report->isDraft(), 403, 'This report is completed.');
+        if (! $report->isDraft()) {
+            // Sent again after it was completed (e.g. Complete pressed twice, or Back then Complete): just show it.
+            return redirect()->route('service.reports.show', $report)->with('completed', $report->report_no);
+        }
         $data = $this->validated($request, $report);
         DB::transaction(fn () => $this->fill($report, $data, $request, $report->machine));
 
@@ -122,8 +126,13 @@ class ServiceReportController extends Controller
         }
         $report->update(['status' => 'completed', 'completed_at' => now(), 'updated_at' => now()]);
         $note = $this->makePdf($report);
+        $report->load('machine');
+        // "EB12-45D Quarterly service is completed by Ali" (zul 20 Dec); the person who completed it gets the popup instead.
+        Notify::send('report_completed', $report->machineName().' '.$report->workName().' is completed by '.($report->inspected_by_name ?: $request->user()->name),
+            $report->report_no.collect([$report->customer, $report->site_location])->filter()->map(fn ($v) => ' · '.$v)->implode(''),
+            route('service.reports.show', $report), $request->user(), 'report-'.$report->id);
 
-        return redirect()->route('service.reports.show', $report)->with('status', $report->report_no.' completed.'.($note ? ' '.$note : ''));
+        return redirect()->route('service.reports.show', $report)->with('completed', $report->report_no)->with('error', $note);
     }
 
     private function validated(Request $request, ?InspectionReport $report): array

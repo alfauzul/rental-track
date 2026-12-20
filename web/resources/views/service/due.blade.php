@@ -16,7 +16,7 @@
     </nav>
     <div class="table-wrap">
       <table class="jobs">
-        <thead><tr><th>Machine</th><th>Last PM</th><th>Next PM due</th><th class="num">Hours since PM</th><th>Where</th></tr></thead>
+        <thead><tr><th>Machine</th><th>Last PM</th><th>Next PM due</th><th class="num">Hours since PM</th><th class="wide">Where</th></tr></thead>
         <tbody>
           @forelse ($rows as $r)
             @php $job = $jobs[$r->machine_id] ?? null; $next = $r->next_pm_due ? \Carbon\Carbon::parse($r->next_pm_due) : null; @endphp
@@ -25,7 +25,7 @@
               <td class="nowrap">{{ $r->last_pm_date ? \Carbon\Carbon::parse($r->last_pm_date)->format('j M Y') : 'Not recorded' }}<small>{{ $r->last_pm_report }}</small></td>
               <td class="nowrap">@if ($next)<span @class(['due-text' => $r->overdue])>{{ $next->format('j M Y') }}</span><small>{{ $r->overdue ? $next->diffInDays(today()).' days overdue' : 'in '.today()->diffInDays($next).' days' }}</small>@else – @endif</td>
               <td class="num nowrap">{{ $r->hours_since_pm !== null && $r->hours_since_pm >= 0 ? number_format($r->hours_since_pm, 0).' h' : '–' }}</td>
-              <td class="nowrap">@if ($job)<span class="chip orange">On rent</span><small>{{ $job->client->name ?? '' }} · until {{ $job->end_date->format('j M') }}</small>@else<span class="muted">Yard</span>@endif</td>
+              <td class="nowrap wide">@if ($job)<span class="chip orange">On rent</span><small>{{ $job->client->name ?? '' }} · until {{ $job->end_date->format('j M') }}</small>@else<span class="muted">Yard</span>@endif</td>
             </tr>
           @empty
             <tr><td colspan="5" class="muted empty">Nothing here.</td></tr>

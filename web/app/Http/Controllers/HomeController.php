@@ -14,6 +14,14 @@ class HomeController extends Controller
             Billing::syncAllOncePerDay();
         }
         $fleet = DB::table('fleet_summary')->first();
+        if ($fleet) {
+            // Machines waiting for RI / PDI / PM after DEMOB count as In service, like the Fleet page (update-60).
+            $ready = DB::table('machine_status')->where('ownership', 'own_fleet')->where('hidden', false)->where('in_fleet', true)
+                ->where('on_rent', 0)->where('open_service', 0)->pluck('id');
+            $waiting = count(\App\Support\Readiness::stages($ready));
+            $fleet->rental_ready -= $waiting;
+            $fleet->in_service += $waiting;
+        }
         $today = DB::table('today_counts')->first();
 
         return view('pages.home', [

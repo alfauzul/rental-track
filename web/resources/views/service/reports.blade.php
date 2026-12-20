@@ -9,7 +9,7 @@
   <div class="section lift">
     <nav class="u-tabs panel-tabs" aria-label="Report kinds">
       @foreach ($tabs as $k => $label)
-        <a href="{{ route('service.reports', ['kind' => $k]) }}" @class(['on' => $kind === $k])>{{ $label }} <small class="muted">{{ $counts[$k] ?? 0 }}</small></a>
+        <a href="{{ route('service.reports', ['kind' => $k]) }}" @class(['on' => $kind === $k])>{{ $label }} <small class="muted">{{ $counts[$k] ?? 0 }}</small>@if (($waiting[$k] ?? collect())->isNotEmpty())<span class="chip red tab-wait">{{ $waiting[$k]->count() }} waiting</span>@endif</a>
       @endforeach
     </nav>
     <form method="get" action="{{ route('service.reports') }}" class="panel g-tools" style="margin-top:14px">
@@ -26,6 +26,25 @@
       <button class="btn small" type="submit">Apply</button>
     </form>
     <x-flash />
+    @if (($waiting[$kind] ?? collect())->isNotEmpty())
+      {{-- DEMOB -> RI -> PDI -> Rental ready (zul 20 Dec): machines In service until these are done. --}}
+      <div class="panel wait-panel">
+        <h2>{{ $kind === 'receiving' ? 'Waiting for receiving inspection' : 'Waiting for pre-delivery inspection' }} <small class="muted">{{ $waiting[$kind]->count() }}</small></h2>
+        <p class="muted" style="margin:0">{{ $kind === 'receiving' ? 'Demobbed machines. Once the RI is completed they move to Pre-Delivery Inspection.' : 'Machines become Rental ready once the PDI is completed (and no PM is overdue). A PDI older than 7 days has to be done again.' }}</p>
+        <ul class="wait-list">
+          @foreach ($waiting[$kind] as $w)
+            <li>
+              <a href="{{ route('fleet.show', $w->machine->id) }}"><strong>{{ $w->machine->unit_id }}</strong><small>{{ $w->machine->model }}</small></a>
+              <span class="muted wait-why">{{ match ($w->stage) { 'ri' => 'Demobbed '.($w->since?->format('j M Y') ?? ''), 'pdi_old' => 'Last PDI over 7 days old', default => $w->since ? 'Since '.$w->since->format('j M Y') : 'No recent PDI' } }}</span>
+              @can('module', ['service', 'edit'])
+                @if ($w->draft)<a class="btn ghost small" href="{{ route('service.reports.edit', $w->draft) }}">Resume {{ $w->draft->report_no }}</a>
+                @else<a class="btn small" href="{{ route('service.reports.create', ['kind' => $kind, 'machine' => $w->machine->id]) }}">Start {{ $kind === 'receiving' ? 'RI' : 'PDI' }}</a>@endif
+              @endcan
+            </li>
+          @endforeach
+        </ul>
+      </div>
+    @endif
     @if ($drafts && request('status') !== 'draft')
       <p class="notice"><strong>{{ $drafts }} draft {{ \Illuminate\Support\Str::plural('report', $drafts) }}</strong> not completed yet. <a class="link" href="{{ route('service.reports', ['kind' => $kind, 'status' => 'draft']) }}">Show drafts</a></p>
     @endif

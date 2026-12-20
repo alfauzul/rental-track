@@ -33,6 +33,9 @@ class RentalAndMovesTest extends TestCase
     private function machine(string $unit, ?string $lastPm = null): Machine
     {
         $m = Machine::forceCreate(['unit_id' => $unit.uniqid(), 'model' => 'GS-1930', 'machine_type' => 'scissor_lift', 'in_fleet' => true, 'current_hourmeter' => 100]);
+        // A fresh PDI: rental ready (update-60).
+        DB::table('inspection_reports')->insert(['report_no' => 'PDI-T-'.uniqid(), 'machine_id' => $m->id, 'machine_type' => 'scissor_lift',
+            'kind' => 'pdi', 'status' => 'completed', 'report_date' => now()]);
         if ($lastPm) {
             DB::table('inspection_reports')->insert(['report_no' => 'PM-T-'.uniqid(), 'machine_id' => $m->id, 'machine_type' => 'scissor_lift',
                 'kind' => 'pm', 'inspection_type' => 'First Quarterly', 'report_date' => $lastPm, 'hourmeter' => 90]);

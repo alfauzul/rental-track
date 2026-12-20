@@ -70,6 +70,34 @@ class InspectionReport extends Model
         return $this->client_machine ? trim('Client '.($this->client_model ?? '')) : ($this->machine->unit_id ?? 'machine');
     }
 
+    /** What was done, in words: "Quarterly service", "Annual service", "Pre-delivery inspection"... (notifications, popup). */
+    public function workName(): string
+    {
+        if ($this->kind === 'pm') {
+            $t = strtolower(trim(explode('/', (string) $this->inspection_type)[0]));
+            $name = match (true) {
+                str_contains($t, 'first quarterly') => 'First quarterly service',
+                str_contains($t, 'third quarterly') => 'Third quarterly service',
+                str_contains($t, 'quarterly') => 'Quarterly service',
+                str_contains($t, 'semi') => 'Semi-annual service',
+                str_contains($t, 'annual') => 'Annual service',
+                str_contains($t, 'monthly') => 'Monthly service',
+                str_contains($t, 'daily') => 'Daily service',
+                default => 'PM service',
+            };
+
+            return $name;
+        }
+
+        return ['pdi' => 'Pre-delivery inspection', 'receiving' => 'Receiving inspection'][$this->kind] ?? 'Inspection';
+    }
+
+    /** "EB12-45D" or "Client's machine Z-45/25J". */
+    public function machineName(): string
+    {
+        return $this->client_machine ? trim("Client's machine ".($this->client_model ?? '')) : ($this->machine->unit_id ?? 'Machine');
+    }
+
     public function isDraft(): bool
     {
         return $this->status === 'draft';

@@ -25,7 +25,12 @@ class ServiceTest extends TestCase
 
     private function machine(): Machine
     {
-        return Machine::forceCreate(['unit_id' => 'SV-'.uniqid(), 'model' => 'GS-1930', 'machine_type' => 'scissor_lift', 'ownership' => 'own_fleet', 'in_fleet' => true]);
+        $m = Machine::forceCreate(['unit_id' => 'SV-'.uniqid(), 'model' => 'GS-1930', 'machine_type' => 'scissor_lift', 'ownership' => 'own_fleet', 'in_fleet' => true]);
+        // A fresh PDI: rental ready (update-60).
+        DB::table('inspection_reports')->insert(['report_no' => 'PDI-T-'.uniqid(), 'machine_id' => $m->id, 'machine_type' => 'scissor_lift',
+            'kind' => 'pdi', 'status' => 'completed', 'report_date' => now()]);
+
+        return $m;
     }
 
     public function test_service_pages_render(): void

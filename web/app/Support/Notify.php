@@ -25,6 +25,7 @@ class Notify
         'pma_renewed' => ['PMA status', 'PMA renewed', 'service'],
         'service_call_new' => ['Service Call', 'Service call created', 'service'],
         'service_call_closed' => ['Service Call', 'Service call closed', 'service'],
+        'report_completed' => ['PM reports', 'PM, PDI or receiving inspection completed', 'service'],
     ];
 
     /** Bell list entries older than this are cleared by the daily run. */

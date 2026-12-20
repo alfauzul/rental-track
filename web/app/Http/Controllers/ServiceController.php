@@ -50,6 +50,7 @@ class ServiceController extends Controller
             'overdue' => $this->dueQuery()->where('d.overdue', 1)->count(),
             'soon' => $this->dueQuery()->where('d.overdue', 0)->whereBetween('d.next_pm_due', [$today->toDateString(), $today->copy()->addDays(30)->toDateString()])->count(),
             'reports' => InspectionReport::live()->count(),
+            'waiting' => self::waiting(),
             'latestCalls' => ServiceCall::live()->open()->with('machine', 'job.client')->latest('reported_at')->limit(5)->get(),
         ]);
     }
@@ -446,8 +447,32 @@ class ServiceController extends Controller
         $counts = InspectionReport::live()->select('kind', DB::raw('count(*) n'))->groupBy('kind')->pluck('n', 'kind');
 
         $drafts = InspectionReport::live()->where('kind', $kind)->where('status', 'draft')->count();
+        $waiting = self::waiting();
 
-        return view('service.reports', compact('reports', 'kind', 'counts', 'f', 'drafts'));
+        return view('service.reports', compact('reports', 'kind', 'counts', 'f', 'drafts', 'waiting'));
+    }
+
+    /**
+     * Own fleet machines waiting for an inspection after DEMOB (update-60): ['receiving' => rows, 'pdi' => rows],
+     * each row {machine, stage, note, since, draft (an open draft of that kind, if any)}.
+     */
+    public static function waiting(): array
+    {
+        $machines = Machine::rentable()->where('ownership', 'own_fleet')->orderBy('unit_id')->get(['id', 'unit_id', 'model'])->keyBy('id');
+        $stages = \App\Support\Readiness::stages($machines->keys());
+        $drafts = InspectionReport::live()->where('status', 'draft')->whereIn('kind', ['receiving', 'pdi'])->whereIn('machine_id', array_keys($stages))
+            ->orderByDesc('id')->get(['id', 'report_no', 'kind', 'machine_id'])->groupBy(fn ($r) => $r->kind.'-'.$r->machine_id);
+        $out = ['receiving' => collect(), 'pdi' => collect()];
+        foreach ($machines as $id => $m) {
+            $st = $stages[$id] ?? null;
+            $kind = match ($st?->stage) { 'ri' => 'receiving', 'pdi', 'pdi_old' => 'pdi', default => null };
+            if ($kind) {
+                $out[$kind]->push((object) ['machine' => $m, 'stage' => $st->stage, 'note' => $st->note, 'since' => $st->since,
+                    'draft' => $drafts->get($kind.'-'.$id)?->first()]);
+            }
+        }
+
+        return $out;
     }
 
     // ---------------------------------------------------------------- PMA

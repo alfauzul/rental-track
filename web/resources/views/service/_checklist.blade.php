@@ -10,11 +10,12 @@
 @endphp
 <fieldset class="checklist" data-type="{{ $type }}" @disabled($off ?? false)>
   @foreach ($sections as $section => $items)
-    <div class="panel cl-section" data-section="{{ $section }}">
+    <div class="panel cl-section fold" data-section="{{ $section }}" data-fold="{{ $section }}">
       <div class="cl-head">
-        <h2>{{ Checklists::SECTIONS[$section] }} <small class="muted cl-count"></small></h2>
+        <button type="button" class="fold-head" aria-expanded="false"><h2>{{ Checklists::SECTIONS[$section] }}</h2><small class="cl-count"></small><span class="chev" aria-hidden="true"></span></button>
         <button type="button" class="btn ghost small cl-all">Rest ✓</button>
       </div>
+      <div class="fold-body">
       @if ($section === 'service_maintenance')
         <p class="muted cl-note">{{ $type === 'awp' ? 'Items for this inspection: PDI and RI use the daily list; quarterly and annual PMs add their items.' : 'Items for the chosen PM interval. The others print as “-” on the PDF.' }}</p>
       @endif
@@ -61,6 +62,7 @@
           @endif
         </div>
       @endforeach
+      </div>
     </div>
   @endforeach
 </fieldset>

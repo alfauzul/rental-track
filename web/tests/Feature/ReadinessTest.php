@@ -1,0 +1,90 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\InspectionReport;
+use App\Models\Machine;
+use App\Models\Movement;
+use App\Models\Staff;
+use App\Support\Readiness;
+use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Tests\TestCase;
+
+/** DEMOB -> RI -> PDI -> Rental ready, with In service in between and a 7-day PDI (update-60). */
+class ReadinessTest extends TestCase
+{
+    use DatabaseTransactions;
+
+    private function machine(string $owner = 'own_fleet'): Machine
+    {
+        return Machine::forceCreate(['unit_id' => 'RD-'.uniqid(), 'model' => 'Z-45/25J', 'machine_type' => 'boom_lift', 'ownership' => $owner, 'in_fleet' => true]);
+    }
+
+    private function report(Machine $m, string $kind, $at, string $status = 'completed'): InspectionReport
+    {
+        return InspectionReport::forceCreate(['report_no' => 'T-'.uniqid(), 'machine_id' => $m->id, 'machine_type' => 'boom_lift', 'kind' => $kind,
+            'status' => $status, 'report_date' => $at, 'inspection_type' => $kind === 'pm' ? 'First Quarterly / Every 250 Hours' : null]);
+    }
+
+    private function move(Machine $m, string $kind, $at): void
+    {
+        Movement::create(['machine_id' => $m->id, 'kind' => $kind, 'status' => 'done', 'planned_date' => $at, 'done_at' => $at]);
+    }
+
+    public function test_demob_ri_pdi_flow(): void
+    {
+        $m = $this->machine();
+        $this->report($m, 'pm', now()->subDays(20)); // PM up to date
+        $this->report($m, 'pdi', now()->subDays(30));
+        $this->move($m, 'mob', now()->subDays(25));
+        // Out on site: nothing to wait for.
+        $this->assertNull(Readiness::of($m->id));
+
+        $this->move($m, 'demob', now()->subDays(2));
+        $this->assertSame('ri', Readiness::of($m->id)->stage);
+        $this->report($m, 'receiving', now()->subDays(1), 'draft');
+        $this->assertSame('ri', Readiness::of($m->id)->stage, 'a draft RI does not count');
+
+        $this->report($m, 'receiving', now()->subDay());
+        $this->assertSame('pdi', Readiness::of($m->id)->stage, 'the old PDI from before the demob does not count');
+
+        $this->report($m, 'pdi', now());
+        $this->assertNull(Readiness::of($m->id));
+        $this->travel(8)->days();
+        $this->assertSame('pdi_old', Readiness::of($m->id)->stage);
+        $this->travelBack();
+
+        // Cross rent machines are not inspected by us.
+        $x = $this->machine('cross_rent');
+        $this->move($x, 'demob', now()->subDay());
+        $this->assertNull(Readiness::of($x->id));
+    }
+
+    public function test_pm_overdue_after_pdi_and_never_demobbed(): void
+    {
+        $m = $this->machine();
+        $this->report($m, 'pm', now()->subMonths(4));
+        $this->report($m, 'pdi', now()->subDay());
+        $this->assertSame('pm', Readiness::of($m->id)->stage);
+
+        $n = $this->machine(); // new machine, never demobbed: needs only a recent PDI
+        $this->assertSame('pdi', Readiness::of($n->id)->stage);
+        $this->report($n, 'pdi', now());
+        $this->assertNull(Readiness::of($n->id));
+    }
+
+    public function test_fleet_and_service_pages_show_waiting_machines(): void
+    {
+        $admin = Staff::forceCreate(['name' => 'A '.uniqid(), 'email' => 'a'.uniqid().'@equip-inc.com', 'role' => 'admin', 'active' => true, 'must_change_password' => false]);
+        $m = $this->machine();
+        $this->move($m, 'demob', now()->subDay());
+
+        $this->actingAs($admin)->get('/fleet?tab=service&q='.$m->unit_id)->assertOk()->assertSee($m->unit_id);
+        $this->actingAs($admin)->get('/fleet/'.$m->id)->assertOk()->assertSee('Waiting for receiving inspection');
+        $this->actingAs($admin)->get('/service/reports?kind=receiving')->assertOk()->assertSee('Waiting for receiving inspection')
+            ->assertSee($m->unit_id)->assertSee('kind=receiving&amp;machine='.$m->id, false);
+        $this->actingAs($admin)->get('/service')->assertOk()->assertSee('Waiting for inspection');
+        $this->actingAs($admin)->get('/')->assertOk();
+        $this->actingAs($admin)->get('/service/due')->assertOk()->assertSee('class="wide">Where', false);
+    }
+}

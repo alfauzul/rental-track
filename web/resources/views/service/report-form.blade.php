@@ -116,8 +116,9 @@
         @endif
       @endforeach
 
-      <div class="panel">
-        <h2>Photos</h2>
+      <div class="panel fold" data-fold="photos">
+        <button type="button" class="fold-head" aria-expanded="false"><h2>Photos</h2><small class="fold-count" id="photo-count">{{ $editing && $photos->flatten()->count() ? $photos->flatten()->count().' added' : '' }}</small><span class="chev" aria-hidden="true"></span></button>
+        <div class="fold-body">
         @if (! $editing)
           <p class="muted" style="margin:0">Save as a draft first, then add the photos (tires, sides, panels, battery, hour meter…).</p>
         @elseif (! $drive)
@@ -152,10 +153,12 @@
           </div>
           <p class="hint" id="photo-msg" role="status"></p>
         @endif
+        </div>
       </div>
 
-      <div class="panel form">
-        <h2>Findings</h2>
+      <div class="panel form fold" data-fold="findings">
+        <button type="button" class="fold-head" aria-expanded="false"><h2>Findings</h2><small class="fold-count" id="findings-count"></small><span class="chev" aria-hidden="true"></span></button>
+        <div class="fold-body">
         <label class="field">Scratch / dents / damage<textarea name="damage_notes" rows="2" placeholder="Where and what, e.g. dent on rear left cover">{{ $v('damage_notes') }}</textarea></label>
         <label class="field">Remarks<textarea name="remarks" rows="3">{{ $v('remarks') }}</textarea></label>
         <div class="field">Parts replaced
@@ -165,6 +168,7 @@
           </div>
         </div>
         <label class="field">Other parts<textarea name="parts_other" rows="2" placeholder="One per line">{{ old('parts_other', $partsOther) }}</textarea></label>
+        </div>
       </div>
 
       <div class="panel form">
@@ -236,6 +240,7 @@
           let d = 0, a = 0;
           s.querySelectorAll('.cl-row:not([hidden]) [data-item]').forEach((g) => { a++; if (g.querySelector('input:checked')) d++; });
           s.querySelector('.cl-count').textContent = a ? d + ' / ' + a : '';
+          s.classList.toggle('all-done', a > 0 && d === a);
           if (!s.hidden) { done += d; all += a; }
         });
         document.getElementById('cl-progress').textContent = all ? done + ' / ' + all + ' done' : '';
@@ -322,7 +327,61 @@
       form.addEventListener('submit', () => { dirty = false; });
       window.addEventListener('beforeunload', (e) => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
 
+      // Collapsible sections (zul 20 Dec): tap a heading to open or close it. Which ones are open is kept for this
+      // report while the browser tab is open, so Save draft comes back to the same place.
+      const foldKey = 'rt-fold-' + @json($editing ? (string) $report->id : 'new');
+      let openFolds = [];
+      try { openFolds = JSON.parse(sessionStorage.getItem(foldKey) || '[]'); } catch (e) { openFolds = []; }
+      const setFold = (name, open) => {
+        document.querySelectorAll(`.fold[data-fold="${name}"]`).forEach((f) => {
+          f.classList.toggle('open', open);
+          f.querySelector('.fold-head').setAttribute('aria-expanded', open ? 'true' : 'false');
+        });
+        openFolds = openFolds.filter((n) => n !== name).concat(open ? [name] : []);
+        try { sessionStorage.setItem(foldKey, JSON.stringify(openFolds)); } catch (e) { /* private mode */ }
+      };
+      document.querySelectorAll('.fold-head').forEach((h) => h.addEventListener('click', () => {
+        const f = h.closest('.fold');
+        setFold(f.dataset.fold, !f.classList.contains('open'));
+      }));
+      openFolds.slice().forEach((n) => setFold(n, true));
+      const findingsCount = () => {
+        const parts = form.querySelectorAll('[name="parts[]"]:checked').length;
+        const notes = ['damage_notes', 'remarks', 'parts_other'].filter((n) => form.querySelector(`[name=${n}]`)?.value.trim()).length;
+        document.getElementById('findings-count').textContent = [parts ? parts + ' part' + (parts > 1 ? 's' : '') : '', notes ? notes + ' note' + (notes > 1 ? 's' : '') : ''].filter(Boolean).join(' · ');
+      };
+      form.querySelector('[data-fold="findings"]').addEventListener('input', findingsCount);
+      form.querySelector('[data-fold="findings"]').addEventListener('change', findingsCount);
+      findingsCount();
+
+      // Started from "Start RI / PDI" with the machine already chosen: use its usual power option.
+      if (sel?.value && !powerNow()) {
+        const g = sel.selectedOptions[0]?.dataset.power;
+        powerBox.querySelectorAll('input').forEach((i) => { i.checked = !!g && i.value === g; });
+      }
       pickType();
+      // Complete was refused: open the sections that still have items to answer.
+      @if (session('error'))
+        active()?.querySelectorAll('.cl-section:not([hidden]):not(.all-done)').forEach((s) => setFold(s.dataset.fold, true));
+      @endif
+
+      // Save draft / Complete: the buttons wait while the report is being saved (Complete also makes the PDF), so it
+      // is sent once. They come back if the page is shown again from the browser's history.
+      form.addEventListener('submit', (e) => {
+        const b = e.submitter;
+        if (!b || !b.name) return;
+        const keep = document.createElement('input');
+        keep.type = 'hidden'; keep.name = b.name; keep.value = b.value;
+        form.append(keep);
+        form.querySelectorAll('.report-actions button').forEach((x) => { x.disabled = true; });
+        b.textContent = b.value === 'complete' ? 'Completing…' : 'Saving…';
+      });
+      window.addEventListener('pageshow', () => {
+        form.querySelectorAll('.report-actions button').forEach((x) => { x.disabled = false; });
+        form.querySelector('.report-actions [value=draft]').textContent = 'Save draft';
+        form.querySelector('.report-actions [value=complete]').textContent = 'Complete';
+        form.querySelectorAll(':scope > input[type=hidden][name=action]').forEach((x) => x.remove());
+      });
 
       // ---- Photos: shrink on the phone (max 1600 px JPEG), then upload to Drive through the app.
       const msg = document.getElementById('photo-msg');
@@ -358,9 +417,13 @@
         slot.classList.add('busy');
         const data = await upload(inp.files[0], slot.dataset.slot);
         slot.classList.remove('busy'); inp.value = '';
-        if (data) { slot.querySelector('.slot-img').innerHTML = ''; const im = new Image(); im.src = data.url; slot.querySelector('.slot-img').append(im); inp.parentElement.firstChild.textContent = 'Replace'; }
+        if (data) { bumpPhotos(slot.querySelector('img') ? 0 : 1); slot.querySelector('.slot-img').innerHTML = ''; const im = new Image(); im.src = data.url; slot.querySelector('.slot-img').append(im); inp.parentElement.firstChild.textContent = 'Replace'; }
       }));
       const extra = document.getElementById('extra-input');
+      const bumpPhotos = (n) => {
+        const c = document.getElementById('photo-count'), now = (parseInt(c.textContent, 10) || 0) + n;
+        c.textContent = now > 0 ? now + ' added' : '';
+      };
       extra?.addEventListener('change', async () => {
         if (!extra.files[0]) return;
         const t = document.getElementById('extra-title'), d = document.getElementById('extra-desc');
@@ -372,13 +435,13 @@
           const foot = document.createElement('div'); foot.className = 'slot-foot'; const sp = document.createElement('span'); sp.textContent = t.value || 'Photo';
           const del = document.createElement('button'); del.type = 'button'; del.className = 'btn ghost small photo-del'; del.dataset.url = data.delete; del.textContent = 'Remove';
           foot.append(sp, del); box.append(pic, foot); document.getElementById('extra-photos').append(box);
-          t.value = ''; d.value = '';
+          t.value = ''; d.value = ''; bumpPhotos(1);
         }
       });
       document.addEventListener('click', async (e) => {
         const b = e.target.closest('.photo-del'); if (!b) return;
         const res = await fetch(b.dataset.url, { method: 'DELETE', headers: { 'X-CSRF-TOKEN': form.querySelector('[name=_token]').value, Accept: 'application/json' } });
-        if (res.ok) b.closest('.slot').remove(); else msg.textContent = 'Could not remove the photo.';
+        if (res.ok) { b.closest('.slot').remove(); bumpPhotos(-1); } else msg.textContent = 'Could not remove the photo.';
       });
     })();
   </script>

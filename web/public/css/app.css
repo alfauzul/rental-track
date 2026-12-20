@@ -861,3 +861,36 @@ a.card.stat { color: inherit; text-decoration: none; } a.card.stat:hover { box-s
 .photo-pick { display: flex; flex-wrap: wrap; gap: 10px; }
 .photo-keep { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
 .photo-keep img { width: 120px; height: 90px; border-radius: 10px; object-fit: cover; }
+
+/* Collapsible report sections (update-60) */
+.fold-head { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; padding: 4px 0; margin: -4px 0; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.fold-head h2 { margin: 0; }
+.fold-head small { font-weight: 600; font-size: 13px; color: var(--muted); white-space: nowrap; }
+.fold-head .chev { margin-left: auto; flex: none; width: 10px; height: 10px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(45deg); transition: transform .15s; margin-right: 4px; }
+.fold.open .fold-head .chev { transform: rotate(-135deg); }
+.fold-head:focus-visible { outline: 2px solid var(--brand); outline-offset: 4px; border-radius: 6px; }
+.fold:not(.open) > .fold-body, .fold:not(.open) > .cl-head .cl-all { display: none; }
+.fold > .fold-body { display: flex; flex-direction: column; gap: 14px; }
+.fold .cl-head .fold-head { margin-right: auto; }
+.fold.all-done .cl-count { color: #1e6b34; }
+.fold.all-done .cl-count::after { content: ' ✓'; }
+[data-theme="dark"] .fold.all-done .cl-count { color: #8fdba5; }
+.report-form .fold:not(.open) { gap: 0; }
+.report-fold { margin-top: 14px; }
+dialog.done-pop { text-align: center; }
+dialog.done-pop[open] { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.done-tick { width: 56px; height: 56px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 30px; font-weight: 700; background: #e6f4ea; color: #1e6b34; }
+[data-theme="dark"] .done-tick { background: #173323; color: #8fdba5; }
+.done-actions { display: flex; gap: 10px; justify-content: center; margin-top: 6px; }
+/* Waiting for RI / PDI (update-60) */
+.wait-panel { margin-bottom: 14px; }
+.wait-panel h2 { margin: 0; }
+.wait-list { list-style: none; margin: 0; padding: 0; display: grid; }
+.wait-list li { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line-soft, #eef1f5); }
+.wait-list li:last-child { border-bottom: 0; }
+.wait-list li > a:first-child { color: inherit; text-decoration: none; min-width: 0; }
+.wait-list li > a:first-child small { display: block; color: var(--muted); font-size: 12px; }
+.wait-why { margin-left: auto; font-size: 13px; text-align: right; }
+.wait-links { display: flex; flex-wrap: wrap; gap: 10px; }
+.wait-links b { margin-left: 6px; }
+.tab-wait { margin-left: 6px; font-size: 11px; }

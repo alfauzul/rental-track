@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * Which machines can take a new rental for a period: rental ready first, then in service
- * (open workshop task), then on rental (booked on a confirmed job in the period),
+ * (open workshop task, or between DEMOB and a fresh PDI: see Readiness), then on rental (booked on a confirmed job in the period),
  * each with the bookings that block it and the day it is free again.
  */
 class Availability
@@ -50,6 +50,8 @@ class Availability
             ->orderBy('start_date')->get()->groupBy('machine_id');
         $openService = DB::table('service_tasks')->whereIn('machine_id', $ids)->whereNull('deleted_at')->where('done', false)
             ->pluck('machine_id')->flip();
+        // DEMOB -> RI -> PDI -> ready (zul 20 Dec): machines between those steps are In service (still bookable).
+        $stages = Readiness::stages($ids);
         // A machine on rent today but back before the new start date is still ready for the period; say so.
         $onRentNow = RentalJob::live()->where('status', 'confirmed')->whereIn('machine_id', $ids)
             ->where('start_date', '<=', today()->toDateString())->where('end_date', '>=', today()->toDateString())
@@ -60,7 +62,7 @@ class Availability
             ->where('start_date', '>', $end->toDateString())->orderBy('start_date')->get()->unique('machine_id')->keyBy('machine_id');
         $order = array_flip(array_keys(self::STATES));
 
-        return $machines->map(function (Machine $m) use ($jobs, $openService, $onRentNow, $next) {
+        return $machines->map(function (Machine $m) use ($jobs, $openService, $onRentNow, $next, $stages) {
             $booked = $jobs->get($m->id, collect());
             $due = $m->serviceDue;
             $note = null;
@@ -69,6 +71,12 @@ class Availability
             } elseif ($openService->has($m->id)) {
                 $state = 'service';
                 $note = 'Open workshop task';
+            } elseif (($stage = $stages[$m->id] ?? null) && $stage->stage !== 'pm') {
+                $state = 'service';
+                $note = $stage->note;
+            } elseif ($stage) {
+                // Inspections done, PM overdue: the PM note below says since when.
+                $state = 'service';
             } else {
                 $state = 'ready';
                 $notes = [];

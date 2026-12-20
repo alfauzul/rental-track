@@ -1,0 +1,103 @@
+<?php
+
+namespace App\Support;
+
+use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * From DEMOB to Rental ready (zul 20 Dec). Own fleet only (cross rent machines are not inspected by us).
+ *
+ *   DEMOB done            -> In service, waiting for the receiving inspection (RI)
+ *   RI completed          -> In service, waiting for the pre-delivery inspection (PDI)
+ *   PDI completed         -> Rental ready, unless a PM is overdue (then In service until the PM is done)
+ *   PDI older than 7 days -> In service again, waiting for a new PDI
+ *
+ * A machine whose last done movement is a MOB is out on site, so none of this applies until it comes back.
+ * A machine never demobbed in the app (e.g. new to the fleet) only needs a PDI from the last 7 days.
+ */
+class Readiness
+{
+    public const PDI_VALID_DAYS = 7;
+
+    public const STAGES = [
+        'ri' => 'Waiting for receiving inspection',
+        'pdi' => 'Waiting for pre-delivery inspection',
+        'pdi_old' => 'PDI older than 7 days, waiting for a new PDI',
+        'pm' => 'Waiting for scheduled maintenance (PM overdue)',
+    ];
+
+    /**
+     * Machines that are not rental ready yet, for the given machine ids.
+     *
+     * @return array<int, object{stage: string, note: string, since: ?CarbonImmutable}>
+     */
+    public static function stages(iterable $ids): array
+    {
+        $ids = collect($ids)->values();
+        if ($ids->isEmpty()) {
+            return [];
+        }
+        $own = DB::table('machines')->whereIn('id', $ids)->where('ownership', 'own_fleet')->pluck('id');
+        if ($own->isEmpty()) {
+            return [];
+        }
+        $lastMove = fn (string $kind) => DB::table('movements')->whereIn('machine_id', $own)->whereNull('deleted_at')
+            ->where('kind', $kind)->where('status', 'done')->whereNotNull('done_at')
+            ->groupBy('machine_id')->selectRaw('machine_id, max(done_at) at')->pluck('at', 'machine_id');
+        $lastReport = fn (string $kind) => DB::table('inspection_reports')->whereIn('machine_id', $own)->whereNull('deleted_at')
+            ->where('kind', $kind)->where('status', 'completed')
+            ->groupBy('machine_id')->selectRaw('machine_id, max(report_date) at')->pluck('at', 'machine_id');
+        $demob = $lastMove('demob');
+        $mob = $lastMove('mob');
+        $ri = $lastReport('receiving');
+        $pdi = $lastReport('pdi');
+        $overdue = DB::table('machine_service_due')->whereIn('machine_id', $own)->where('overdue', 1)->pluck('machine_id')->flip();
+
+        $day = fn ($v) => $v ? CarbonImmutable::parse($v)->startOfDay() : null;
+        $today = CarbonImmutable::today();
+        $out = [];
+        foreach ($own as $id) {
+            $d = $day($demob[$id] ?? null);
+            $m = $day($mob[$id] ?? null);
+            // Out on site: mobbed after its last demob (or mobbed and never demobbed).
+            if ($m && (! $d || ($mob[$id] > $demob[$id]))) {
+                continue;
+            }
+            $r = $day($ri[$id] ?? null);
+            $p = $day($pdi[$id] ?? null);
+            if ($d && (! $r || $r->lt($d))) {
+                $out[$id] = self::stage('ri', $d);
+
+                continue;
+            }
+            $from = $d ? $d->max($r) : null;
+            if (! $p || ($from && $p->lt($from))) {
+                $out[$id] = self::stage('pdi', $from);
+
+                continue;
+            }
+            if ($p->diffInDays($today) > self::PDI_VALID_DAYS) {
+                $out[$id] = self::stage('pdi_old', $p->addDays(self::PDI_VALID_DAYS + 1));
+
+                continue;
+            }
+            if ($overdue->has($id)) {
+                $out[$id] = self::stage('pm', null);
+            }
+        }
+
+        return $out;
+    }
+
+    /** One machine: its stage, or null when it is rental ready (or out on site, or not ours). */
+    public static function of(int $machineId): ?object
+    {
+        return self::stages([$machineId])[$machineId] ?? null;
+    }
+
+    private static function stage(string $stage, ?CarbonImmutable $since): object
+    {
+        return (object) ['stage' => $stage, 'note' => self::STAGES[$stage], 'since' => $since];
+    }
+}

@@ -12,6 +12,20 @@
   </x-page-header>
   <div class="section lift">
     <x-flash />
+    @if (session('completed'))
+      {{-- Completed: a popup instead of a page message (zul 20 Dec). --}}
+      <dialog class="sheet done-pop" id="done-pop" aria-labelledby="done-title">
+        <div class="done-tick" aria-hidden="true">✓</div>
+        <h2 id="done-title">Report completed</h2>
+        <p style="margin:0"><strong>{{ $report->machineName() }}</strong> {{ $report->workName() }} is completed by {{ $report->inspected_by_name ?: auth()->user()->name }}.</p>
+        <p class="muted" style="margin:0">{{ $report->report_no }} · the PDF is ready and the team has been notified.</p>
+        <div class="done-actions">
+          @if ($report->pdf_url)<a href="{{ $report->pdf_url }}" class="btn ghost" target="_blank" rel="noopener">Open PDF</a>@endif
+          <button class="btn" type="button" onclick="this.closest('dialog').close()">OK</button>
+        </div>
+      </dialog>
+      <script>document.getElementById('done-pop').showModal();</script>
+    @endif
     @if ($report->isDraft())<p class="notice warn">Draft: not completed yet{{ $report->updated_at ? ' (last saved '.$report->updated_at->format('j M, g:i A').')' : '' }}.</p>@endif
     <div class="grid-2">
       <div class="panel">
@@ -30,16 +44,12 @@
           <dt>Inspected by</dt><dd>{{ $report->inspected_by_name ?: '–' }}</dd>
           @if ($report->checked_by_name)<dt>Checked by</dt><dd>{{ $report->checked_by_name }}</dd>@endif
         </dl>
-        @if ($report->remarks)<h2 style="margin-top:12px">Remarks</h2><p class="pre">{{ $report->remarks }}</p>@endif
-        @if ($report->damage_notes)<h2 style="margin-top:12px">Scratch / dents / damage</h2><p class="pre">{{ $report->damage_notes }}</p>@endif
       </div>
       <div class="panel">
         <h2>General checks</h2>
         @if ($report->general_checks)
           <dl class="facts">@foreach ($report->general_checks as $item => $ans)<dt>{{ $item }}</dt><dd><span @class(['chip', 'green' => $ans === 'Yes', 'red' => $ans === 'No'])>{{ is_scalar($ans) ? $ans : json_encode($ans) }}</span></dd>@endforeach</dl>
         @else<p class="muted" style="margin:0">None recorded.</p>@endif
-        <h2 style="margin-top:12px">Parts replaced</h2>
-        @if ($parts->isNotEmpty())<ul class="plain-list">@foreach ($parts as $p)<li>{{ $p }}</li>@endforeach</ul>@else<p class="muted" style="margin:0">None.</p>@endif
         @if ($report->inspected_signature_url || $report->checked_signature_url)
           <h2 style="margin-top:12px">Signatures</h2>
           <div class="sigs">
@@ -49,42 +59,63 @@
         @endif
       </div>
     </div>
-    @if ($sections)
-      <div class="panel" style="margin-top:14px">
-        <h2>Checklist</h2>
-        @php
-          $level = Checklists::level($report->kind, $report->inspection_type, $report->machine_type);
-          $mark = ['pass' => ['✓', 'green'], 'fail' => ['✕', 'red'], 'na' => ['NA', 'grey']];
-        @endphp
-        <div class="cl-view">
-          @foreach ($sections as $section => $items)
-            <h3 class="cl-group">{{ Checklists::SECTIONS[$section] }}</h3>
-            @php $group = null; @endphp
-            @foreach ($items as $it)
-              @php $a = $answers[$section][$it['key']] ?? ($it['legacy'] ? ($answers[$section][$it['legacy']] ?? null) : null); @endphp
-              <div class="cl-line">
-                <span class="cl-no">{{ $it['no'] }}</span>
-                <span class="cl-label">@if ($it['group'])<small>{{ $it['group'] }}</small>@endif{{ $it['label'] }}
-                  @if ($it['type'] === 'battery' && $batteries->isNotEmpty())<small>{{ $batteries->map(fn ($v, $k) => $k.': '.$v.' V')->implode(' · ') }}{{ isset($answers['pre_operational'][Checklists::CCA_KEY]) ? ' · CCA '.$answers['pre_operational'][Checklists::CCA_KEY]['value'] : '' }}</small>@endif
-                </span>
-                @if ($a && $a['result'])<span class="chip {{ $mark[$a['result']][1] }}">{{ $mark[$a['result']][0] }}</span>
-                @elseif ($a && $a['value'])<span class="chip">{{ $a['value'] }}</span>
-                @else<span class="muted">–</span>@endif
-              </div>
+    {{-- Sections open and close with a tap on the heading (zul 20 Dec). --}}
+    @php
+      $level = Checklists::level($report->kind, $report->inspection_type, $report->machine_type);
+      $mark = ['pass' => ['✓', 'green'], 'fail' => ['✕', 'red'], 'na' => ['NA', 'grey']];
+    @endphp
+    @foreach ($sections as $section => $items)
+      @php
+        $got = collect($items)->map(fn ($it) => $answers[$section][$it['key']] ?? ($it['legacy'] ? ($answers[$section][$it['legacy']] ?? null) : null));
+        $fails = $got->filter(fn ($a) => ($a['result'] ?? null) === 'fail')->count();
+        $done = $got->filter(fn ($a) => $a && ($a['result'] || $a['value']))->count();
+      @endphp
+      <div class="panel fold report-fold" data-fold="{{ $section }}">
+        <button type="button" class="fold-head" aria-expanded="false"><h2>{{ Checklists::SECTIONS[$section] }}</h2>
+          <small>{{ $done }} / {{ count($items) }}@if ($fails) · <span class="due-text">{{ $fails }} ✕</span>@endif</small><span class="chev" aria-hidden="true"></span></button>
+        <div class="fold-body cl-view">
+          @foreach ($items as $k => $it)
+            @php $a = $got[$k]; @endphp
+            <div class="cl-line">
+              <span class="cl-no">{{ $it['no'] }}</span>
+              <span class="cl-label">@if ($it['group'])<small>{{ $it['group'] }}</small>@endif{{ $it['label'] }}
+                @if ($it['type'] === 'battery' && $batteries->isNotEmpty())<small>{{ $batteries->map(fn ($v, $k) => $k.': '.$v.' V')->implode(' · ') }}{{ isset($answers['pre_operational'][Checklists::CCA_KEY]) ? ' · CCA '.$answers['pre_operational'][Checklists::CCA_KEY]['value'] : '' }}</small>@endif
+              </span>
+              @if ($a && $a['result'])<span class="chip {{ $mark[$a['result']][1] }}">{{ $mark[$a['result']][0] }}</span>
+              @elseif ($a && $a['value'])<span class="chip">{{ $a['value'] }}</span>
+              @else<span class="muted">–</span>@endif
+            </div>
+          @endforeach
+        </div>
+      </div>
+    @endforeach
+    <div class="panel fold report-fold" data-fold="photos">
+      <button type="button" class="fold-head" aria-expanded="false"><h2>Photos</h2><small>{{ $report->photos->count() ?: 'None' }}</small><span class="chev" aria-hidden="true"></span></button>
+      <div class="fold-body">
+        @if ($report->photos->isNotEmpty())
+          <div class="photo-grid">
+            @foreach ($report->photos as $ph)
+              <a href="{{ $ph->url() }}" target="_blank" rel="noopener"><img src="{{ $ph->url() }}" alt="{{ $ph->title ?? 'Photo '.$ph->slot }}" loading="lazy"><span>{{ $ph->title ?? (Checklists::PHOTOS[$report->machine_type][$ph->slot][1] ?? $ph->slot) }}</span></a>
             @endforeach
-          @endforeach
-        </div>
+          </div>
+        @else<p class="muted" style="margin:0">No photos.</p>@endif
       </div>
-    @endif
-    @if ($report->photos->isNotEmpty())
-      <div class="panel" style="margin-top:14px">
-        <h2>Photos <small class="muted">{{ $report->photos->count() }}</small></h2>
-        <div class="photo-grid">
-          @foreach ($report->photos as $ph)
-            <a href="{{ $ph->url() }}" target="_blank" rel="noopener"><img src="{{ $ph->url() }}" alt="{{ $ph->title ?? 'Photo '.$ph->slot }}" loading="lazy"><span>{{ $ph->title ?? (Checklists::PHOTOS[$report->machine_type][$ph->slot][1] ?? $ph->slot) }}</span></a>
-          @endforeach
-        </div>
+    </div>
+    <div class="panel fold report-fold" data-fold="findings">
+      @php $findings = array_filter([$parts->isNotEmpty() ? $parts->count().' part'.($parts->count() > 1 ? 's' : '') : null, $report->damage_notes ? 'damage noted' : null, $report->remarks ? 'remarks' : null]); @endphp
+      <button type="button" class="fold-head" aria-expanded="false"><h2>Findings</h2><small>{{ $findings ? implode(' · ', $findings) : 'None' }}</small><span class="chev" aria-hidden="true"></span></button>
+      <div class="fold-body">
+        <div><h3 class="cl-group" style="margin-top:0">Scratch / dents / damage</h3>@if ($report->damage_notes)<p class="pre" style="margin:0">{{ $report->damage_notes }}</p>@else<p class="muted" style="margin:0">None.</p>@endif</div>
+        <div><h3 class="cl-group" style="margin-top:0">Remarks</h3>@if ($report->remarks)<p class="pre" style="margin:0">{{ $report->remarks }}</p>@else<p class="muted" style="margin:0">None.</p>@endif</div>
+        <div><h3 class="cl-group" style="margin-top:0">Parts replaced</h3>@if ($parts->isNotEmpty())<ul class="plain-list">@foreach ($parts as $p)<li>{{ $p }}</li>@endforeach</ul>@else<p class="muted" style="margin:0">None.</p>@endif</div>
       </div>
-    @endif
+    </div>
   </div>
+  <script>
+    document.querySelectorAll('.fold-head').forEach((h) => h.addEventListener('click', () => {
+      const f = h.closest('.fold'), open = !f.classList.contains('open');
+      f.classList.toggle('open', open);
+      h.setAttribute('aria-expanded', open ? 'true' : 'false');
+    }));
+  </script>
 @endsection

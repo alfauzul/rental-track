@@ -10,6 +10,18 @@
     <a class="card stat" href="{{ route('service.due') }}"><span>PM overdue</span><strong>{{ $overdue }}</strong><em>Own fleet</em></a>
     <a class="card stat" href="{{ route('service.due', ['tab' => 'soon']) }}"><span>PM due in 30 days</span><strong>{{ $soon }}</strong><em>Own fleet</em></a>
   </section>
+  @if ($waiting['receiving']->isNotEmpty() || $waiting['pdi']->isNotEmpty())
+    <div class="section">
+      <div class="panel wait-panel">
+        <h2>Waiting for inspection</h2>
+        <p class="muted" style="margin:0">After DEMOB a machine is In service until its receiving inspection and pre-delivery inspection are completed.</p>
+        <div class="wait-links">
+          <a class="btn ghost" href="{{ route('service.reports', ['kind' => 'receiving']) }}">Receiving inspection <b>{{ $waiting['receiving']->count() }}</b></a>
+          <a class="btn ghost" href="{{ route('service.reports', ['kind' => 'pdi']) }}">Pre-delivery inspection <b>{{ $waiting['pdi']->count() }}</b></a>
+        </div>
+      </div>
+    </div>
+  @endif
   <div class="section">
     <div class="panel">
       <div class="tiles">

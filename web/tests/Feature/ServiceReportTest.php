@@ -122,6 +122,7 @@ class ServiceReportTest extends TestCase
         Storage::fake('local');
         $this->driveOn();
         $svc = $this->person('service');
+        $other = $this->person('service');
         $m = $this->machine('boom_lift');
         $interval = 'Semi-Annually / Every 500 Hours';
 
@@ -168,7 +169,15 @@ class ServiceReportTest extends TestCase
         $this->assertStringStartsWith('https://drive.google.com/file/d/FILE', $r->pdf_url);
         Storage::disk('local')->assertExists('reports/'.$r->report_no.'.pdf');
         $this->assertStringStartsWith('%PDF', Storage::disk('local')->get('reports/'.$r->report_no.'.pdf'));
-        $this->actingAs($svc)->get("/service/reports/{$r->id}")->assertSee('Open PDF')->assertSee('Checklist')->assertSee('Grease Platform Overload');
+        $this->actingAs($svc)->get("/service/reports/{$r->id}")->assertSee('Open PDF')->assertSee('Pre-operational')->assertSee('Grease Platform Overload')
+            ->assertSee('fold-head', false);
+        // Popup after Complete; others with service access are notified "<unit> Semi-annual service is completed by Saiful".
+        $this->actingAs($svc)->withSession(['completed' => $r->report_no])->get("/service/reports/{$r->id}")->assertSee('done-pop', false)
+            ->assertSee('Semi-annual service is completed by Saiful');
+        $this->assertDatabaseHas('user_notifications', ['staff_id' => $other->id, 'type' => 'report_completed', 'title' => $m->unit_id.' Semi-annual service is completed by Saiful']);
+        // Complete sent again (double tap / Back): back to the report, not an error page.
+        $this->actingAs($svc)->put("/service/reports/{$r->id}", ['kind' => 'pm', 'report_date' => now()->format('Y-m-d\TH:i'), 'inspected_by_name' => 'Saiful', 'action' => 'complete'])
+            ->assertRedirect("/service/reports/{$r->id}")->assertSessionHas('completed', $r->report_no);
         $res = $this->actingAs($svc)->get("/service/reports/{$r->id}/pdf");
         $res->assertOk()->assertHeader('Content-Type', 'application/pdf');
 
