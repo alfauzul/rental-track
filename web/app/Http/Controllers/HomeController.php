@@ -4,6 +4,8 @@ namespace App\Http\Controllers;
 
 use App\Billing\Billing;
 use App\Support\Access;
+use App\Support\Shortcuts;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
 class HomeController extends Controller
@@ -27,7 +29,32 @@ class HomeController extends Controller
         return view('pages.home', [
             'fleet' => $fleet ?? (object) ['own_fleet' => 0, 'rental_ready' => 0, 'on_rent' => 0, 'in_service' => 0],
             'today' => $today ?? (object) ['invoices_due' => 0, 'mobs_today' => 0, 'demobs_today' => 0],
+            'favourites' => Shortcuts::favouritesFor(auth()->user()),
         ]);
+    }
+
+    /** Pick and order your own "My favourites" tiles (update-63). */
+    public function favourites()
+    {
+        $staff = auth()->user();
+        $choices = Shortcuts::choices($staff);
+        $chosen = array_values(array_filter(Shortcuts::keysFor($staff), fn ($k) => isset($choices[$k])));
+
+        return view('pages.favourites', ['choices' => $choices, 'chosen' => $chosen, 'max' => Shortcuts::MAX]);
+    }
+
+    public function saveFavourites(Request $request)
+    {
+        $staff = auth()->user();
+        if ($request->boolean('reset')) {
+            $staff->forceFill(['home_favourites' => null])->save();
+
+            return redirect()->route('home')->with('status', 'My favourites are back to the standard set.');
+        }
+        $keys = Shortcuts::clean($staff, (array) $request->input('keys', []));
+        $staff->forceFill(['home_favourites' => json_encode($keys)])->save();
+
+        return redirect()->route('home')->with('status', 'My favourites saved.');
     }
 
     public function services()
