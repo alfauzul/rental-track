@@ -45,11 +45,15 @@
           @if ($report->checked_by_name)<dt>Checked by</dt><dd>{{ $report->checked_by_name }}</dd>@endif
         </dl>
       </div>
-      <div class="panel">
-        <h2>General checks</h2>
+      <div class="panel fold" data-fold="general">
+        @php $gc = (array) $report->general_checks; $gNo = count(array_filter($gc, fn ($a) => $a === 'No')); @endphp
+        <button type="button" class="fold-head" aria-expanded="false"><h2>General checks</h2>
+          <small>{{ $gc ? count($gc).' answered' : 'None' }}@if ($gNo) · <span class="due-text">{{ $gNo }} No</span>@endif</small><span class="chev" aria-hidden="true"></span></button>
+        <div class="fold-body">
         @if ($report->general_checks)
           <dl class="facts">@foreach ($report->general_checks as $item => $ans)<dt>{{ $item }}</dt><dd><span @class(['chip', 'green' => $ans === 'Yes', 'red' => $ans === 'No'])>{{ is_scalar($ans) ? $ans : json_encode($ans) }}</span></dd>@endforeach</dl>
         @else<p class="muted" style="margin:0">None recorded.</p>@endif
+        </div>
         @if ($report->inspected_signature_url || $report->checked_signature_url)
           <h2 style="margin-top:12px">Signatures</h2>
           <div class="sigs">

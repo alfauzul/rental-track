@@ -94,9 +94,9 @@
         </div>
       </div>
 
-      <div class="panel">
-        <div class="cl-head"><h2>General checks</h2></div>
-        <div class="check-list">
+      <div class="panel fold" data-fold="general">
+        <button type="button" class="fold-head" aria-expanded="false"><h2>General checks</h2><small class="cl-count" id="general-count"></small><span class="chev" aria-hidden="true"></span></button>
+        <div class="fold-body check-list">
           @foreach (ServiceController::GENERAL_CHECKS as $i => $c)
             <div class="check-row"><span>{{ $c }}</span>
               <div class="owner-toggle small">
@@ -243,6 +243,10 @@
           s.classList.toggle('all-done', a > 0 && d === a);
           if (!s.hidden) { done += d; all += a; }
         });
+        const gen = document.querySelector('[data-fold="general"]'), gAll = gen.querySelectorAll('.check-row').length,
+          gDone = gen.querySelectorAll('.check-row input:checked').length;
+        document.getElementById('general-count').textContent = gDone + ' / ' + gAll;
+        gen.classList.toggle('all-done', gDone === gAll);
         document.getElementById('cl-progress').textContent = all ? done + ' / ' + all + ' done' : '';
       };
 
@@ -303,7 +307,7 @@
       form.querySelectorAll('[name=client_type], [name=power_type]').forEach((r) => r.addEventListener('change', pickType));
       interval?.addEventListener('change', refresh);
       interval?.addEventListener('input', refresh);
-      form.addEventListener('change', (e) => { if (e.target.matches('[data-item] input')) refresh(); });
+      form.addEventListener('change', (e) => { if (e.target.matches('[data-item] input, .check-row input')) refresh(); });
 
       document.querySelectorAll('.cl-all').forEach((b) => b.addEventListener('click', () => {
         b.closest('.cl-section').querySelectorAll('.cl-row:not([hidden]) [data-item]').forEach((g) => {
@@ -363,6 +367,7 @@
       // Complete was refused: open the sections that still have items to answer.
       @if (session('error'))
         active()?.querySelectorAll('.cl-section:not([hidden]):not(.all-done)').forEach((s) => setFold(s.dataset.fold, true));
+        if (!document.querySelector('[data-fold="general"]').classList.contains('all-done')) setFold('general', true);
       @endif
 
       // Save draft / Complete: the buttons wait while the report is being saved (Complete also makes the PDF), so it
