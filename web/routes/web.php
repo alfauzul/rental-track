@@ -97,6 +97,7 @@ Route::middleware('auth')->group(function () {
         Route::delete('/rental/{job}', [RentalController::class, 'destroy'])->middleware('module:rental,edit')->name('rental.destroy');
         Route::post('/rental/{job}/remarks', [RentalController::class, 'remark'])->name('rental.remark');
         Route::put('/rental/{job}/remarks/{remark}', [RentalController::class, 'updateRemark'])->name('rental.remark.update');
+        Route::put('/rental/{job}/site', [RentalController::class, 'updateSite'])->name('rental.site');
         Route::post('/rental/{job}/dates', [RentalController::class, 'changeDates'])->name('rental.dates');
         Route::get('/rental/{job}/swap', [RentalController::class, 'swapForm'])->middleware('module:rental,edit')->name('rental.swap');
         Route::post('/rental/{job}/swap', [RentalController::class, 'swap'])->middleware('module:rental,edit')->name('rental.swap.store');

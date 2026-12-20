@@ -182,6 +182,8 @@ CREATE TABLE rental_jobs (
   site_lng         DOUBLE,
   site_pic_name    VARCHAR(255),
   site_pic_phone   VARCHAR(255),
+  site_updated_by  VARCHAR(255),             -- set when someone other than the sales PIC updates the site (update-60)
+  site_updated_at  DATETIME,
   remarks          TEXT,
   mmhe_project     VARCHAR(255),
   replaced_job_id  BIGINT UNSIGNED,          -- machine swap: the job (broken-down machine) this job replaces
