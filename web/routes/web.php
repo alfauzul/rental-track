@@ -201,6 +201,21 @@ Route::middleware('auth')->group(function () {
             Route::post('/rates/delete', [\App\Http\Controllers\AnalysisController::class, 'deleteRate'])->name('rates.delete');
         });
     });
+    // HR (update-64): leave, time off, timesheet, attendance. Who may use it is in App\Hr\Hr (hr_profiles), checked in the controllers.
+    Route::controller(\App\Http\Controllers\HrController::class)->prefix('hr')->group(function () {
+        Route::get('/', 'page')->defaults('page', 'today')->name('hr');
+        Route::get('/leave', 'page')->defaults('page', 'lv')->name('hr.leave');
+        Route::get('/time-off', 'page')->defaults('page', 'to')->name('hr.timeoff');
+        Route::get('/timesheet', 'page')->defaults('page', 'ts')->name('hr.timesheet');
+        Route::get('/attendance', 'page')->defaults('page', 'att')->name('hr.attendance');
+        Route::get('/approvals', 'page')->defaults('page', 'ap')->name('hr.approvals');
+        Route::get('/admin', 'page')->defaults('page', 'adm')->name('hr.admin');
+        Route::get('/photo/{staff}', 'photo')->whereNumber('staff')->name('hr.photo');
+        Route::get('/selfie/{id}/{side}', 'selfie')->whereNumber('id')->whereIn('side', ['in', 'out'])->name('hr.selfie');
+        Route::get('/leave/{id}/attachment', 'attachment')->whereNumber('id')->name('hr.attachment');
+    });
+    Route::match(['get', 'post'], '/hr/api/{action}', [\App\Http\Controllers\HrApiController::class, 'handle'])->name('hr.api');
+
     Route::get('/soon', fn () => app(HomeController::class)->soon())->name('soon');
 
     Route::middleware('can:admin')->group(function () {

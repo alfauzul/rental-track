@@ -74,6 +74,11 @@ class AccessController extends Controller
         if ($staff->is($request->user())) {
             return back()->with('error', 'You cannot remove yourself.');
         }
+        foreach (['hr_attendance', 'hr_leaves', 'hr_timeoffs', 'hr_timesheets', 'hr_leave_years'] as $t) {
+            if (DB::table($t)->where('user_id', $staff->id)->exists()) {
+                return back()->with('error', $staff->name.' has HR records (leave, timesheet or attendance), so the account is kept. Set it to inactive instead.');
+            }
+        }
         DB::table('password_reset_tokens')->where('email', $staff->email)->delete();
         $name = $staff->name;
         $staff->delete();

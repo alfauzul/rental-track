@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Hr\Hr;
 use App\Models\Staff;
 use Illuminate\Support\Facades\Route;
 
@@ -19,7 +20,7 @@ class Shortcuts
     private static array $allowed = [];
 
     /** What Home showed before favourites could be changed. */
-    public const DEFAULT = ['rental', 'mob', 'demob', 'service_call', 'invoice', 'schedule', 'service'];
+    public const DEFAULT = ['rental', 'mob', 'demob', 'service_call', 'invoice', 'schedule', 'service', 'hr'];
 
     /** group => key => [label, icon, route name or [route name, params] or null for "coming soon"] */
     public const GROUPS = [
@@ -45,6 +46,13 @@ class Shortcuts
             'payments' => ['Payments', 'pay', 'payments'],
             'back_charge' => ['Back Charge', 'back', 'back-charges'],
             'rental_rate' => ['Rental Rate', 'rate', 'rates'],
+        ],
+        'HR' => [
+            'hr' => ['HR', 'hr', 'hr'],
+            'hr_leave' => ['Leave', 'cal', 'hr.leave'],
+            'hr_timeoff' => ['Time Off', 'hourglass', 'hr.timeoff'],
+            'hr_timesheet' => ['Timesheet', 'clock', 'hr.timesheet'],
+            'hr_attendance' => ['Attendance', 'pin', 'hr.attendance'],
         ],
         'Master data' => [
             'fleet' => ['Fleet', 'fleet', 'fleet'],
@@ -115,6 +123,9 @@ class Shortcuts
     {
         $route = Route::getRoutes()->getByName($routeName);
         if (! $route) {
+            return false;
+        }
+        if (str_starts_with($route->uri(), 'hr') && ! Hr::isMember($staff)) {
             return false;
         }
         foreach ($route->gatherMiddleware() as $m) {

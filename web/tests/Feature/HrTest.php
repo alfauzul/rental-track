@@ -1,0 +1,271 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Hr\Hr;
+use App\Models\Staff;
+use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\File;
+use Tests\TestCase;
+
+class HrTest extends TestCase
+{
+    use DatabaseTransactions;
+
+    private Staff $worker;
+
+    private Staff $boss;
+
+    private Staff $hr;
+
+    private Staff $other;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Hr::flush();
+        $this->boss = $this->person('Boss', 'supervisor');
+        $this->hr = $this->person('Hana HR', 'admin');
+        $this->worker = $this->person('Wan Worker', 'staff', $this->boss->id);
+        $this->other = $this->person('Other', 'staff');
+    }
+
+    private function person(string $name, string $hrRole, ?int $sup = null, string $role = 'service'): Staff
+    {
+        $s = Staff::forceCreate(['name' => $name, 'email' => uniqid().'@equip-inc.com', 'role' => $role, 'active' => true]);
+        DB::table('hr_profiles')->insert(['staff_id' => $s->id, 'role' => $hrRole, 'work_type' => 'office', 'supervisor_id' => $sup, 'join_date' => '2018-01-01']);
+
+        return $s->fresh();
+    }
+
+    private function read(Staff $as, string $action, array $q = [])
+    {
+        return $this->actingAs($as)->getJson(route('hr.api', ['action' => $action] + $q));
+    }
+
+    private function send(Staff $as, string $action, array $data = [])
+    {
+        return $this->actingAs($as)->postJson(route('hr.api', $action), $data);
+    }
+
+    private function workday(): string
+    {
+        // A past weekday within the last 3 days (or today), and not a holiday.
+        $d = date('Y-m-d');
+        while (date('N', strtotime($d)) > 5) {
+            $d = date('Y-m-d', strtotime("$d -1 day"));
+        }
+        DB::table('hr_holidays')->where('hdate', $d)->delete();
+
+        return $d;
+    }
+
+    private function activity(string $d, float $h): array
+    {
+        return ['date' => $d, 'activity' => 'Misc', 'site' => 'iParc', 'owner' => 'Own', 'machine_id' => 'EB22', 'hours' => $h, 'description' => 'Work', 'location' => 'in_house'];
+    }
+
+    public function test_menu_bottom_bar_and_pages(): void
+    {
+        $this->actingAs($this->worker)->get('/')->assertOk()->assertSee(route('hr'), false);
+        $this->get('/hr')->assertOk()->assertSeeInOrder(['aria-label="HR"', 'Leave</a>', 'Time Off</a>', 'Dashboard</a>', 'Timesheet</a>', 'Attendance</a>'], false)
+            ->assertSee('<a href="'.route('home').'" aria-label="Back"', false);
+        foreach (['leave', 'time-off', 'timesheet', 'attendance'] as $p) {
+            $this->get("/hr/$p")->assertOk()->assertSee('<a href="'.route('hr').'" aria-label="Back"', false);
+        }
+        $this->get('/hr/approvals')->assertForbidden();
+        $this->get('/hr/admin')->assertForbidden();
+        $this->actingAs($this->boss)->get('/hr/approvals')->assertOk();
+        $this->get('/hr/admin')->assertForbidden();
+        $this->actingAs($this->hr)->get('/hr/admin')->assertOk();
+    }
+
+    public function test_people_outside_hr_and_rental_admins(): void
+    {
+        $outside = Staff::forceCreate(['name' => 'Client', 'email' => uniqid().'@x.com', 'role' => 'view_only', 'active' => true]);
+        $this->actingAs($outside)->get('/')->assertOk()->assertDontSee(route('hr').'"', false);
+        $this->get('/services')->assertOk()->assertDontSee(route('hr.leave'), false);
+        $this->get('/hr')->assertForbidden();
+        $this->read($outside, 'me')->assertForbidden();
+
+        // A Rental Track admin is an ordinary staff member in HR until HR says otherwise.
+        $admin = Staff::forceCreate(['name' => 'Rental admin', 'email' => uniqid().'@x.com', 'role' => 'admin', 'active' => true]);
+        $this->actingAs($admin)->get('/hr')->assertOk();
+        $this->read($admin, 'users_list')->assertForbidden();
+    }
+
+    public function test_leave_request_approval_and_privacy(): void
+    {
+        $y = (int) date('Y') + 1; // next year, so this does not depend on today's date
+        $file = UploadedFile::fake()->image('mc.jpg');
+        $this->actingAs($this->worker)->post(route('hr.api', 'leave_add'), ['type' => 'medical', 'start_date' => "$y-03-02", 'end_date' => "$y-03-03", 'days' => 2, 'attachment' => $file], ['Accept' => 'application/json'])
+            ->assertOk();
+        $id = DB::table('hr_leaves')->where('user_id', $this->worker->id)->value('id');
+        $this->assertSame(1, DB::table('user_notifications')->where('staff_id', $this->boss->id)->where('type', 'hr_request')->count());
+        $this->send($this->worker, 'leave_add', ['type' => 'annual', 'start_date' => "$y-03-03", 'end_date' => "$y-03-04", 'days' => 2])->assertStatus(409);
+
+        // The medical certificate opens for the person, the supervisor and HR only.
+        $url = route('hr.attachment', $id);
+        $this->actingAs($this->worker)->get($url)->assertOk();
+        $this->actingAs($this->boss)->get($url)->assertOk();
+        $this->actingAs($this->hr)->get($url)->assertOk();
+        $this->actingAs($this->other)->get($url)->assertForbidden();
+        File::delete(storage_path('app/hr/'.substr(DB::table('hr_leaves')->where('id', $id)->value('attachment'), 6)));
+
+        // Others see "other" instead of medical.
+        $this->read($this->other, 'team_cal', ['ym' => "$y-03"])->assertOk()->assertJsonPath('lv.0.type', 'other');
+        $this->read($this->hr, 'team_cal', ['ym' => "$y-03"])->assertJsonPath('lv.0.type', 'medical');
+
+        $this->send($this->worker, 'decide', ['kind' => 'lv', 'id' => $id, 'decision' => 'approved'])->assertForbidden();
+        $stranger = $this->person('Stranger', 'supervisor');
+        $this->send($stranger, 'decide', ['kind' => 'lv', 'id' => $id, 'decision' => 'approved'])->assertForbidden();
+        $this->read($stranger, 'pending')->assertOk()->assertJsonCount(0, 'lv');
+        $this->read($this->boss, 'pending')->assertJsonCount(1, 'lv')->assertJsonPath('lv.0.name', 'Wan Worker');
+        $this->send($this->boss, 'decide', ['kind' => 'lv', 'id' => $id, 'decision' => 'approved'])->assertOk();
+        $this->send($this->boss, 'decide', ['kind' => 'lv', 'id' => $id, 'decision' => 'rejected'])->assertStatus(409);
+        $this->assertSame(1, DB::table('user_notifications')->where('staff_id', $this->worker->id)->where('type', 'hr_decision')->count());
+        $this->send($this->worker, 'cancel', ['kind' => 'lv', 'id' => $id])->assertOk();
+        $this->assertSame('cancelled', DB::table('hr_leaves')->where('id', $id)->value('status'));
+    }
+
+    public function test_no_supervisor_means_hr_admins_are_told(): void
+    {
+        $y = (int) date('Y') + 1;
+        $this->send($this->other, 'leave_add', ['type' => 'annual', 'start_date' => "$y-04-01", 'end_date' => "$y-04-01", 'days' => 1])->assertOk();
+        $this->assertSame(1, DB::table('user_notifications')->where('staff_id', $this->hr->id)->where('type', 'hr_request')->count());
+        $this->assertSame(0, DB::table('user_notifications')->where('staff_id', $this->boss->id)->count());
+    }
+
+    public function test_leave_year_sums(): void
+    {
+        $this->assertSame([14, true], Hr::entitlement(null, 2026));
+        $this->assertSame([14, false], Hr::entitlement('2021-01-02', 2026));
+        $this->assertSame([18, false], Hr::entitlement('2021-01-01', 2026));
+        $this->assertSame([18, false], Hr::entitlement('2016-01-01', 2026));
+        $this->assertSame([21, false], Hr::entitlement('2015-12-31', 2026));
+
+        // 18 entitled (joined 2018) + 12 accumulated + 3 previous year, 7 taken: clears the 3, then 4 of accumulated.
+        $y = (int) date('Y');
+        DB::table('hr_leave_years')->insert(['user_id' => $this->worker->id, 'year' => $y, 'entitled' => 18, 'accumulated' => 12, 'prev' => 3]);
+        DB::table('hr_leaves')->insert(['user_id' => $this->worker->id, 'type' => 'annual', 'start_date' => "$y-02-02", 'end_date' => "$y-02-08", 'days' => 7, 'status' => 'approved']);
+        Hr::flush();
+        $l = Hr::leaveYear($this->worker->id, $y);
+        $this->assertEquals([33, 7, 26], [$l['total'], $l['used'], $l['balance']]);
+        $this->assertEquals(['P' => 0, 'A' => 6, 'E' => 9, 'all' => 15], $l['forfeit']);
+        $next = Hr::leaveYear($this->worker->id, $y + 1);
+        $this->assertEquals([2, 9], [$next['A'], $next['P']]);
+    }
+
+    public function test_every_eight_hours_of_time_off_becomes_a_day(): void
+    {
+        $y = (int) date('Y') + 1;
+        $off = fn (string $d, string $s, string $e, array $more = []) => $this->send($this->worker, 'timeoff_add', ['off_date' => "$y-$d", 'start_time' => $s, 'end_time' => $e] + $more);
+        $off('01-05', '09:00', '15:00')->assertOk();
+        $off('01-05', '14:00', '16:00')->assertStatus(409);
+        $off('01-06', '09:00', '18:00')->assertStatus(422);
+        $off('01-06', '09:00', '12:00')->assertStatus(409)->assertJson(['needs_confirm' => true, 'days' => 1, 'new_counter' => 1]);
+        $off('01-06', '09:00', '12:00', ['confirm' => 1])->assertOk();
+        DB::table('hr_timeoffs')->where('user_id', $this->worker->id)->update(['status' => 'approved']);
+        Hr::flush();
+        $this->assertEquals(1, Hr::leaveYear($this->worker->id, $y)['used']);
+        $this->assertEquals([['date' => "$y-01-06", 'type' => 'annual']], Hr::conversions($this->worker->id));
+    }
+
+    public function test_timesheet_day(): void
+    {
+        $d = $this->workday();
+        $this->send($this->worker, 'ts_submit', ['date' => $d])->assertStatus(422);
+        $this->send($this->worker, 'ts_item_save', $this->activity($d, 10))->assertOk();
+        $this->send($this->worker, 'ts_item_save', $this->activity($d, 15))->assertStatus(422);
+        $this->send($this->worker, 'ts_item_save', ['activity' => 'Nope'] + $this->activity($d, 1))->assertStatus(422);
+        $this->send($this->worker, 'ts_submit', ['date' => $d])->assertOk();
+        $this->send($this->worker, 'ts_item_save', $this->activity($d, 1))->assertStatus(409);
+        $this->send($this->worker, 'ts_recall', ['date' => $d])->assertOk();
+        $this->send($this->worker, 'ts_submit', ['date' => $d])->assertOk();
+
+        $this->read($this->boss, 'pending')->assertJsonPath('ts.0.n', 8)->assertJsonPath('ts.0.x15', 2);
+        $id = DB::table('hr_timesheets')->where('user_id', $this->worker->id)->value('id');
+        $this->send($this->boss, 'decide', ['kind' => 'ts', 'id' => $id, 'decision' => 'approved'])->assertOk();
+        [$y, $m] = explode('-', $d);
+        $row = collect($this->read($this->hr, 'report', ['y' => $y, 'm' => (int) $m])->json())->firstWhere('id', $this->worker->id);
+        $this->assertEquals([10, 8, 2, 0], [$row['total'], $row['n'], $row['x15'], $row['x2']]);
+
+        // Three days late needs "late creation", and is counted.
+        $old = date('Y-m-d', strtotime('-10 days'));
+        $this->send($this->worker, 'ts_item_save', $this->activity($old, 2))->assertStatus(422)->assertJson(['needs_late' => true]);
+        $this->send($this->worker, 'ts_item_save', ['late' => 1] + $this->activity($old, 2))->assertOk();
+        $this->read($this->worker, 'week', ['start' => $old])->assertOk()->assertJsonPath('late.year', 1);
+        $this->send($this->worker, 'ts_item_save', $this->activity(date('Y-m-d', strtotime('+1 day')), 2))->assertStatus(422);
+
+        // A locked month cannot be changed.
+        $this->send($this->hr, 'lock_set', ['ym' => substr($d, 0, 7), 'lock' => 1])->assertOk();
+        $this->send($this->hr, 'admin_ts_set', ['user_id' => $this->worker->id, 'work_date' => $d, 'status' => 'rejected'])->assertStatus(423);
+    }
+
+    public function test_overtime_split(): void
+    {
+        $w = Hr::workTime('office');
+        $this->assertEquals([8, 2, 0], Hr::split('2026-12-22', 10, $w, []));
+        $this->assertEquals([0, 5, 0], Hr::split('2026-12-20', 5, $w, []));
+        $this->assertEquals([0, 0, 5], Hr::split('2026-12-25', 5, $w, ['2026-12-25' => 'Christmas']));
+    }
+
+    public function test_clock_in_and_out_with_selfie(): void
+    {
+        $img = imagecreatetruecolor(320, 240);
+        ob_start();
+        imagejpeg($img);
+        $photo = 'data:image/jpeg;base64,'.base64_encode(ob_get_clean());
+        $this->send($this->worker, 'clock', ['dir' => 'out', 'photo' => $photo])->assertStatus(409);
+        $this->send($this->worker, 'clock', ['dir' => 'in', 'photo' => 'data:image/jpeg;base64,xxxx'])->assertStatus(422);
+        $this->send($this->worker, 'clock', ['dir' => 'in', 'photo' => $photo])->assertOk();
+        $this->send($this->worker, 'clock', ['dir' => 'in', 'photo' => $photo])->assertStatus(409);
+        $this->send($this->worker, 'clock', ['dir' => 'out', 'photo' => $photo])->assertOk();
+        $row = DB::table('hr_attendance')->where('user_id', $this->worker->id)->first();
+        $this->actingAs($this->boss)->get(route('hr.selfie', [$row->id, 'in']))->assertOk()->assertHeader('Content-Type', 'image/jpeg');
+        $this->actingAs($this->other)->get(route('hr.selfie', [$row->id, 'in']))->assertForbidden();
+        foreach ([$row->in_photo, $row->out_photo] as $ref) {
+            File::delete(storage_path('app/hr/'.substr($ref, 6)));
+        }
+    }
+
+    public function test_hr_admin_settings_and_staff(): void
+    {
+        $edit = ['id' => $this->other->id, 'short_name' => 'Oth', 'role' => 'staff', 'work_type' => 'workshop', 'supervisor_id' => $this->boss->id, 'join_date' => '2020-05-01', 'in_hr' => 1];
+        $this->send($this->boss, 'user_save', $edit)->assertForbidden();
+        $this->send($this->hr, 'user_save', $edit)->assertOk();
+        $this->assertSame($this->boss->id, Hr::value('SELECT supervisor_id FROM hr_people WHERE id=? AND name=?', [$this->other->id, 'Oth']));
+        $this->send($this->hr, 'user_save', ['id' => $this->hr->id, 'role' => 'staff'] + $edit)->assertStatus(422);
+        $this->send($this->hr, 'user_save', ['id' => $this->boss->id, 'supervisor_id' => ''] + $edit)->assertStatus(409);
+
+        $types = $this->read($this->hr, 'wt_get')->assertOk()->json('types');
+        $post = array_map(fn ($t) => ['code' => $t['work_type'], 'label' => $t['label'], 'days' => $t['days']], $types);
+        $this->send($this->hr, 'wt_set', ['types' => $post])->assertOk();
+        $this->assertSame($types, $this->read($this->hr, 'wt_get')->json('types'));
+        $this->send($this->hr, 'wt_set', ['types' => [$post[0]]])->assertStatus(409); // workshop is in use
+
+        foreach (['opt_list', 'audit_list', 'lock_list', 'checklist', 'users_list'] as $a) {
+            $this->read($this->hr, $a)->assertOk();
+        }
+        $this->send($this->hr, 'leave_set', ['user_id' => $this->other->id, 'year' => 2026, 'accumulated' => '5'])->assertOk();
+        $this->read($this->hr, 'summary', ['user_id' => $this->other->id, 'y' => 2026, 'm' => 12])->assertOk()->assertJsonPath('lb.A', 5);
+        $this->send($this->hr, 'opt_save', ['kind' => 'site', 'label' => 'New yard', 'ask' => 1])->assertOk();
+        $id = DB::table('hr_ts_options')->where('label', 'New yard')->value('id');
+        $this->send($this->hr, 'opt_move', ['id' => $id, 'dir' => -1])->assertOk();
+        $this->send($this->hr, 'opt_del', ['id' => $id])->assertOk();
+        $this->send($this->hr, 'mail_test', ['staff_id' => $this->worker->id])->assertOk()->assertJsonCount(1, 'sent_to');
+        $this->read($this->hr, 'lock_set')->assertStatus(405);
+    }
+
+    public function test_account_with_hr_records_is_kept(): void
+    {
+        DB::table('hr_leaves')->insert(['user_id' => $this->worker->id, 'type' => 'annual', 'start_date' => '2026-02-02', 'end_date' => '2026-02-02', 'days' => 1]);
+        $admin = Staff::forceCreate(['name' => 'Admin', 'email' => uniqid().'@x.com', 'role' => 'admin', 'active' => true]);
+        $this->actingAs($admin)->delete(route('team.destroy', $this->worker))->assertSessionHas('error');
+        $this->assertNotNull($this->worker->fresh());
+        $this->delete(route('team.destroy', $this->other))->assertSessionHas('status');
+        $this->assertNull(Staff::find($this->other->id));
+    }
+}

@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Hr\Hr;
 use App\Models\Machine;
 use App\Models\Staff;
 use Illuminate\Support\Facades\DB;
@@ -26,6 +27,9 @@ class Notify
         'service_call_new' => ['Service Call', 'Service call created', 'service'],
         'service_call_closed' => ['Service Call', 'Service call closed', 'service'],
         'report_completed' => ['PM reports', 'PM, PDI or receiving inspection completed', 'service'],
+        // HR (update-64): sent only to the person concerned, see App\Hr\Hr::tell().
+        'hr_request' => ['HR', 'Leave, time off or timesheet waiting for my approval', 'hr_boss'],
+        'hr_decision' => ['HR', 'My leave, time off or timesheet approved or rejected', 'hr'],
     ];
 
     /** Bell list entries older than this are cleared by the daily run. */
@@ -52,7 +56,11 @@ class Notify
     {
         $levels = Access::levelsFor($staff);
 
-        return array_keys(array_filter(self::TYPES, fn ($t) => ($levels[$t[2]] ?? 'none') !== 'none'));
+        return array_keys(array_filter(self::TYPES, fn ($t) => match ($t[2]) {
+            'hr' => Hr::isMember($staff),
+            'hr_boss' => Hr::isBoss($staff),
+            default => ($levels[$t[2]] ?? 'none') !== 'none',
+        }));
     }
 
     /** @return array<string> the kinds this person has switched off */
@@ -78,10 +86,24 @@ class Notify
             $people = Staff::where('active', true)->where('notify_enabled', true)
                 ->when($actor, fn ($q) => $q->where('id', '!=', $actor->id))->get()
                 ->filter(fn (Staff $s) => self::wants($s, $type));
-            if ($people->isEmpty()) {
+
+            return self::sendTo($people, $type, $title, $body, $url, $ref);
+        } catch (\Throwable $e) {
+            // A notification must never stop the work it is about.
+            Log::error('Notify '.$type.' failed: '.$e->getMessage());
+
+            return 0;
+        }
+    }
+
+    /** Tells exactly these people (already checked with wants()). @param iterable<Staff> $people */
+    public static function sendTo(iterable $people, string $type, string $title, ?string $body, ?string $url, ?string $ref = null): int
+    {
+        try {
+            $ids = collect($people)->pluck('id')->all();
+            if (! $ids) {
                 return 0;
             }
-            $ids = $people->pluck('id')->all();
             $now = now();
             DB::transaction(function () use ($ids, $type, $ref, $title, $body, $url, $now) {
                 if ($ref) {
