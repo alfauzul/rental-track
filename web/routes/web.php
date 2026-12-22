@@ -28,6 +28,9 @@ Route::middleware('auth')->group(function () {
 
     Route::get('/', [HomeController::class, 'home'])->name('home');
     Route::get('/services', [HomeController::class, 'services'])->name('services');
+    // Each person's own "My favourites" tiles on Home (update-63).
+    Route::get('/favourites', [HomeController::class, 'favourites'])->name('favourites');
+    Route::post('/favourites', [HomeController::class, 'saveFavourites'])->name('favourites.save');
     Route::get('/profile', [AccessController::class, 'profile'])->name('profile');
 
     // Notifications: bell list, own choices, devices with phone alerts (update-47).

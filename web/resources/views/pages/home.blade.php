@@ -1,11 +1,6 @@
 @extends('layouts.app')
 @php
   $pct = fn ($n, $total) => $total ? round($n / $total * 100).'%' : '';
-  $favourites = [
-    ['Rental', 'rental', route('rental')], ['MOB', 'mob', route('mob')], ['DEMOB', 'demob', route('demob')],
-    ['Service Call', 'call', route('service.calls')], ['Invoice', 'invoice', route('accounts')], ['Schedule', 'cal', route('schedule')],
-    ['Service', 'service', route('service')], ['More', 'more', route('services')],
-  ];
 @endphp
 
 @section('content')
@@ -31,11 +26,15 @@
   </section>
 
   <section class="section">
-    <h2>My favourites</h2>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+      <h2>My favourites</h2>
+      <a href="{{ route('favourites') }}" class="btn ghost small" aria-label="Edit my favourites"><x-icon name="pencil" :size="16" color="var(--brand-ink)" />&nbsp;Edit</a>
+    </div>
     <div class="tiles">
-      @foreach ($favourites as [$label, $icon, $href])
-        <a href="{{ $href }}" class="tile"><i><x-icon :name="$icon" /></i>{{ $label }}</a>
+      @foreach ($favourites as $t)
+        <a href="{{ $t['href'] }}" class="tile"><i><x-icon :name="$t['icon']" /></i>{{ $t['label'] }}</a>
       @endforeach
+      <a href="{{ route('services') }}" class="tile"><i><x-icon name="more" /></i>More</a>
     </div>
   </section>
 @endsection
