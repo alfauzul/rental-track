@@ -139,24 +139,49 @@
     @endif
 
     <div class="an-two">
-      <section class="panel" aria-label="By model">
-        <h2>By model</h2>
-        <div class="table-wrap flat">
-          <table class="jobs">
-            <thead><tr><th>Model</th><th class="num">Units</th><th class="num">Utilization</th><th class="num">Firmed (RM)</th><th class="num wide">Dollar util.</th></tr></thead>
-            <tbody>
-              @foreach (collect($a['models'])->sortByDesc('firmed') as $m)
-                <tr>
-                  <td class="nowrap">{{ $m['model'] }}@if (! $m['rate'])<small class="due-text">no End User rate</small>@endif</td>
-                  <td class="num">{{ $m['units'] }}</td>
-                  <td class="num">{{ $pct($m['available'] ? $m['rented'] / $m['available'] : null) }}</td>
-                  <td class="num">{{ number_format($m['firmed'], 0) }}</td>
-                  <td class="num wide">{{ $pct($m['potential'] ? $m['firmed'] / $m['potential'] : null) }}</td>
-                </tr>
-              @endforeach
-            </tbody>
-          </table>
+      <section class="panel" id="util-by" aria-label="Utilization by model or category">
+        <div class="an-head">
+          <h2>Utilization</h2>
+          <div class="view-toggle" role="group" aria-label="Group by">
+            <button type="button" class="on" data-by="model" aria-pressed="true">Model</button>
+            <button type="button" data-by="category" aria-pressed="false">Category</button>
+          </div>
         </div>
+        @foreach (['model' => ['Model', $a['models']], 'category' => ['Category', $a['categories']]] as $by => [$label, $groups])
+          <div class="table-wrap flat" data-table="{{ $by }}" @if ($by !== 'model') hidden @endif>
+            <table class="jobs">
+              <thead><tr><th>{{ $label }}</th><th class="num">Units</th><th class="num">Utilization</th><th class="num">Firmed (RM)</th><th class="num wide">Dollar util.</th></tr></thead>
+              <tbody>
+                @foreach (collect($groups)->sortByDesc('firmed') as $m)
+                  <tr>
+                    <td @class(['nowrap' => $by === 'model'])>{!! $by === 'model' ? e($m['name']) : preg_replace('/(?=Electric|Diesel)/', '<wbr>', e($m['name'])) !!}@if ($m['no_rate'])<small class="due-text">{{ $m['no_rate'] === $m['units'] ? 'no End User rate' : $m['no_rate'].' of '.$m['units'].' without End User rate' }}</small>@endif</td>
+                    <td class="num">{{ $m['units'] }}</td>
+                    <td class="num">{{ $pct($m['available'] ? $m['rented'] / $m['available'] : null) }}</td>
+                    <td class="num">{{ number_format($m['firmed'], 0) }}</td>
+                    <td class="num wide">{{ $pct($m['potential'] ? $m['rated_firmed'] / $m['potential'] : null) }}</td>
+                  </tr>
+                @endforeach
+              </tbody>
+            </table>
+          </div>
+        @endforeach
+        <script>
+          // Switch at once, and keep the choice when the dates change.
+          (() => {
+            const box = document.getElementById('util-by'), key = 'rt-analysis-by';
+            const show = (by) => {
+              box.querySelectorAll('[data-by]').forEach((b) => { b.classList.toggle('on', b.dataset.by === by); b.setAttribute('aria-pressed', b.dataset.by === by); });
+              box.querySelectorAll('[data-table]').forEach((t) => { t.hidden = t.dataset.table !== by; });
+            };
+            box.addEventListener('click', (e) => {
+              const b = e.target.closest('[data-by]');
+              if (!b) return;
+              show(b.dataset.by);
+              try { localStorage.setItem(key, b.dataset.by); } catch (err) { /* private window: not kept */ }
+            });
+            try { if (localStorage.getItem(key) === 'category') show('category'); } catch (err) { /* not kept */ }
+          })();
+        </script>
       </section>
       <section class="panel" aria-label="Top clients">
         <h2>Top 10 clients <small class="muted">firmed income, own fleet and cross rent</small></h2>

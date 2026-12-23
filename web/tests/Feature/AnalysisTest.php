@@ -57,4 +57,24 @@ class AnalysisTest extends TestCase
         $this->assertEqualsWithDelta(3000, $h['potential'], 0.01);
         $this->assertEqualsWithDelta(1500, $h['counted_firmed'], 0.01);
     }
+
+    public function test_utilization_table_by_model_or_category(): void
+    {
+        DB::table('machines')->update(['in_fleet' => false]);
+        DB::table('rate_card')->insert(['model' => 'TEST-CA', 'ownership' => 'own_fleet', 'monthly_rate' => 3000]);
+        foreach (['TEST-CA' => 'ScissorElectric32', 'TEST-CB' => 'ScissorElectric32', 'TEST-CC' => null] as $model => $category) {
+            Machine::forceCreate(['unit_id' => 'AC-'.uniqid(), 'model' => $model, 'category' => $category, 'machine_type' => 'scissor_lift', 'ownership' => 'own_fleet', 'in_fleet' => true]);
+        }
+        $a = Analysis::build(CarbonImmutable::parse('2026-01-01'), CarbonImmutable::parse('2026-01-31'));
+        $cats = collect($a['categories'])->keyBy('name');
+        $this->assertCount(3, $a['models']);
+        $this->assertSame(2, $cats['ScissorElectric32']['units']);
+        $this->assertSame(1, $cats['ScissorElectric32']['no_rate']); // TEST-CB has no End User rate
+        $this->assertSame(62, $cats['ScissorElectric32']['available']);
+        $this->assertEquals(3000, $cats['ScissorElectric32']['potential']);
+        $this->assertSame(1, $cats['No category']['units']);
+
+        $this->actingAs($this->person('admin'))->get('/analysis')->assertOk()->assertSee('data-by="category"', false)
+            ->assertSee('Scissor<wbr>Electric32', false)->assertSee('1 of 2 without End User rate');
+    }
 }

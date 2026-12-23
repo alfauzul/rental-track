@@ -943,3 +943,8 @@ dialog.done-pop[open] { display: flex; flex-direction: column; align-items: cent
   .avail-form .avail-find > :first-child { grid-column: auto; }
 }
 input[name=category_new][hidden] { display: none; }
+/* Analysis: utilization by model or category (update-69) */
+.view-toggle button { height: 30px; padding: 0 14px; border: 0; border-radius: 999px; background: none; font: inherit; font-size: 13px; font-weight: 600; color: var(--ink); cursor: pointer; }
+.view-toggle button.on { background: var(--brand); color: #fff; }
+.an-head .view-toggle { margin: 0; }
+.table-wrap[hidden] { display: none; }

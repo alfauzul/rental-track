@@ -68,7 +68,7 @@ class Analysis
     public static function counted(): Collection
     {
         return DB::table('machines')->where('ownership', 'own_fleet')->where('hidden', false)->where('in_fleet', true)
-            ->orderBy('unit_id')->get(['id', 'unit_id', 'model', 'machine_type', 'own_date']);
+            ->orderBy('unit_id')->get(['id', 'unit_id', 'model', 'category', 'machine_type', 'own_date']);
     }
 
     /** Machines left out: own fleet inactive or not counted. */
@@ -91,7 +91,7 @@ class Analysis
      * Per-machine figures for the counted machines, with a month-by-month breakdown.
      * Days are worked out as whole-day numbers (not date objects) so a year or more stays quick.
      *
-     * @return array<int, array{id:int, unit:string, model:?string, type:string, available:int, rented:int, firmed:float, potential:float, rate:?float, months:array}>
+     * @return array<int, array{id:int, unit:string, model:?string, category:?string, type:string, available:int, rented:int, firmed:float, potential:float, rate:?float, months:array}>
      */
     public static function machines(CarbonImmutable $from, CarbonImmutable $to, bool $money = true): array
     {
@@ -146,7 +146,7 @@ class Analysis
             }
 
             $out[] = [
-                'id' => $m->id, 'unit' => $m->unit_id, 'model' => $m->model, 'type' => $m->machine_type, 'rate' => $rate ?: null,
+                'id' => $m->id, 'unit' => $m->unit_id, 'model' => $m->model, 'category' => $m->category, 'type' => $m->machine_type, 'rate' => $rate ?: null,
                 'available' => array_sum(array_column($per, 'available')), 'rented' => count($days),
                 'firmed' => round(array_sum(array_column($per, 'firmed')), 2),
                 'potential' => round(array_sum(array_column($per, 'potential')), 2),
@@ -285,20 +285,10 @@ class Analysis
         $days = $from->diffInDays($to) + 1;
         arsort($clients);
 
-        // By model.
-        $models = [];
-        foreach ($rows as $r) {
-            $k = $r['model'] ?: 'No model';
-            $models[$k] ??= ['model' => $k, 'units' => 0, 'available' => 0, 'rented' => 0, 'firmed' => 0.0, 'potential' => 0.0, 'rate' => $r['rate']];
-            $models[$k]['units']++;
-            foreach (['available', 'rented', 'firmed', 'potential'] as $f) {
-                $models[$k][$f] += $r[$f];
-            }
-        }
-
         return [
             'rows' => $rows,
-            'models' => array_values($models),
+            'models' => self::groupBy($rows, 'model', 'No model'),
+            'categories' => self::groupBy($rows, 'category', 'No category'),
             'utilization' => $available ? $rented / $available : null,
             'available' => $available, 'rented' => $rented, 'days' => $days,
             'avg_on_rent' => $days ? $rented / $days : 0, 'units' => count($rows),
@@ -321,5 +311,24 @@ class Analysis
         ];
     }
 
+    /**
+     * Per-machine rows summed by 'model' or 'category'. A category can mix models, so 'no_rate' counts its machines
+     * without an End User rate and 'rated_firmed' leaves their income out (they have no potential to compare with).
+     */
+    private static function groupBy(array $rows, string $field, string $blank): array
+    {
+        $out = [];
+        foreach ($rows as $r) {
+            $k = $r[$field] ?: $blank;
+            $out[$k] ??= ['name' => $k, 'units' => 0, 'no_rate' => 0, 'available' => 0, 'rented' => 0, 'firmed' => 0.0, 'rated_firmed' => 0.0, 'potential' => 0.0];
+            $out[$k]['units']++;
+            $out[$k]['no_rate'] += $r['rate'] ? 0 : 1;
+            $out[$k]['rated_firmed'] += $r['rate'] ? $r['firmed'] : 0;
+            foreach (['available', 'rented', 'firmed', 'potential'] as $f) {
+                $out[$k][$f] += $r[$f];
+            }
+        }
 
+        return array_values($out);
+    }
 }
