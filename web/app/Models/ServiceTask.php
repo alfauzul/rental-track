@@ -10,6 +10,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 /** Workshop task on a machine (Glide "Status Service"). An open task puts the machine In service. */
 class ServiceTask extends Model
 {
+    use Concerns\HasHelpers;
+
     public $timestamps = false;
 
     protected $guarded = [];

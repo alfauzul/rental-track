@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Hr\AutoEntries;
 use App\Http\Controllers\Concerns\KeepsPhotos;
 use App\Models\InspectionReport;
 use App\Models\Machine;
@@ -68,7 +69,7 @@ class ServiceReportController extends Controller
             'power' => $report->exists ? ($report->power() ?? ($machine ? Checklists::guessPower($machine->machine_type, $machine->model, $machine->boom_type) : null))
                 : null,
             'guess' => $machines->mapWithKeys(fn ($m) => [$m->id => Checklists::guessPower($m->machine_type, $m->model, $m->boom_type)])->filter()->all(),
-            'staff' => Staff::where('active', true)->whereIn('role', ['service', 'admin'])->orderBy('name')->pluck('name'),
+            'team' => Staff::serviceTeam($report->helpers ?? []),
             'jobs' => $this->currentJobs(),
             'type' => $report->exists ? $report->machine_type : ($machine->machine_type ?? null),
             'answers' => $report->exists ? $report->answers() : [],
@@ -127,15 +128,18 @@ class ServiceReportController extends Controller
             return redirect()->route('service.reports.edit', $report)
                 ->with('error', 'Saved as a draft. To complete it, fill in: '.implode('; ', $missing).'.');
         }
+        // Reports from before update-77 (Glide, or completed earlier and reopened) are not added to timesheets afterwards.
+        $timesheet = ($report->glide_row_id === null && $report->completed_at === null) || AutoEntries::known('report', $report->id);
         $report->update(['status' => 'completed', 'completed_at' => now(), 'updated_at' => now()]);
         $note = $this->makePdf($report);
         $report->load('machine');
+        $sheets = $timesheet ? AutoEntries::report($report) : '';
         // "EB12-45D Quarterly service is completed by Ali" (zul 20 Dec); the person who completed it gets the popup instead.
         Notify::send('report_completed', $report->machineName().' '.$report->workName().' is completed by '.($report->inspected_by_name ?: $request->user()->name),
             $report->report_no.collect([$report->customer, $report->site_location])->filter()->map(fn ($v) => ' · '.$v)->implode(''),
             route('service.reports.show', $report), $request->user(), 'report-'.$report->id);
 
-        return redirect()->route('service.reports.show', $report)->with('completed', $report->report_no)->with('error', $note);
+        return redirect()->route('service.reports.show', $report)->with('completed', $report->report_no)->with('status', $sheets ?: null)->with('error', $note);
     }
 
     private function validated(Request $request, ?InspectionReport $report): array
@@ -167,6 +171,7 @@ class ServiceReportController extends Controller
             'damage_notes' => ['nullable', 'string', 'max:5000'],
             'remarks' => ['nullable', 'string', 'max:5000'],
             'inspected_by_name' => ['required', 'string', 'max:255'],
+            ...ServiceController::helperRules(),
             'checked_by_name' => ['nullable', 'string', 'max:255'],
             'checked_by_date' => ['nullable', 'date'],
             'inspected_signature' => ['nullable', 'string', 'max:400000'],
@@ -216,7 +221,8 @@ class ServiceReportController extends Controller
             'client_serial_no' => $report->client_machine ? ($data['client_serial_no'] ?? $report->client_serial_no) : null,
             'mob_demob' => $data['mob_demob'] ?? null, 'category' => $data['category'] ?? null, 'general_checks' => $checks ?: null,
             'damage_notes' => $data['damage_notes'] ?? null, 'remarks' => $data['remarks'] ?? null,
-            'inspected_by_name' => $data['inspected_by_name'], 'checked_by_name' => $data['checked_by_name'] ?? null,
+            'inspected_by_name' => $data['inspected_by_name'], 'helpers' => ServiceController::helperIds($request) ?: null,
+            'checked_by_name' => $data['checked_by_name'] ?? null,
             'checked_by_date' => $data['checked_by_date'] ?? null,
             'inspected_signature_url' => $sig('inspected_signature', $report->inspected_signature_url),
             'checked_signature_url' => $sig('checked_signature', $report->checked_signature_url),

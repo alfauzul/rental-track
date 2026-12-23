@@ -456,6 +456,10 @@ class Importer:
                     in_house=ih, glide_row_id=gid, deleted_at=deleted(r),
                 ))
         self.insert("service_calls", rows)
+        # The attendance Glide recorded is the call's first visit (created_at stays empty: never put on timesheets).
+        with self.conn.cursor() as cur:
+            cur.execute("insert into service_visits (call_id, visited_at, attended_by) "
+                        "select id, attended_at, attended_by from service_calls where attended_at is not null order by id")
         rows = [dict(
             job_id=job.get(s(t.get("Rent Row ID"))), machine_id=self.machine_by_glide.get(s(t.get("Fleet Row ID"))),
             item=s(t.get("Item")) or "Task", description=s(t.get("Description")) if not isinstance(t.get("Description"), bool) else None,

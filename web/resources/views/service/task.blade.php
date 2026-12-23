@@ -27,7 +27,7 @@
           <dt>Rental job</dt><dd>@if ($task->job)<a class="link" href="{{ route('rental.show', $task->job) }}">{{ $task->job->number() }}</a> · {{ $task->job->client->name ?? '–' }}@else – @endif</dd>
           <dt>Added</dt><dd>{{ $task->added_at?->format('j M Y, g:i A') ?? '–' }}@if ($task->added_by) · {{ $task->added_by }}@endif</dd>
           <dt>Target</dt><dd><span @class(['due-text' => $late])>{{ $task->target_date?->format('j M Y') ?? '–' }}</span></dd>
-          @if ($task->done)<dt>Done</dt><dd>{{ $task->done_at?->format('j M Y, g:i A') ?? 'Yes' }}@if ($task->done_by) · {{ $task->done_by }}@endif</dd>@endif
+          @if ($task->done)<dt>Done</dt><dd>{{ $task->done_at?->format('j M Y, g:i A') ?? 'Yes' }}@if ($task->done_by) · {{ $task->done_by }}@endif</dd>@if ($task->helpers && ($names = $task->helperNames()))<dt>Helped by</dt><dd>{{ $names }}</dd>@endif @endif
         </dl>
         @if ($task->description)<h2 style="margin-top:12px">Details</h2><p class="pre">{{ $task->description }}</p>@endif
 
@@ -105,6 +105,7 @@
             @else
               <h3>Finish</h3>
               <label class="field">What was done (optional)<textarea name="note" rows="2" placeholder="e.g. Hose replaced, tested OK"></textarea></label>
+              <x-helpers-pick :team="$team" :picked="old('helpers', $task->helpers ?? [])">You and everyone ticked get a 1-hour activity on your timesheet, to review.</x-helpers-pick>
               <div class="form-actions plain"><button class="btn" type="submit">Mark done</button></div>
             @endif
           </form>

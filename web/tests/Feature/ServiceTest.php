@@ -69,7 +69,7 @@ class ServiceTest extends TestCase
         $this->actingAs($svc)->get('/service/calls')->assertSee($call->number())->assertSee('Platform not lifting');
         $this->actingAs($svc)->get("/rental/{$job->id}")->assertSee($call->number());
 
-        $this->actingAs($svc)->post("/service/calls/{$call->id}/attend", ['attended_at' => now()->format('Y-m-d\TH:i'), 'attended_by' => 'Amri'])->assertRedirect();
+        $this->actingAs($svc)->post("/service/calls/{$call->id}/visits", ['visited_at' => now()->format('Y-m-d\TH:i'), 'attended_by' => 'Amri'])->assertRedirect();
         $this->assertSame('attended', $call->fresh()->state());
         $this->actingAs($svc)->post("/service/calls/{$call->id}/close", ['closed_at' => now()->format('Y-m-d\TH:i'), 'service_remarks' => 'Hose replaced', 'chargeable' => '1'])
             ->assertSessionHasErrors('amount_to_charge');

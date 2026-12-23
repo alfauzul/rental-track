@@ -171,7 +171,9 @@ Route::middleware('auth')->group(function () {
         Route::get('/service/calls/{call}', [\App\Http\Controllers\ServiceController::class, 'showCall'])->whereNumber('call')->name('service.calls.show');
         Route::get('/service/calls/{call}/edit', [\App\Http\Controllers\ServiceController::class, 'editCall'])->middleware('module:service,edit')->name('service.calls.edit');
         Route::put('/service/calls/{call}', [\App\Http\Controllers\ServiceController::class, 'updateCall'])->middleware('module:service,edit')->name('service.calls.update');
-        Route::post('/service/calls/{call}/attend', [\App\Http\Controllers\ServiceController::class, 'attend'])->middleware('module:service,edit')->name('service.calls.attend');
+        Route::post('/service/calls/{call}/visits', [\App\Http\Controllers\ServiceController::class, 'storeVisit'])->middleware('module:service,edit')->name('service.calls.visits.store');
+        Route::put('/service/calls/{call}/visits/{visit}', [\App\Http\Controllers\ServiceController::class, 'updateVisit'])->middleware('module:service,edit')->name('service.calls.visits.update');
+        Route::delete('/service/calls/{call}/visits/{visit}', [\App\Http\Controllers\ServiceController::class, 'destroyVisit'])->middleware('module:service,edit')->name('service.calls.visits.destroy');
         Route::post('/service/calls/{call}/close', [\App\Http\Controllers\ServiceController::class, 'close'])->middleware('module:service,edit')->name('service.calls.close');
         Route::post('/service/calls/{call}/reopen', [\App\Http\Controllers\ServiceController::class, 'reopen'])->middleware('module:service,edit')->name('service.calls.reopen');
         Route::post('/service/calls/{call}/photos', [\App\Http\Controllers\ServiceController::class, 'addCallPhoto'])->middleware('module:service,edit')->name('service.calls.photos.store');

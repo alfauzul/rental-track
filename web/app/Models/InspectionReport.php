@@ -11,6 +11,8 @@ use Illuminate\Support\Facades\DB;
 /** PM / PDI / Receiving / other inspection report (Service App), PM-B-/PM-S- numbered. */
 class InspectionReport extends Model
 {
+    use Concerns\HasHelpers;
+
     public $timestamps = false;
 
     protected $guarded = [];

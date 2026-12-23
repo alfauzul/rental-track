@@ -46,6 +46,19 @@ class ServiceCall extends Model
         return $this->hasMany(Photo::class)->orderBy('id');
     }
 
+    /** Oldest first: visit 1, 2, 3... */
+    public function visits(): HasMany
+    {
+        return $this->hasMany(ServiceVisit::class, 'call_id')->whereNull('deleted_at')->orderBy('visited_at')->orderBy('id');
+    }
+
+    /** Lists and the status use attended_at / attended_by: they follow the first visit. */
+    public function syncAttended(): void
+    {
+        $first = $this->visits()->first();
+        $this->update(['attended_at' => $first?->visited_at, 'attended_by' => $first?->attended_by]);
+    }
+
     public function number(): string
     {
         return 'SC-'.str_pad((string) $this->id, 5, '0', STR_PAD_LEFT);

@@ -42,6 +42,7 @@
           @if ($report->power())<dt>Power</dt><dd>{{ Checklists::POWER_LABELS[$report->power()] ?? $report->power() }}</dd>@elseif ($report->boom_type)<dt>Boom type</dt><dd>{{ $report->boom_type }}</dd>@endif
           @if ($report->completed_at && $report->status === 'completed')<dt>Completed</dt><dd>{{ $report->completed_at->format('j M Y, g:i A') }}</dd>@endif
           <dt>Inspected by</dt><dd>{{ $report->inspected_by_name ?: '–' }}</dd>
+          @if ($report->helpers && ($names = $report->helperNames()))<dt>Helped by</dt><dd>{{ $names }}</dd>@endif
           @if ($report->checked_by_name)<dt>Checked by</dt><dd>{{ $report->checked_by_name }}</dd>@endif
         </dl>
       </div>

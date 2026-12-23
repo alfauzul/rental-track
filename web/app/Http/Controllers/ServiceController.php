@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Hr\AutoEntries;
 use App\Support\Notify;
 use App\Http\Controllers\Concerns\KeepsPhotos;
 use App\Http\Controllers\Concerns\ListFilters;
@@ -13,6 +14,7 @@ use App\Models\RentalJob;
 use App\Models\ServiceCall;
 use App\Models\ServiceTask;
 use App\Models\ServiceTaskUpdate;
+use App\Models\ServiceVisit;
 use App\Support\GoogleDrive;
 use App\Models\Staff;
 use Illuminate\Http\Request;
@@ -64,13 +66,14 @@ class ServiceController extends Controller
         $tab = array_key_exists($request->query('tab'), self::CALL_TABS) ? $request->query('tab') : 'open';
         $q = trim((string) $request->query('q'));
         $base = fn () => ServiceCall::live();
-        $calls = $base()->with('machine', 'job.client')
+        $calls = $base()->with('machine', 'job.client')->withCount('visits')
             ->when($tab === 'open', fn ($w) => $w->open())
             ->when($tab === 'closed', fn ($w) => $w->where('closed', true))
             ->when($tab === 'stale', fn ($w) => $w->stale())
             ->when($q !== '', function ($w) use ($q) {
                 $like = '%'.str_replace(['%', '_'], ['\%', '\_'], $q).'%';
                 $w->where(fn ($s) => $s->where('issue', 'like', $like)->orWhere('service_remarks', 'like', $like)->orWhere('category', 'like', $like)
+                    ->orWhereHas('visits', fn ($v) => $v->where('work_done', 'like', $like)->orWhere('attended_by', 'like', $like))
                     ->orWhereHas('machine', fn ($m) => $m->where('unit_id', 'like', $like)->orWhere('model', 'like', $like))
                     ->orWhereHas('job.client', fn ($c) => $c->where('name', 'like', $like))
                     ->orWhere('service_calls.id', ltrim(preg_replace('/\D/', '', $q), '0') ?: 0));
@@ -120,9 +123,9 @@ class ServiceController extends Controller
     public function showCall(ServiceCall $call)
     {
         abort_if($call->deleted_at, 404);
-        $call->load('machine', 'job.client', 'photos');
+        $call->load('machine', 'job.client', 'photos', 'visits');
 
-        return view('service.call', ['call' => $call, 'staff' => $this->serviceStaff(), 'drive' => GoogleDrive::connected()]);
+        return view('service.call', ['call' => $call, 'team' => Staff::serviceTeam($call->visits->pluck('helpers')->flatten()->filter()->all()), 'drive' => GoogleDrive::connected()]);
     }
 
     public function editCall(ServiceCall $call)
@@ -139,18 +142,83 @@ class ServiceController extends Controller
         $data['reported_by'] = ($data['reported_by'] ?? null) ?: $call->reported_by;
         $data['job_id'] = $this->jobFor($data['machine_id'], $data['reported_at']) ?? ($data['machine_id'] == $call->machine_id ? $call->job_id : null);
         $call->update($data);
+        // The machine and call details also show on the visits' timesheet activities.
+        $call->visits->each(fn ($v) => AutoEntries::visit($v));
 
         return redirect()->route('service.calls.show', $call)->with('status', 'Saved.');
     }
 
-    /** Attend: a technician is on it (date/time and who). */
-    public function attend(Request $request, ServiceCall $call)
+    /** A visit to the call: when, who went, who helped and what was done. As many as it takes until the issue is fixed. */
+    public function storeVisit(Request $request, ServiceCall $call)
     {
         abort_if($call->deleted_at || $call->closed, 404);
-        $data = $request->validate(['attended_at' => ['required', 'date', 'before_or_equal:'.now()->addDay()->toDateTimeString()], 'attended_by' => ['required', 'string', 'max:255']]);
-        $call->update($data);
+        $data = $this->validateVisit($request);
+        // The same visit sent twice (a double tap) counts once.
+        $same = $call->visits()->where('visited_at', $data['visited_at'])->where('attended_by', $data['attended_by'])->first();
 
-        return redirect()->route('service.calls.show', $call)->with('status', 'Marked attended.');
+        return $this->visitSaved($call, 'Visit saved.', $this->saveVisit($request, $same ?? $call->visits()->make(), $data));
+    }
+
+    public function updateVisit(Request $request, ServiceCall $call, ServiceVisit $visit)
+    {
+        $this->openVisit($call, $visit);
+
+        return $this->visitSaved($call, 'Visit saved.', $this->saveVisit($request, $visit, $this->validateVisit($request)));
+    }
+
+    public function destroyVisit(ServiceCall $call, ServiceVisit $visit)
+    {
+        $this->openVisit($call, $visit);
+        $visit->update(['deleted_at' => now()]);
+        $call->syncAttended();
+        AutoEntries::visit($visit);
+
+        return $this->visitSaved($call, 'Visit removed.');
+    }
+
+    private function openVisit(ServiceCall $call, ServiceVisit $visit): void
+    {
+        abort_if($call->deleted_at || $call->closed || $visit->deleted_at || (int) $visit->call_id !== (int) $call->id, 404);
+    }
+
+    private function visitSaved(ServiceCall $call, string $done, string $note = '')
+    {
+        return redirect()->route('service.calls.show', $call)->with('status', trim($done.' '.$note));
+    }
+
+    private function validateVisit(Request $request): array
+    {
+        $data = $request->validate([
+            'visited_at' => ['required', 'date', 'before_or_equal:'.now()->endOfDay()->toDateTimeString()],
+            'attended_by' => ['required', 'string', 'max:255'],
+            'work_done' => ['nullable', 'string', 'max:5000'],
+            ...self::helperRules(),
+        ], ['visited_at.before_or_equal' => 'A visit cannot be in the future.']);
+        $data['visited_at'] = \Carbon\Carbon::parse($data['visited_at'])->toDateTimeString();
+
+        return $data;
+    }
+
+    /** Saves the visit and puts it on the timesheets; returns the sentence about the timesheets. */
+    private function saveVisit(Request $request, ServiceVisit $visit, array $data): string
+    {
+        $visit->fill(['visited_at' => $data['visited_at'], 'attended_by' => $data['attended_by'], 'work_done' => $data['work_done'] ?? null,
+            'helpers' => self::helperIds($request) ?: null]);
+        $visit->fill($visit->exists ? ['updated_at' => now()] : ['created_by' => $request->user()->name, 'created_at' => now()])->save();
+        $visit->call->syncAttended();
+
+        return AutoEntries::visit($visit);
+    }
+
+    public static function helperRules(): array
+    {
+        return ['helpers' => ['nullable', 'array', 'max:30'], 'helpers.*' => ['integer', Rule::exists('staff', 'id')]];
+    }
+
+    /** @return list<int> the ticked "who helped" people */
+    public static function helperIds(Request $request): array
+    {
+        return array_values(array_unique(array_map('intval', (array) $request->input('helpers', []))));
     }
 
     /** Close: what was done, the report no., and whether the client is charged (goes to accounts). */
@@ -161,6 +229,10 @@ class ServiceController extends Controller
             'closed_at' => ['required', 'date'],
             'service_remarks' => ['required', 'string', 'max:5000'],
             'service_report_no' => ['nullable', 'string', 'max:60'],
+            // Nobody has recorded a visit: closing records it, unless the issue was solved without one.
+            'visited' => ['nullable', 'boolean'],
+            'attended_by' => [Rule::requiredIf($request->boolean('visited') && $call->visits()->doesntExist()), 'nullable', 'string', 'max:255'],
+            ...self::helperRules(),
             'chargeable' => ['required', 'boolean'],
             'amount_to_charge' => ['nullable', 'required_if:chargeable,1', 'numeric', 'min:0', 'max:9999999'],
             'remarks_to_accounts' => ['nullable', 'string', 'max:2000'],
@@ -168,14 +240,18 @@ class ServiceController extends Controller
         if (! $request->boolean('chargeable')) {
             $data['amount_to_charge'] = null;
         }
-        $call->update($data + ['closed' => true, 'closed_by' => $request->user()->name,
-            'attended_at' => $call->attended_at ?? $data['closed_at'], 'attended_by' => $call->attended_by ?? $request->user()->name]);
+        $visit = '';
+        if ($request->boolean('visited', true) && $call->visits()->doesntExist()) {
+            $visit = $this->saveVisit($request, $call->visits()->make(), ['visited_at' => $data['closed_at'], 'work_done' => $data['service_remarks'],
+                'attended_by' => $data['attended_by'] ?? $request->user()->name]);
+        }
+        $call->update(\Illuminate\Support\Arr::except($data, ['visited', 'attended_by', 'helpers']) + ['closed' => true, 'closed_by' => $request->user()->name]);
 
         $call->load('machine', 'job.client');
         Notify::send('service_call_closed', 'Service call '.$call->number().' for '.($call->machine->unit_id ?? 'a machine').' has been closed by '.$request->user()->name,
             mb_strimwidth((string) $call->service_remarks, 0, 160, '…'), route('service.calls.show', $call), $request->user());
 
-        return redirect()->route('service.calls.show', $call)->with('status', $call->number().' closed.');
+        return redirect()->route('service.calls.show', $call)->with('status', trim($call->number().' closed. '.$visit));
     }
 
     public function reopen(Request $request, ServiceCall $call)
@@ -310,7 +386,7 @@ class ServiceController extends Controller
         abort_if($task->deleted_at, 404);
         $task->load('machine', 'job.client', 'updates');
 
-        return view('service.task', ['task' => $task, 'drive' => GoogleDrive::connected(),
+        return view('service.task', ['task' => $task, 'team' => Staff::serviceTeam($task->helpers ?? []), 'drive' => GoogleDrive::connected(),
             'machines' => Machine::rentable()->orderBy('unit_id')->get(['id', 'unit_id', 'model'])]);
     }
 
@@ -408,15 +484,16 @@ class ServiceController extends Controller
     {
         abort_if($task->deleted_at, 404);
         $done = ! $task->done;
-        $request->validate(['note' => ['nullable', 'string', 'max:5000']]);
-        $task->update(['done' => $done, 'done_by' => $done ? $request->user()->name : null, 'done_at' => $done ? now() : null]);
+        $request->validate(['note' => ['nullable', 'string', 'max:5000'], ...self::helperRules()]);
+        $task->update(['done' => $done, 'done_by' => $done ? $request->user()->name : null, 'done_at' => $done ? now() : null]
+            + ($done ? ['helpers' => self::helperIds($request) ?: null] : []));
         $note = trim((string) $request->input('note'));
         if ($note !== '' || ! $done) {
             $task->updates()->create(['note' => $done ? 'Done: '.$note : 'Reopened'.($note !== '' ? ': '.$note : ''),
                 'added_by' => $request->user()->name, 'added_at' => now()]);
         }
 
-        return back()->with('status', $done ? 'Task done.' : 'Task reopened.');
+        return back()->with('status', $done ? trim('Task done. '.AutoEntries::task($task)) : 'Task reopened.');
     }
 
     // ---------------------------------------------------------------- PM due

@@ -2,7 +2,7 @@
 @extends('layouts.app', ['title' => $title])
 
 @push('head')
-  <link rel="stylesheet" href="{{ asset('css/hr.css') }}?v=64">
+  <link rel="stylesheet" href="{{ asset('css/hr.css') }}?v=77">
 @endpush
 
 @section('content')
@@ -19,5 +19,5 @@
         'ap' => route('hr.approvals'), 'adm' => route('hr.admin'), 'team' => auth()->user()->isAdmin() ? route('team') : null]) }}"><p class="empty">Loading…</p></div>
     <div class="hr hr-toast" id="toast" role="status" aria-live="polite"></div>
   </div>
-  <script src="{{ asset('js/hr.js') }}?v=64" defer></script>
+  <script src="{{ asset('js/hr.js') }}?v=77" defer></script>
 @endsection

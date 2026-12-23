@@ -394,6 +394,22 @@ CREATE TABLE service_calls (
   FOREIGN KEY (machine_id) REFERENCES machines (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Each time someone went to a service call (update-77); attended_at / attended_by above follow the first visit.
+CREATE TABLE service_visits (
+  id          BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  call_id     BIGINT UNSIGNED NOT NULL,
+  visited_at  DATETIME NOT NULL,
+  attended_by VARCHAR(255),
+  helpers     TEXT,                       -- JSON list of staff ids
+  work_done   TEXT,
+  created_by  VARCHAR(255),
+  created_at  DATETIME,                   -- NULL: made from the attendance recorded before update-77, never put on timesheets
+  updated_at  DATETIME,
+  deleted_at  DATETIME,
+  KEY service_visits_call (call_id, visited_at),
+  FOREIGN KEY (call_id) REFERENCES service_calls (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE service_tasks (               -- workshop to-do and findings (was "Status Service")
   id          BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   job_id      BIGINT UNSIGNED,
@@ -403,6 +419,7 @@ CREATE TABLE service_tasks (               -- workshop to-do and findings (was "
   done        BOOLEAN NOT NULL DEFAULT FALSE,
   added_by    VARCHAR(255), added_at DATETIME,
   done_by     VARCHAR(255), done_at  DATETIME,
+  helpers     TEXT,                       -- who helped: JSON list of staff ids (update-77)
   target_date DATE,
   deleted_at  DATETIME,
   FOREIGN KEY (job_id) REFERENCES rental_jobs (id),
@@ -449,6 +466,7 @@ CREATE TABLE inspection_reports (
   damage_notes    TEXT,                     -- scratch / dents / damage
   inspected_by_email VARCHAR(255),
   inspected_by_name  VARCHAR(255),
+  helpers         TEXT,                     -- who helped: JSON list of staff ids (update-77)
   inspected_signature_url MEDIUMTEXT,      -- URL, or a data: URL drawn in the app
   checked_by_name    VARCHAR(255),
   checked_by_date    DATE,
@@ -694,8 +712,24 @@ CREATE TABLE hr_timesheet_items (
   machine_id  VARCHAR(80) NOT NULL,                   -- as typed; the form suggests Fleet unit IDs
   hours       DECIMAL(4,2) NOT NULL,
   description VARCHAR(500) NOT NULL,
+  needs_review BOOLEAN NOT NULL DEFAULT FALSE,        -- added from service work and not opened by the person yet (update-77)
   KEY (ts_id),
   FOREIGN KEY (ts_id) REFERENCES hr_timesheets (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- One row per person and piece of service work put on a timesheet, so nothing is added twice (update-77).
+CREATE TABLE hr_auto_entries (
+  id         INT AUTO_INCREMENT PRIMARY KEY,
+  source     ENUM('report','visit','task') NOT NULL,
+  source_id  BIGINT UNSIGNED NOT NULL,
+  user_id    BIGINT UNSIGNED NOT NULL,
+  work_date  DATE NOT NULL,
+  item_id    INT,                         -- the timesheet activity (it may since have been removed by the person)
+  held       BOOLEAN NOT NULL DEFAULT FALSE,  -- the day could not take it (sent, approved, locked, leave, late): waiting for the person
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY one_each (source, source_id, user_id),
+  KEY (user_id, work_date),
+  FOREIGN KEY (user_id) REFERENCES staff (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- HR's own figures for one person and year; NULL = worked out automatically.

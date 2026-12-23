@@ -19,7 +19,7 @@
           <td class="wide clip-cell">{{ $c->in_house ? 'In-house' : ($c->job?->client?->name ?? '–') }}</td>
           <td class="clip-cell issue-cell">{{ \Illuminate\Support\Str::limit($c->issue ?? '–', 90) }}</td>
           <td class="wide">{{ $c->category ?? '–' }}</td>
-          <td class="nowrap"><span class="chip {{ $color }}">{{ $label }}</span>@if ($c->chargeable)<small>Chargeable</small>@endif</td>
+          <td class="nowrap"><span class="chip {{ $color }}">{{ $label }}</span>@if (($c->visits_count ?? 0) > 1)<small>{{ $c->visits_count }} visits</small>@endif @if ($c->chargeable)<small>Chargeable</small>@endif</td>
         </tr>
       @empty
         <tr><td colspan="7" class="muted empty">{{ $empty ?? 'No service calls here.' }}</td></tr>

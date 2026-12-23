@@ -90,6 +90,8 @@ PAGES.today=async()=>{
   me.approvals=d.approvals;badge();
   const todo=[];
   if(d.missing_days)todo.push(['ts',`${plural(d.missing_days,'work day')} this week ${d.missing_days===1?'has':'have'} not been submitted yet`,'Open timesheet']);
+  if(d.review.n)todo.push(['ts',`${d.review.n} auto-added ${d.review.n==1?'activity':'activities'} to review and update`,'Review',d.review.d]);
+  if(d.held.n)todo.push(['ts',`${d.held.n} ${d.held.n==1?'activity':'activities'} from service work not on your timesheet yet`,'Open day',d.held.d]);
   if(d.pending.rejected)todo.push(['ts',`${plural(d.pending.rejected,'timesheet day')} rejected. Fix and send again.`,'Fix now']);
   if(d.pending.leave)todo.push(['lv',`${plural(d.pending.leave,'leave request')} waiting for approval`,'View']);
   if(d.pending.off)todo.push(['to',`${plural(d.pending.off,'time off request')} waiting for approval`,'View']);
@@ -101,7 +103,7 @@ PAGES.today=async()=>{
     <div class="ytab"><h3>${new Date().getFullYear()}</h3><div><span>Entitled Leave</span><b>${n1(d.lb.E)} days</b></div><div><span>Accumulated Leave Balance</span><b>${n1(d.lb.A)} days</b></div><div><span>Previous Year Leave Balance</span><b>${n1(d.lb.P)} days</b></div><div class="tot"><span>Total Leave</span><b>${n1(d.lb.total)} days</b></div></div></div>
   <div class="grid g4 sec">${[['Annual Leave',d.taken,'Leave Taken'],['Annual Leave',d.upcoming,'Upcoming Leave'],['Medical Leave',d.medical,'Leave Taken'],['Other Leave',d.other_leave,'Leave Taken']].map(([l,v,s])=>`<div class="card stat"><small>${l}</small><b>${n1(v)} <span class="un">days</span></b><small>${s}</small></div>`).join('')}</div>
   ${tocCard(d.lb.to)}
-  <div class="sec card"><h2 style="margin-bottom:4px">Needs your attention</h2>${todo.length?todo.map(t=>`<div class="todo"><i></i><span>${t[1]}</span><button class="btn sm" data-act="go" data-p="${t[0]}">${t[2]}</button></div>`).join(''):'<p class="muted" style="padding:10px 0">You are all caught up.</p>'}</div>
+  <div class="sec card"><h2 style="margin-bottom:4px">Needs your attention</h2>${todo.length?todo.map(t=>`<div class="todo"><i></i><span>${t[1]}</span><button class="btn sm" data-act="go" data-p="${t[0]}" ${t[3]?`data-d="${t[3]}"`:''}>${t[2]}</button></div>`).join(''):'<p class="muted" style="padding:10px 0">You are all caught up.</p>'}</div>
   <div class="grid g2 sec"><div><h2 style="margin-bottom:10px">Who's away today</h2>${who(d.today)}</div><div><h2 style="margin-bottom:10px">Who's away tomorrow</h2>${who(d.tomorrow)}</div></div>`;
 };
 /* ---------- Requests ---------- */
@@ -198,15 +200,16 @@ function tsPaint(){
   const wk=w.days.reduce((a,d)=>a+(d.calc?d.calc.hours:0),0),drafts=w.days.filter(d=>d.ts&&d.ts.status==='draft').length;
   const strip=w.days.map(d=>{const dt=pd(d.date),s=d.ts?d.ts.status:'';
     return `<button class="dchip ${d.date===sel.date?'on':''}" data-act="tsday" data-d="${d.date}" aria-pressed="${d.date===sel.date}" aria-label="${DS(d.date)}${d.calc&&d.calc.hours>0?', '+n1(d.calc.hours)+' hours'+(s?', '+(STAT[s]||s):''):''}">
-      <span class="dw">${dt.toLocaleDateString('en-GB',{weekday:'short'})}</span><b>${dt.getDate()}</b><span class="dh num">${d.calc&&d.calc.hours>0?n1(d.calc.hours)+' h':'&nbsp;'}</span><i class="dot ${s}" aria-hidden="true"></i></button>`}).join('');
+      <span class="dw">${dt.toLocaleDateString('en-GB',{weekday:'short'})}</span><b>${dt.getDate()}</b><span class="dh num">${d.calc&&d.calc.hours>0?n1(d.calc.hours)+' h':'&nbsp;'}</span><i class="dot ${s}" aria-hidden="true"></i>${d.held.length||(d.ts&&d.ts.items.some(i=>i.review))?'<i class="mark" title="Activities to review"></i>':''}</button>`}).join('');
   box.innerHTML=`<div class="dstrip" role="group" aria-label="Days of the week">${strip}</div>
   <p class="muted" style="margin:10px 2px 14px">Week total <b class="num">${n1(wk)} h</b>${drafts?` &middot; ${plural(drafts,'day')} not sent yet`:''}</p>
   <p class="latenote ${w.late.year?'has':''}">Late creation timesheets: <b>${w.late.month}</b> this month &middot; <b>${w.late.year}</b> this year</p>${dayPanel(sel)}`;
 }
-function actCard(it,acts=''){
+const REVIEW='Auto-added activity, please review and update details';
+function actCard(it,acts='',review=REVIEW){
   if(it.sys)return `<div class="act sysact"><div class="ah"><b>${esc(it.activity)}</b><span class="num ahrs">${n1(it.hours)} h</span></div><p class="ad">${esc(it.description)}</p></div>`;
-  return `<div class="act"><div class="ah"><b>${esc(it.activity)}</b><span class="num ahrs">${n1(it.hours)} h</span></div>
-    <div class="am">${[it.location?LOC[it.location]:'',it.site+(it.site_detail?': '+it.site_detail:''),it.owner,'Machine '+it.machine_id,it.issue_no?'Issue '+it.issue_no:''].filter(Boolean).map(x=>`<span>${esc(x)}</span>`).join('')}</div>
+  return `<div class="act ${it.review?'review':''}">${it.review?`<p class="rv">${review}</p>`:''}<div class="ah"><b>${esc(it.activity)}</b><span class="num ahrs">${n1(it.hours)} h</span></div>
+    <div class="am">${[it.location?LOC[it.location]:'',it.site+(it.site_detail?': '+it.site_detail:''),it.owner,it.machine_id?'Machine '+it.machine_id:'',it.issue_no?'Issue '+it.issue_no:''].filter(Boolean).map(x=>`<span>${esc(x)}</span>`).join('')}</div>
     <p class="ad">${esc(it.description)}</p>${acts}</div>`;
 }
 function dayPanel(d){
@@ -228,6 +231,10 @@ function dayPanel(d){
   else if(s==='pending')note+='<p class="banner">Sent to your supervisor. Waiting for approval.</p>';
   else if(s==='rejected')note+=`<p class="banner bad">Rejected${t.decision_note?': '+esc(t.decision_note):''}. Fix it and send the day again.</p>`;
   else if(s==='approved')note+='<p class="banner ok">Approved.</p>';
+  if(d.held.length){
+    const how=canEdit?(lateOk?'':'Choose Late creation first, then add them.'):d.future?'You can add them when the day comes.':d.locked?'This month is locked. Ask HR.':d.leave?'You have leave on this day.':s==='pending'?'This day was already sent. Choose Recall to edit and they are added.':'This day is already approved. Ask HR to change it.';
+    note+=`<div class="banner warn" role="note">From your service work, not on this timesheet yet:<ul>${d.held.map(h=>`<li>${esc(h)}</li>`).join('')}</ul>${how}<div class="acts">${canEdit&&lateOk?'<button class="btn sm pri" data-act="heldadd">Add to this day</button>':''}<button class="btn sm" data-act="helddrop">Not needed</button></div></div>`;
+  }
   const acts=[];
   if(canEdit&&!lateOk)acts.push(`<button class="btn pri" data-act="latecreate" data-d="${d.date}">Late creation</button>`);
   else if(canEdit)acts.push(`<button class="btn ${real.length?'':'pri'}" data-act="itemadd">+ Add activity</button>`);
@@ -258,7 +265,7 @@ function wireItem(f){
   f.addEventListener('change',e=>{if(e.target.name==='site')upd()});upd();
 }
 function itemModal(it){
-  const m=modal(it?'Edit activity':'Add activity',itemFields(st.w.opts,it||{}),
+  const m=modal(it?'Edit activity':'Add activity',(it&&it.review?`<p class="banner warn" role="note">${REVIEW}. Saving removes this label.</p>`:'')+itemFields(st.w.opts,it||{}),
     async(f,close)=>{await api('ts_item_save',{...Object.fromEntries(new FormData(f)),date:st.tsd,id:it?it.id:0,late:st.late[st.tsd]?1:0});close();toast(it?'Activity saved.':'Activity added.');render()},{drawer:true,label:'Save activity'});
   wireItem(m.f);
 }
@@ -314,7 +321,7 @@ function apDetail(it){
   let h;
   if(it.type==='ts')h=`<h1>Timesheet</h1></div><div class="dcard"><div class="dtop">${pn(r.name,r.photo,'md')}<div><h2>${pd(r.work_date).toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long',year:'numeric'})}</h2>${r.holiday?`<small>${esc(r.holiday)}</small>`:''}</div></div>
     ${r.short?`<p class="banner bad">Fewer hours than the normal ${n1(r.normal)} h for this day.</p>`:''}
-    <div class="grid g4 stats">${stat('Total hours',r.hours)}${stat('Normal',r.n)}${stat('1.5x',r.x15)}${stat('2.0x',r.x2)}</div><div class="alist">${r.items.map(x=>actCard(x)).join('')}</div>${acts}</div>`;
+    <div class="grid g4 stats">${stat('Total hours',r.hours)}${stat('Normal',r.n)}${stat('1.5x',r.x15)}${stat('2.0x',r.x2)}</div><div class="alist">${r.items.map(x=>actCard(x,'','Auto-added from service work, not reviewed by the staff member yet')).join('')}</div>${acts}</div>`;
   else if(it.type==='lv'){const over=r.balance!==null&&r.days>r.balance;h=`<h1>Leave</h1></div><div class="dcard"><div class="dtop">${pn(r.name,r.photo,'md')}<div><h2>${TYPES[r.type]}</h2></div></div>
     ${kv('Dates',`${D(r.start_date)}${r.end_date!==r.start_date?' to '+D(r.end_date):''}`)}${kv('Days',`<b>${plural(+r.days,'day')}</b>`)}${r.remarks?kv('Remarks',esc(r.remarks)):''}
     ${r.balance!==null?kv('Balance now',`<span class="${over?'warn':''}">${n1(r.balance)} days${over?'. This is more than their balance.':''}</span>`):''}${r.away.length?kv('Teammates also away',esc(r.away.join(', '))):''}${r.attachment?kv('Attachment',`<a href="${esc(r.attachment)}" target="_blank" rel="noopener">View attachment</a>`):''}${acts}</div>`}
@@ -456,7 +463,7 @@ const mailResult=r=>`<p class="banner ${r.sent_to.length?'ok':'bad'}">${r.sent_t
 
 /* ---------- actions ---------- */
 const A={
-  go:b=>{location.href=URLS[b.p]},retry:()=>render(),restart:()=>start(),
+  go:b=>{location.href=URLS[b.p]+(b.d?'?d='+b.d:'')},retry:()=>render(),restart:()=>start(),
   account:()=>me&&modal('My HR profile',`<div class="acctop"><span id="apv">${av(me.name,me.photo,'lg')}</span><div><b>${esc(me.name)}</b><br><small>${esc(me.email)} &middot; ${ROLE[me.role]}${me.emp_no?' &middot; '+esc(me.emp_no):''}</small>
       <div class="acts" style="margin-top:8px"><button type="button" class="btn sm" data-act="photopick">${me.photo?'Change photo':'Upload photo'}</button>${me.photo?'<button type="button" class="btn sm bad" data-act="photodel">Remove</button>':''}<input type="file" id="pfile" accept="image/*" hidden></div><small id="pmsg" class="err" role="alert"></small></div></div>
     `,null,{plain:true}),
@@ -476,7 +483,11 @@ const A={
   latecreate:b=>modal('Late creation',`<p>This day is more than 3 days ago.</p><p>A timesheet created now will be recorded as a <b>late creation</b>. Late creations are counted and may be used for performance review.</p><p class="muted">Choose <b>Accept</b> to continue, or <b>Cancel</b> to go back.</p>`,async(f,close)=>{st.late[b.d]=true;close();tsPaint()},{label:'Accept'}),
   itemedit:b=>itemModal(st.w.days.find(d=>d.date===st.tsd).ts.items.find(i=>i.id==b.id)),
   itemdel:async b=>{if(!confirm('Remove this activity?'))return;try{await api('ts_item_del',{id:b.id});toast('Activity removed.');render()}catch(x){toast(x.message)}},
+  heldadd:async()=>{try{await api('ts_held',{date:st.tsd,do:'add',late:st.late[st.tsd]?1:0});toast('Added. Please review them.');render()}catch(x){toast(x.message)}},
+  helddrop:async()=>{if(!confirm('Leave these off your timesheet?'))return;try{await api('ts_held',{date:st.tsd,do:'drop'});toast('Left off.');render()}catch(x){toast(x.message)}},
   tssubmit:async()=>{
+    const rv=(st.w.days.find(x=>x.date===st.tsd).ts||{items:[]}).items.filter(i=>i.review).length;
+    if(rv&&!confirm(`${rv} auto-added ${rv===1?'activity has':'activities have'} not been reviewed yet. Send the day anyway?`))return;
     const send=async()=>{try{await api('ts_submit',{date:st.tsd,late:st.late[st.tsd]?1:0});toast('Sent to your supervisor.');render()}catch(x){toast(x.message)}};
     const d=st.w.days.find(x=>x.date===st.tsd),nh=d.holiday||!d.workday?0:+(d.sched&&d.sched.normal_hours)||0,tot=d.calc?d.calc.hours:0;
     if(nh>0&&tot<nh){const r1=v=>String(Math.round(v*100)/100);
@@ -517,7 +528,7 @@ const A={
   admts:b=>{
     const r=b.d?st.sumd.rows.find(x=>x.work_date===b.d):null,ds=b.d||`${st.sy}-${pad(st.sm)}-01`;
     const stat=`<label>Status<select name="status">${['approved','pending','rejected'].map(s=>`<option value="${s}" ${(r?r.status:'approved')===s?'selected':''}>${STAT[s]}</option>`).join('')}</select></label>`;
-    const list=r?`<div class="alist">${r.items.map(it=>`<div class="act"><div class="ah"><b>${esc(it.activity)}</b><span class="num ahrs">${n1(it.hours)} h</span></div><div class="am">${[it.site+(it.site_detail?': '+it.site_detail:''),it.owner,'Machine '+it.machine_id].map(x=>`<span>${esc(x)}</span>`).join('')}</div><p class="ad">${esc(it.description)}</p></div>`).join('')}</div><small>To change the activities, set the status to Rejected so the staff member can fix and resend, or delete the day.</small>`:
+    const list=r?`<div class="alist">${r.items.map(it=>`<div class="act ${it.review?'review':''}">${it.review?'<p class="rv">Auto-added, not reviewed yet</p>':''}<div class="ah"><b>${esc(it.activity)}</b><span class="num ahrs">${n1(it.hours)} h</span></div><div class="am">${[it.site+(it.site_detail?': '+it.site_detail:''),it.owner,it.machine_id?'Machine '+it.machine_id:''].filter(Boolean).map(x=>`<span>${esc(x)}</span>`).join('')}</div><p class="ad">${esc(it.description)}</p></div>`).join('')}</div><small>To change the activities, set the status to Rejected so the staff member can fix and resend, or delete the day.</small>`:
       `<small>Adds an activity to this day. If the day already has activities, this one is added to them.</small>${itemFields(st.sumd.opts,{})}`;
     const m=modal(r?'Edit timesheet day':'Add timesheet day',`${fld('Date','work_date','date',`required value="${ds}" ${r?'readonly':''}`)}${list}${stat}
       ${r?'<button type="button" class="btn bad" id="del">Delete this day</button>':''}<small>This change is saved in the change log.</small>`,

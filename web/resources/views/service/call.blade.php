@@ -31,31 +31,69 @@
       <div class="panel">
         <h2>Service</h2>
         <dl class="facts">
-          <dt>Attended</dt><dd>{{ $call->attended_at?->format('j M Y, g:i A') ?? '–' }}@if ($call->attended_by) · {{ $call->attended_by }}@endif</dd>
+          <dt>Visits</dt><dd>{{ $call->visits->count() ?: '–' }}</dd>
           <dt>Closed</dt><dd>{{ $call->closed ? ($call->closed_at?->format('j M Y, g:i A') ?? 'Yes') : '–' }}@if ($call->closed && $call->closed_by) · {{ $call->closed_by }}@endif</dd>
           <dt>Report no.</dt><dd>{{ $call->service_report_no ?: '–' }}</dd>
           <dt>Charge client</dt><dd>@if ($call->chargeable) Yes · RM {{ number_format((float) $call->amount_to_charge, 2) }} @elseif ($call->closed) No @else – @endif</dd>
           @if ($call->remarks_to_accounts)<dt>To accounts</dt><dd>{{ $call->remarks_to_accounts }}</dd>@endif
         </dl>
+        <h2 style="margin-top:12px">Visits</h2>
+        @forelse ($call->visits as $n => $v)
+          @php $back = $errors->any() && old('_visit') === (string) $v->id; @endphp
+          <div class="visit">
+            <div class="visit-head"><strong>Visit {{ $n + 1 }}</strong><span>{{ $v->when() }}</span></div>
+            <small class="muted">{{ $v->attended_by ?: 'Technician not recorded' }}@if ($v->helpers && ($names = $v->helperNames())) · helped by {{ $names }}@endif</small>
+            @if ($v->work_done)<p class="pre">{{ $v->work_done }}</p>@endif
+            @if ($canEdit && ! $call->closed)
+              <details class="visit-edit" @if ($back) open @endif>
+                <summary><span class="link small-link" style="margin-left:0">Edit</span></summary>
+                <form method="post" action="{{ route('service.calls.visits.update', [$call, $v]) }}" class="form">
+                  @csrf @method('PUT')<input type="hidden" name="_visit" value="{{ $v->id }}">
+                  @include('service._visit-fields', ['visit' => $v, 'old' => $back])
+                  <div class="form-actions plain"><button class="btn small" type="submit">Save visit</button></div>
+                </form>
+                <form method="post" action="{{ route('service.calls.visits.destroy', [$call, $v]) }}" onsubmit="return confirm('Remove visit {{ $n + 1 }}? Timesheet activities from it that nobody has reviewed are removed too.')">
+                  @csrf @method('DELETE')<button class="btn ghost small danger" type="submit">Remove visit</button>
+                </form>
+              </details>
+            @endif
+          </div>
+        @empty
+          <p class="muted" style="margin:0">No visits yet.</p>
+        @endforelse
+        @if ($canEdit && ! $call->closed)
+          @php $back = $errors->any() && old('_visit') === 'new'; @endphp
+          <details class="visit-new" @if ($back || $call->visits->isEmpty()) open @endif>
+            <summary class="btn ghost small">+ Add visit</summary>
+            <form method="post" action="{{ route('service.calls.visits.store', $call) }}" class="form">
+              @csrf<input type="hidden" name="_visit" value="new">
+              @include('service._visit-fields', ['visit' => null, 'old' => $back])
+              <div class="form-actions plain"><button class="btn" type="submit">Save visit</button></div>
+            </form>
+          </details>
+        @endif
         @if ($call->service_remarks)<h2 style="margin-top:12px">What was done</h2><p class="pre">{{ $call->service_remarks }}</p>@endif
 
         @if ($canEdit && ! $call->closed)
-          @if (! $call->attended_at)
-            <form method="post" action="{{ route('service.calls.attend', $call) }}" class="form sub-form">
-              @csrf
-              <h3>Attend</h3>
-              <div class="field-grid">
-                <label class="field">Date and time<input type="datetime-local" name="attended_at" value="{{ old('attended_at', now()->format('Y-m-d\TH:i')) }}" required></label>
-                <label class="field">Attended by<input name="attended_by" list="staff" value="{{ old('attended_by', auth()->user()->name) }}" required></label>
-              </div>
-              <div class="form-actions plain"><button class="btn ghost" type="submit">Mark attended</button></div>
-            </form>
-          @endif
           @include('service._call-photos', ['slot' => 'after', 'old' => $call->photo_after_url])
           <form method="post" action="{{ route('service.calls.close', $call) }}" class="form sub-form">
             @csrf
             <h3>Close call</h3>
-            <label class="field">What was done<textarea name="service_remarks" rows="3" required>{{ old('service_remarks', $call->service_remarks) }}</textarea></label>
+            <p class="muted" style="margin:0">Close it once the issue is fixed. If it needs another visit, add the visit above and leave the call open.</p>
+            <label class="field">What was done<textarea name="service_remarks" rows="3" required>{{ old('service_remarks', $call->service_remarks ?: $call->visits->pluck('work_done')->filter()->implode("\n")) }}</textarea></label>
+            @if ($call->visits->isEmpty())
+              @php $went = old('visited', '1') === '1'; @endphp
+              <div class="field">Did someone visit?
+                <div class="owner-toggle" role="radiogroup">
+                  <label><input type="radio" name="visited" value="1" @checked($went) onchange="this.closest('form').querySelector('.visited').hidden = false"><span>Yes, record the visit</span></label>
+                  <label><input type="radio" name="visited" value="0" @checked(! $went) onchange="this.closest('form').querySelector('.visited').hidden = true"><span>No visit needed</span></label>
+                </div>
+              </div>
+              <div class="visited" @if (! $went) hidden @endif>
+                <label class="field">Attended by<input name="attended_by" list="staff" value="{{ old('_visit') ? auth()->user()->name : old('attended_by', auth()->user()->name) }}"></label>
+                <x-helpers-pick :team="$team" :picked="old('_visit') ? [] : old('helpers', [])" />
+              </div>
+            @endif
             <div class="field-grid">
               <label class="field">Closed on<input type="datetime-local" name="closed_at" value="{{ old('closed_at', now()->format('Y-m-d\TH:i')) }}" required></label>
               <label class="field">Service report no.<input name="service_report_no" value="{{ old('service_report_no', $call->service_report_no) }}" placeholder="e.g. PM-B-1722"></label>
@@ -72,7 +110,7 @@
             </div>
             <div class="form-actions plain"><button class="btn" type="submit">Close call</button></div>
           </form>
-          <datalist id="staff">@foreach ($staff as $s)<option value="{{ $s }}">@endforeach</datalist>
+          <datalist id="staff">@foreach ($team as $p)<option value="{{ $p->name }}">@endforeach</datalist>
         @else
           @include('service._call-photos', ['slot' => 'after', 'old' => $call->photo_after_url])
         @endif

@@ -351,3 +351,12 @@
   .hr-page .header .header-actions { display: flex; }
   .hr .quick .btn { flex: none; min-width: 180px; }
 }
+
+/* Activities added from service work, until the person opens and saves them (update-77) */
+.hr .act.review { border-color: var(--wt); background: var(--wts); }
+.hr .act.review .am span { background: var(--card); }
+.hr .act .rv { color: var(--wt); font-size: 14px; font-weight: 600; }
+.hr .banner ul { margin: 6px 0; padding-left: 18px; font-weight: 400; }
+.hr .banner .acts { margin-top: 8px; }
+.hr .dchip .mark { position: absolute; top: 5px; right: 5px; width: 9px; height: 9px; border-radius: 50%; background: var(--wt); }
+.hr .dchip.on .mark { box-shadow: 0 0 0 2px #fff; }

@@ -46,6 +46,13 @@ class Staff extends Authenticatable
         return $this->hasMany(StaffAccess::class, 'staff_id');
     }
 
+    /** People to pick for service work, plus anyone already picked who has since left. */
+    public static function serviceTeam(array $also = []): \Illuminate\Support\Collection
+    {
+        return self::where(fn ($q) => $q->where('active', true)->whereIn('role', ['service', 'admin']))->orWhereIn('id', $also)
+            ->orderBy('name')->get(['id', 'name']);
+    }
+
     public function isAdmin(): bool
     {
         return $this->role === 'admin';

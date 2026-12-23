@@ -379,7 +379,8 @@ class Hr
         if ($ids) {
             foreach (DB::table('hr_timesheet_items')->whereIn('ts_id', $ids)->orderBy('id')->get() as $r) {
                 $by[$r->ts_id][] = ['id' => (int) $r->id, 'activity' => $r->activity, 'location' => $r->loc, 'issue_no' => $r->issue_no, 'site' => $r->site,
-                    'site_detail' => $r->site_detail, 'owner' => $r->owner_name, 'machine_id' => $r->machine_id, 'hours' => (float) $r->hours, 'description' => $r->description];
+                    'site_detail' => $r->site_detail, 'owner' => $r->owner_name, 'machine_id' => $r->machine_id, 'hours' => (float) $r->hours, 'description' => $r->description,
+                    'review' => (bool) $r->needs_review];
             }
         }
 
@@ -398,6 +399,28 @@ class Hr
         return array_map(fn ($r) => ['id' => 0, 'sys' => true, 'activity' => 'Time Off', 'hours' => (float) $r['hours'],
             'description' => 'Time off '.self::niceTime($r['start_time']).' to '.self::niceTime($r['end_time']).'. Added automatically.'],
             self::rows("SELECT start_time,end_time,hours FROM hr_timeoffs WHERE user_id=? AND off_date=? AND status IN ('pending','approved') ORDER BY start_time", [$id, $d]));
+    }
+
+    /** More than 3 days back: the person has to accept "late creation" to start that day's timesheet. */
+    public static function isLate(string $d): bool
+    {
+        return strtotime(date('Y-m-d')) - strtotime($d) > 3 * 86400;
+    }
+
+    /** Leave asked for or approved on a day: no timesheet is needed. */
+    public static function hasLeave(int $id, string $d): bool
+    {
+        return self::row("SELECT 1 FROM hr_leaves WHERE user_id=? AND status IN ('pending','approved') AND ? BETWEEN start_date AND end_date", [$id, $d]) !== null;
+    }
+
+    /** After an activity was removed: updates the day's hours, or drops the timesheet when nothing is left on it. */
+    public static function tidySheet(int $ts): void
+    {
+        if (DB::table('hr_timesheet_items')->where('ts_id', $ts)->exists()) {
+            self::recalc($ts);
+        } else {
+            DB::table('hr_timesheets')->where('id', $ts)->delete();
+        }
     }
 
     /** A day's hours = its activities plus any time off that day, so a day with time off still adds up. */

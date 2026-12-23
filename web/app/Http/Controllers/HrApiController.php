@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Hr\AutoEntries;
 use App\Hr\Hr;
 use App\Hr\HrFiles;
 use Closure;
@@ -21,7 +22,7 @@ class HrApiController extends Controller
         'clash' => ['GET', 'staff'], 'week' => ['GET', 'staff'], 'att_status' => ['GET', 'staff'],
         'photo_set' => ['POST', 'staff'], 'photo_clear' => ['POST', 'staff'], 'leave_add' => ['POST', 'staff'], 'timeoff_add' => ['POST', 'staff'],
         'cancel' => ['POST', 'staff'], 'ts_item_save' => ['POST', 'staff'], 'ts_item_del' => ['POST', 'staff'], 'ts_submit' => ['POST', 'staff'],
-        'ts_recall' => ['POST', 'staff'], 'clock' => ['POST', 'staff'],
+        'ts_recall' => ['POST', 'staff'], 'ts_held' => ['POST', 'staff'], 'clock' => ['POST', 'staff'],
         'pending' => ['GET', 'boss'], 'decide' => ['POST', 'boss'],
         'summary' => ['GET', 'admin'], 'report' => ['GET', 'admin'], 'checklist' => ['GET', 'admin'], 'lock_list' => ['GET', 'admin'], 'audit_list' => ['GET', 'admin'],
         'users_list' => ['GET', 'admin'], 'leave_get' => ['GET', 'admin'], 'wt_get' => ['GET', 'admin'], 'opt_list' => ['GET', 'admin'],
@@ -253,6 +254,10 @@ class HrApiController extends Controller
                 'rejected' => $count("hr_timesheets WHERE user_id=? AND status='rejected' AND work_date>=?", [self::plus($this->today, -31)]),
             ],
             'missing_days' => $missing,
+            // Activities added from service work: not reviewed yet on days still open, and waiting for a day to take them.
+            'review' => Hr::row("SELECT COUNT(*) AS n, MIN(t.work_date) AS d FROM hr_timesheet_items i JOIN hr_timesheets t ON t.id=i.ts_id
+                WHERE t.user_id=? AND i.needs_review=1 AND t.status IN ('draft','rejected')", [$this->uid]),
+            'held' => Hr::row('SELECT COUNT(*) AS n, MIN(work_date) AS d FROM hr_auto_entries WHERE user_id=? AND held=1 AND work_date<=?', [$this->uid, $this->today]),
             'approvals' => Hr::approvals($this->me),
             'today' => $this->away($this->today), 'tomorrow' => $this->away(self::plus($this->today, 1)),
             'medical' => Hr::leaveDays($this->uid, "type IN ('medical','hospitalization')", "$y-01-01", $this->today),
@@ -409,6 +414,7 @@ class HrApiController extends Controller
         foreach (Hr::rows('SELECT DATE(in_at) AS d, MIN(in_at) AS i, MAX(out_at) AS o FROM hr_attendance WHERE user_id=? AND in_at>=? AND in_at<? AND out_at IS NOT NULL GROUP BY DATE(in_at)', [$this->uid, $mon, self::plus($end, 1)]) as $r) {
             $clock[$r['d']] = ['in' => substr($r['i'], 11, 5), 'out' => substr($r['o'], 11, 5)];
         }
+        $held = AutoEntries::held($this->uid, $mon, $end);
         $days = [];
         for ($i = 0; $i < 7; $i++) {
             $d = self::plus($mon, $i);
@@ -423,18 +429,13 @@ class HrApiController extends Controller
                 'leave' => $leave ? ['type' => $leave['type'], 'status' => $leave['status']] : null, 'off' => $off, 'sched' => $w['days'][$i + 1] ?? null,
                 'calc' => ['hours' => $total, 'n' => $n, 'x15' => $x15, 'x2' => $x2],
                 'ts' => $r ? ['status' => $r['status'], 'decision_note' => $r['decision_note'], 'late' => ! empty($r['late_on']), 'items' => $its] : null,
-                'clock' => $clock[$d] ?? null, 'locked' => Hr::locked($d), 'future' => $d > $this->today];
+                'held' => $held[$d] ?? [], 'clock' => $clock[$d] ?? null, 'locked' => Hr::locked($d), 'future' => $d > $this->today];
         }
         $late = fn (string $from, string $to) => (int) Hr::value('SELECT COUNT(*) FROM hr_timesheets WHERE user_id=? AND late_on BETWEEN ? AND ?', [$this->uid, $from, $to]);
 
         return ['start' => $mon, 'end' => $end, 'days' => $days, 'opts' => Hr::options(),
             'units' => DB::table('machines')->where('hidden', false)->orderBy('unit_id')->pluck('unit_id')->unique()->values()->all(),
             'late' => ['month' => $late(date('Y-m-01'), date('Y-m-t')), 'year' => $late(date('Y-01-01'), date('Y-12-31'))]];
-    }
-
-    private function isLate(string $d): bool
-    {
-        return strtotime($this->today) - strtotime($d) > 3 * 86400;
     }
 
     /** The person's timesheet for a day they may still change, or null when there is none yet. */
@@ -446,7 +447,7 @@ class HrApiController extends Controller
         if (Hr::locked($d)) {
             Hr::fail('That month is locked. Ask HR.', 423);
         }
-        if (Hr::row("SELECT 1 FROM hr_leaves WHERE user_id=? AND status IN ('pending','approved') AND ? BETWEEN start_date AND end_date", [$this->uid, $d])) {
+        if (Hr::hasLeave($this->uid, $d)) {
             Hr::fail('You have leave applied on this day, so no timesheet is needed. Cancel the leave first if you worked.', 409);
         }
         $h = Hr::row('SELECT id,status FROM hr_timesheets WHERE user_id=? AND work_date=?', [$this->uid, $d]);
@@ -463,11 +464,11 @@ class HrApiController extends Controller
     /** Starts a day's timesheet; days more than 3 days back need the person to accept "late creation". */
     private function newSheet(string $d): int
     {
-        if ($this->isLate($d) && ! $this->request->boolean('late')) {
+        if (Hr::isLate($d) && ! $this->request->boolean('late')) {
             Hr::fail('This day is more than 3 days ago. Choose Late creation first.', 422, ['needs_late' => true]);
         }
 
-        return DB::table('hr_timesheets')->insertGetId(['user_id' => $this->uid, 'work_date' => $d, 'status' => 'draft', 'late_on' => $this->isLate($d) ? $this->today : null]);
+        return DB::table('hr_timesheets')->insertGetId(['user_id' => $this->uid, 'work_date' => $d, 'status' => 'draft', 'late_on' => Hr::isLate($d) ? $this->today : null]);
     }
 
     /** Checks one activity from the form. A choice since removed from the lists stays valid on an activity that already has it. */
@@ -516,7 +517,7 @@ class HrApiController extends Controller
             Hr::fail('A day cannot have more than 24 hours in total.');
         }
         if ($id) {
-            DB::table('hr_timesheet_items')->where('id', $id)->update($row);
+            DB::table('hr_timesheet_items')->where('id', $id)->update($row + ['needs_review' => false]);
         } else {
             DB::table('hr_timesheet_items')->insert($row + ['ts_id' => $sheet]);
         }
@@ -546,11 +547,7 @@ class HrApiController extends Controller
             ?? Hr::fail('That activity no longer exists.', 404);
         $this->openSheet($r['work_date']);
         DB::table('hr_timesheet_items')->where('id', $r['id'])->delete();
-        if (DB::table('hr_timesheet_items')->where('ts_id', $r['ts_id'])->exists()) {
-            Hr::recalc((int) $r['ts_id']);
-        } else {
-            DB::table('hr_timesheets')->where('id', $r['ts_id'])->delete();
-        }
+        Hr::tidySheet((int) $r['ts_id']);
 
         return ['ok' => true];
     }
@@ -584,6 +581,32 @@ class HrApiController extends Controller
         if (! DB::table('hr_timesheets')->where('user_id', $this->uid)->where('work_date', $d)->where('status', 'pending')->update(['status' => 'draft'])) {
             Hr::fail('Only a day that is waiting for approval can be recalled.', 409);
         }
+        // Service work finished after the day was sent goes on now (not on a day with leave: that one cannot be edited).
+        if (! Hr::hasLeave($this->uid, $d)) {
+            $this->once($this->uid, fn () => AutoEntries::release($this->uid, $d, (int) DB::table('hr_timesheets')->where('user_id', $this->uid)->where('work_date', $d)->value('id')));
+        }
+
+        return ['ok' => true];
+    }
+
+    /** Activities from service work the day could not take at the time: add them now, or "Not needed". */
+    private function doTsHeld(): array
+    {
+        $d = $this->day('date');
+        if ($this->need('do') === 'drop') {
+            AutoEntries::dismiss($this->uid, $d);
+
+            return ['ok' => true];
+        }
+        $this->once($this->uid, function () use ($d) {
+            $h = $this->openSheet($d);
+            if (! AutoEntries::heldRows($this->uid)->where('work_date', $d)->exists()) {
+                Hr::fail('Nothing is waiting for this day any more. Reload the page.', 409);
+            }
+            if (! AutoEntries::release($this->uid, $d, $h ? (int) $h['id'] : $this->newSheet($d))) {
+                Hr::fail('A day cannot have more than 24 hours in total.');
+            }
+        });
 
         return ['ok' => true];
     }

@@ -176,6 +176,7 @@
         <div class="sign-grid">
           <div>
             <label class="field">Inspected by<input name="inspected_by_name" list="staff" value="{{ $v('inspected_by_name') }}" required></label>
+            <x-helpers-pick :team="$team" :picked="old('helpers', $errors->any() ? [] : ($report->helpers ?? []))">When a PM, PDI or RI is completed, each person gets a 1-hour activity on their timesheet, to review.</x-helpers-pick>
             <x-signature-pad name="inspected_signature" :value="$report->inspected_signature_url" label="Inspector's signature" />
           </div>
           <div>
@@ -184,7 +185,7 @@
             <x-signature-pad name="checked_signature" :value="$report->checked_signature_url" label="Customer's signature" />
           </div>
         </div>
-        <datalist id="staff">@foreach ($staff as $s)<option value="{{ $s }}">@endforeach</datalist>
+        <datalist id="staff">@foreach ($team as $p)<option value="{{ $p->name }}">@endforeach</datalist>
       </div>
 
       <div class="report-actions">
