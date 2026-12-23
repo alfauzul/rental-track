@@ -3,10 +3,12 @@
 namespace App\Http\Controllers;
 
 use App\Support\Notify;
+use App\Http\Controllers\Concerns\KeepsPhotos;
 use App\Http\Controllers\Concerns\ListFilters;
 use App\Models\InspectionReport;
 use App\Models\Machine;
 use App\Models\MachineServiceDue;
+use App\Models\Photo;
 use App\Models\RentalJob;
 use App\Models\ServiceCall;
 use App\Models\ServiceTask;
@@ -21,7 +23,7 @@ use Throwable;
 /** Service module, part 1: service calls, workshop tasks, PM due and the past reports. */
 class ServiceController extends Controller
 {
-    use ListFilters;
+    use KeepsPhotos, ListFilters;
 
     public const CALL_TABS = ['open' => 'Open', 'closed' => 'Closed', 'stale' => 'Not closed in Glide', 'all' => 'All'];
 
@@ -112,15 +114,15 @@ class ServiceController extends Controller
         Notify::send('service_call_new', 'Service call '.$call->number().' for '.($call->machine->unit_id ?? 'a machine').' created by '.$request->user()->name,
             self::callSummary($call), route('service.calls.show', $call), $request->user());
 
-        return redirect()->route('service.calls.show', $call)->with('status', $call->number().' logged.');
+        return redirect()->route('service.calls.show', $call)->with('status', $call->number().' logged. You can add photos of the problem below.');
     }
 
     public function showCall(ServiceCall $call)
     {
         abort_if($call->deleted_at, 404);
-        $call->load('machine', 'job.client');
+        $call->load('machine', 'job.client', 'photos');
 
-        return view('service.call', ['call' => $call, 'staff' => $this->serviceStaff()]);
+        return view('service.call', ['call' => $call, 'staff' => $this->serviceStaff(), 'drive' => GoogleDrive::connected()]);
     }
 
     public function editCall(ServiceCall $call)
@@ -182,6 +184,34 @@ class ServiceController extends Controller
         $call->update(['closed' => false, 'closed_at' => null, 'closed_by' => null]);
 
         return redirect()->route('service.calls.show', $call)->with('status', 'Reopened.');
+    }
+
+    /** A photo from before or after the repair. Still possible once the call is closed, as photos often come in later. */
+    public function addCallPhoto(Request $request, ServiceCall $call)
+    {
+        abort_if($call->deleted_at, 404);
+        $data = $this->validatePhoto($request, ['slot' => ['required', Rule::in(array_keys(ServiceCall::PHOTO_SLOTS))]]);
+        if ($call->photos()->where('slot', $data['slot'])->count() >= ServiceCall::MAX_PHOTOS) {
+            return response()->json(['message' => 'Up to '.ServiceCall::MAX_PHOTOS.' photos each for before and after. Remove one first.'], 422);
+        }
+        $id = $this->photoToDrive($request, $call->number().' - '.$data['slot'],
+            fn () => GoogleDrive::folder('Service calls', GoogleDrive::machineFolder($call->machine->unit_id ?? 'No machine')));
+        if (! is_string($id)) {
+            return $id;
+        }
+        $photo = Photo::create(['service_call_id' => $call->id, 'slot' => $data['slot'], 'drive_file_id' => $id]);
+
+        return response()->json(['id' => $photo->id, 'url' => $photo->url(), 'delete' => route('service.calls.photos.destroy', [$call, $photo])]);
+    }
+
+    /** Open calls only: a closed call keeps its photos (reopen it to remove one). */
+    public function deleteCallPhoto(ServiceCall $call, Photo $photo)
+    {
+        abort_if($call->deleted_at || (int) $photo->service_call_id !== (int) $call->id, 404);
+        abort_if($call->closed, 403);
+        $this->dropPhoto($photo);
+
+        return response()->json(['ok' => true]);
     }
 
     private function validateCall(Request $request): array

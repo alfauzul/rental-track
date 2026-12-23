@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Controllers\Concerns\KeepsPhotos;
 use App\Models\InspectionReport;
 use App\Models\Machine;
 use App\Models\Photo;
@@ -23,6 +24,8 @@ use Throwable;
  */
 class ServiceReportController extends Controller
 {
+    use KeepsPhotos;
+
     public function create(Request $request)
     {
         $kind = array_key_exists($request->query('kind'), InspectionReport::KINDS) ? $request->query('kind') : 'pm';
@@ -364,23 +367,14 @@ class ServiceReportController extends Controller
     public function uploadPhoto(Request $request, InspectionReport $report)
     {
         abort_unless($report->isDraft() && ! $report->deleted_at, 403);
-        $data = $request->validate([
+        $data = $this->validatePhoto($request, [
             'slot' => ['required', Rule::in(array_merge(array_keys(Checklists::PHOTOS[$report->machine_type] ?? []), ['additional']))],
-            'photo' => ['required', 'file', 'image', 'max:15360'],
             'title' => ['nullable', 'string', 'max:255'],
             'description' => ['nullable', 'string', 'max:2000'],
         ]);
-        if (! GoogleDrive::connected()) {
-            return response()->json(['message' => 'Google Drive is not connected, so photos cannot be saved. An admin can connect it under Settings > Google Drive.'], 422);
-        }
-        try {
-            $file = $request->file('photo');
-            $name = $report->report_no.' - '.$data['slot'].' - '.now()->format('Ymd-His').'.'.($file->extension() ?: 'jpg');
-            $id = GoogleDrive::upload($file, $name, $report->driveFolder());
-        } catch (Throwable $e) {
-            report($e);
-
-            return response()->json(['message' => 'Google Drive did not take the photo: '.$e->getMessage()], 502);
+        $id = $this->photoToDrive($request, $report->report_no.' - '.$data['slot'], fn () => $report->driveFolder());
+        if (! is_string($id)) {
+            return $id;
         }
         if ($data['slot'] !== 'additional') {
             $report->photos()->where('slot', $data['slot'])->get()->each(fn ($p) => $this->dropPhoto($p));
@@ -397,18 +391,6 @@ class ServiceReportController extends Controller
         $this->dropPhoto($photo);
 
         return request()->expectsJson() ? response()->json(['ok' => true]) : back()->with('status', 'Photo removed.');
-    }
-
-    private function dropPhoto(Photo $photo): void
-    {
-        if ($photo->drive_file_id && GoogleDrive::connected()) {
-            try {
-                GoogleDrive::trash($photo->drive_file_id);
-            } catch (Throwable $e) {
-                report($e);
-            }
-        }
-        $photo->delete();
     }
 
     // ---------------------------------------------------------------- helpers

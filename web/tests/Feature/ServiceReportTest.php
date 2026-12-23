@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\InspectionReport;
 use App\Models\Machine;
+use App\Models\ServiceCall;
 use App\Models\Staff;
 use App\Support\Checklists;
 use App\Support\Settings;
@@ -117,6 +118,56 @@ class ServiceReportTest extends TestCase
         $this->actingAs($svc)->get("/service/reports/{$r->id}")->assertSee('Sequencing cables')->assertSee('Interlock system');
     }
 
+    public function test_service_call_before_and_after_photos(): void
+    {
+        $svc = $this->person('service');
+        $view = $this->person('view_only');
+        DB::table('staff_access')->insert(['staff_id' => $view->id, 'module' => 'service', 'level' => 'view']);
+        $call = ServiceCall::create(['machine_id' => $this->machine('boom_lift')->id, 'reported_at' => now(), 'issue' => 'Hose leak', 'closed' => false,
+            'photo_before_url' => 'https://example.com/glide-before.jpg']);
+        $other = ServiceCall::create(['machine_id' => $call->machine_id, 'reported_at' => now(), 'issue' => 'Other', 'closed' => false]);
+        $page = "/service/calls/{$call->id}";
+        $json = ['Accept' => 'application/json'];
+        $send = fn ($slot, $file = null, $as = null) => $this->actingAs($as ?? $svc)->post("$page/photos", ['slot' => $slot, 'photo' => $file ?? UploadedFile::fake()->image('p.jpg', 50, 40)], $json);
+
+        // Drive off: the page says so and nothing is saved.
+        $this->actingAs($svc)->get($page)->assertOk()->assertSee('Before repair')->assertSee('After repair')->assertSee('Google Drive is not connected');
+        $send('before')->assertStatus(422);
+        $this->assertSame(0, $call->photos()->count());
+
+        $this->driveOn();
+        $this->actingAs($svc)->get($page)->assertSee('capture="environment"', false)->assertSee('glide-before.jpg');
+        $before = $send('before')->assertOk()->assertJsonStructure(['id', 'url', 'delete'])->json('id');
+        $send('after')->assertOk();
+        $send('after')->assertOk();
+        $send('during')->assertStatus(422);
+        $send('after', UploadedFile::fake()->create('x.pdf', 10, 'application/pdf'))->assertStatus(422)
+            ->assertJsonFragment(['message' => 'That file is not a photo the app can read. Use a JPG or PNG.']);
+        $this->assertSame(['before' => 1, 'after' => 2], $call->photos()->get()->countBy('slot')->all());
+        Http::assertSent(fn ($q) => str_contains($q->url(), 'uploadType=resumable') && str_starts_with($q['name'] ?? '', $call->number().' - before - '));
+
+        // View only: sees the photos, can't add or remove.
+        $this->actingAs($view)->get($page)->assertOk()->assertSee('Before repair photo')->assertDontSee('type="file"', false)->assertDontSee('photo-remove');
+        $send('after', null, $view)->assertForbidden();
+        $this->actingAs($view)->delete("$page/photos/$before", [], $json)->assertForbidden();
+
+        // A photo is only removed through its own call; a closed call still takes photos but keeps what it has.
+        $this->actingAs($svc)->delete("/service/calls/{$other->id}/photos/$before", [], $json)->assertNotFound();
+        $call->update(['closed' => true, 'closed_at' => now()]);
+        $send('after')->assertOk();
+        $this->actingAs($svc)->get($page)->assertSee('type="file"', false)->assertDontSee('photo-remove');
+        $this->actingAs($svc)->delete("$page/photos/$before", [], $json)->assertForbidden();
+        $call->update(['closed' => false]);
+        $this->actingAs($svc)->delete("$page/photos/$before", [], $json)->assertOk();
+        $this->assertSame(3, $call->photos()->count());
+
+        // At most 10 of each.
+        foreach (range(4, ServiceCall::MAX_PHOTOS) as $_) {
+            $send('after')->assertOk();
+        }
+        $send('after')->assertStatus(422)->assertJsonFragment(['message' => 'Up to 10 photos each for before and after. Remove one first.']);
+    }
+
     public function test_draft_resume_complete_and_pdf(): void
     {
         Storage::fake('local');
@@ -143,7 +194,10 @@ class ServiceReportTest extends TestCase
 
         // Resume: the form shows the saved answers; completing early lists what is missing.
         $this->actingAs($svc)->get("/service/reports/{$r->id}/edit")->assertOk()->assertSee($r->report_no)->assertSee('value="48.8"', false)
-            ->assertSee('Add', false)->assertSee('Save draft');
+            ->assertSee('Save draft')
+            // Each photo can be taken with the camera or picked from the device (zul 23 Dec).
+            ->assertSee('<input type="file" accept="image/*" capture="environment">', false)->assertSee('<input type="file" accept="image/*" >', false)
+            ->assertSee('<input type="file" accept="image/*"  multiple >', false);
         $this->actingAs($svc)->put("/service/reports/{$r->id}", ['kind' => 'pm', 'report_date' => now()->format('Y-m-d\TH:i'), 'hourmeter' => '7220.8',
             'inspection_type' => $interval, 'power_type' => 'RT', 'ans' => $half, 'tire_type' => 'Foam', 'inspected_by_name' => 'Saiful', 'action' => 'complete'])
             ->assertRedirect("/service/reports/{$r->id}/edit")->assertSessionHas('error', fn ($e) => str_contains($e, 'general check') && str_contains($e, "inspector's signature"));

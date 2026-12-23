@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /** A breakdown / service request on a machine (Glide "ServiceCalls"). */
 class ServiceCall extends Model
@@ -18,6 +19,11 @@ class ServiceCall extends Model
 
     public const CATEGORIES = ['Engine', 'Electrical Components', 'Electrical Wiring', 'Charger / Battery', 'Hose & Fittings',
         'Hydraulic Components', 'Mechanical', 'Tyre', 'Structure / Body', 'Operator error', 'Others'];
+
+    /** Repair photos (update-65), up to MAX_PHOTOS of each. */
+    public const PHOTO_SLOTS = ['before' => 'Before repair', 'after' => 'After repair'];
+
+    public const MAX_PHOTOS = 10;
 
     protected function casts(): array
     {
@@ -33,6 +39,11 @@ class ServiceCall extends Model
     public function job(): BelongsTo
     {
         return $this->belongsTo(RentalJob::class, 'job_id');
+    }
+
+    public function photos(): HasMany
+    {
+        return $this->hasMany(Photo::class)->orderBy('id');
     }
 
     public function number(): string

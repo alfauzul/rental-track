@@ -671,6 +671,26 @@ a.card.stat { color: inherit; text-decoration: none; } a.card.stat:hover { box-s
 .slot.busy .slot-img { opacity: .5; }
 .slot-foot { display: flex; justify-content: space-between; align-items: center; gap: 6px; padding: 6px 8px; font-size: 13px; }
 .slot-foot small { display: block; color: var(--muted); }
+/* Camera / Upload buttons under a photo (update-65). Camera only where the main pointer is a finger: computers ignore it. */
+.photo-btns { display: flex; gap: 6px; }
+.photo-btns .btn { flex: 0 1 auto; display: inline-flex; align-items: center; justify-content: center; gap: 5px; overflow: hidden; }
+.photo-btns svg { flex: none; }
+.cam-btn { display: none !important; }
+@media (pointer: coarse) { .cam-btn { display: inline-flex !important; } }
+.photo-btns .file-btn:focus-within { outline: 2px solid var(--brand); outline-offset: 1px; }
+.slot .photo-btns { padding: 0 6px 6px; }
+.slot .photo-btns .btn { flex: 1 1 0; padding-left: 4px; padding-right: 4px; font-size: 12px; }
+@media (pointer: coarse) { .slot .photo-btns .btn { flex-direction: column; gap: 2px; height: auto; min-height: 0; padding-top: 6px; padding-bottom: 6px; line-height: 1.2; } }
+@media (max-width: 480px) { .slot-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.slot-err { display: block; padding: 0 8px 6px; color: var(--danger); font-size: 12px; }
+.slot-err:empty { display: none; }
+.busy .photo-btns { opacity: .5; pointer-events: none; }
+.charge[hidden] { display: none; }
+.call-photos { display: grid; gap: 8px; margin-top: 14px; }
+.call-photos h2, .call-photos .hint { margin: 0; }
+.call-photos [data-photos]:not(:has(.slot)), .call-photos .hint:empty { display: none; }
+.call-photos .hint.bad { color: var(--danger); }
+.call-photos .photo-remove { width: 100%; border: 0; border-radius: 0; }
 .extra-add { margin-top: 10px; }
 .parts-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 6px 12px; margin-top: 6px; font-weight: 400; }
 .tick { display: flex; align-items: center; gap: 8px; font-size: 14px; }

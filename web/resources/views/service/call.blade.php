@@ -25,12 +25,7 @@
         </dl>
         <h2 style="margin-top:12px">Issue</h2>
         <p class="pre">{{ $call->issue ?: '–' }}</p>
-        @if ($call->photo_before_url || $call->photo_after_url)
-          <div class="links-list">
-            @if ($call->photo_before_url)<a class="btn ghost small" href="{{ $call->photo_before_url }}" target="_blank" rel="noopener">Photo before ›</a>@endif
-            @if ($call->photo_after_url)<a class="btn ghost small" href="{{ $call->photo_after_url }}" target="_blank" rel="noopener">Photo after ›</a>@endif
-          </div>
-        @endif
+        @include('service._call-photos', ['slot' => 'before', 'old' => $call->photo_before_url])
       </div>
 
       <div class="panel">
@@ -56,6 +51,7 @@
               <div class="form-actions plain"><button class="btn ghost" type="submit">Mark attended</button></div>
             </form>
           @endif
+          @include('service._call-photos', ['slot' => 'after', 'old' => $call->photo_after_url])
           <form method="post" action="{{ route('service.calls.close', $call) }}" class="form sub-form">
             @csrf
             <h3>Close call</h3>
@@ -77,7 +73,10 @@
             <div class="form-actions plain"><button class="btn" type="submit">Close call</button></div>
           </form>
           <datalist id="staff">@foreach ($staff as $s)<option value="{{ $s }}">@endforeach</datalist>
-        @elseif ($canEdit && $call->closed)
+        @else
+          @include('service._call-photos', ['slot' => 'after', 'old' => $call->photo_after_url])
+        @endif
+        @if ($canEdit && $call->closed)
           <form method="post" action="{{ route('service.calls.reopen', $call) }}" onsubmit="return confirm('Reopen {{ $call->number() }}?')">
             @csrf<div class="form-actions plain"><button class="btn ghost" type="submit">Reopen</button></div>
           </form>
@@ -85,4 +84,5 @@
       </div>
     </div>
   </div>
+  @if ($canEdit)<script src="{{ asset('js/photo-upload.js') }}?v=65"></script>@endif
 @endsection

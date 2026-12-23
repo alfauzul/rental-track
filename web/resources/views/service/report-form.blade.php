@@ -131,9 +131,9 @@
                 @php $ph = ($photos[$code] ?? collect())->first(); @endphp
                 <div class="slot" data-slot="{{ $code }}">
                   <div class="slot-img">@if ($ph)<img src="{{ $ph->url() }}" alt="{{ $label }}">@endif</div>
-                  <div class="slot-foot"><span>{{ $label }}</span>
-                    <label class="btn ghost small file-btn">{{ $ph ? 'Replace' : 'Add' }}<input type="file" accept="image/*" capture="environment" class="slot-input" hidden></label>
-                  </div>
+                  <div class="slot-foot"><span>{{ $label }}</span></div>
+                  <x-photo-buttons :replace="(bool) $ph" />
+                  <small class="slot-err" role="alert"></small>
                 </div>
               @endforeach
             </div>
@@ -149,8 +149,8 @@
           <div class="field-grid extra-add">
             <label class="field">Title<input id="extra-title" placeholder="e.g. Broken guard rail"></label>
             <label class="field">Description<input id="extra-desc" placeholder="Optional"></label>
-            <label class="btn small file-btn" style="align-self:end">+ Add photo<input type="file" accept="image/*" id="extra-input" hidden></label>
           </div>
+          <div id="extra-add"><x-photo-buttons :multiple="true" /></div>
           <p class="hint" id="photo-msg" role="status"></p>
         @endif
         </div>
@@ -200,6 +200,7 @@
     @endif
   </div>
 
+  <script src="{{ asset('js/photo-upload.js') }}?v=65"></script>
   <script>
     (() => {
       const form = document.getElementById('report-form');
@@ -388,61 +389,39 @@
         form.querySelectorAll(':scope > input[type=hidden][name=action]').forEach((x) => x.remove());
       });
 
-      // ---- Photos: shrink on the phone (max 1600 px JPEG), then upload to Drive through the app.
+      // ---- Photos: from the camera or the device, sent to Drive through the app (js/photo-upload.js).
       const msg = document.getElementById('photo-msg');
-      const shrink = (file) => new Promise((resolve) => {
-        const img = new Image();
-        img.onload = () => {
-          const k = Math.min(1, 1600 / Math.max(img.width, img.height));
-          const c = document.createElement('canvas');
-          c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
-          c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-          URL.revokeObjectURL(img.src);
-          c.toBlob((b) => resolve(b || file), 'image/jpeg', 0.8);
-        };
-        img.onerror = () => resolve(file);
-        img.src = URL.createObjectURL(file);
-      });
-      const upload = async (file, slot, extra = {}) => {
-        msg.textContent = 'Uploading photo…';
-        const fd = new FormData();
-        fd.append('photo', await shrink(file), 'photo.jpg');
-        fd.append('slot', slot);
-        Object.entries(extra).forEach(([k, val]) => fd.append(k, val));
-        const res = await fetch(@json($editing ? route('service.reports.photos.store', $report) : ''), {
-          method: 'POST', body: fd, headers: { 'X-CSRF-TOKEN': form.querySelector('[name=_token]').value, Accept: 'application/json' },
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) { msg.textContent = data.message || 'The photo did not upload. Try again.'; return null; }
-        msg.textContent = 'Photo saved.';
-        return data;
-      };
-      document.querySelectorAll('.slot-input').forEach((inp) => inp.addEventListener('change', async () => {
-        const slot = inp.closest('.slot'); if (!inp.files[0]) return;
-        slot.classList.add('busy');
+      const upload = (file, slot, extra = {}) => RTPhotos.send(@json($editing ? route('service.reports.photos.store', $report) : ''), file, { slot, ...extra });
+      document.querySelectorAll('.slot[data-slot] input[type=file]').forEach((inp) => inp.addEventListener('change', async () => {
+        const slot = inp.closest('.slot'), err = slot.querySelector('.slot-err'); if (!inp.files[0]) return;
+        slot.classList.add('busy'); err.textContent = '';
         const data = await upload(inp.files[0], slot.dataset.slot);
         slot.classList.remove('busy'); inp.value = '';
-        if (data) { bumpPhotos(slot.querySelector('img') ? 0 : 1); slot.querySelector('.slot-img').innerHTML = ''; const im = new Image(); im.src = data.url; slot.querySelector('.slot-img').append(im); inp.parentElement.firstChild.textContent = 'Replace'; }
+        if (data.error) { err.textContent = data.error; return; }
+        bumpPhotos(slot.querySelector('img') ? 0 : 1);
+        const im = new Image(); im.src = data.url; slot.querySelector('.slot-img').replaceChildren(im);
+        slot.querySelectorAll('[data-replace]').forEach((t) => { t.textContent = t.dataset.replace; });
       }));
-      const extra = document.getElementById('extra-input');
       const bumpPhotos = (n) => {
         const c = document.getElementById('photo-count'), now = (parseInt(c.textContent, 10) || 0) + n;
         c.textContent = now > 0 ? now + ' added' : '';
       };
-      extra?.addEventListener('change', async () => {
-        if (!extra.files[0]) return;
-        const t = document.getElementById('extra-title'), d = document.getElementById('extra-desc');
-        const data = await upload(extra.files[0], 'additional', { title: t.value, description: d.value });
-        extra.value = '';
-        if (data) {
+      const extraAdd = document.getElementById('extra-add');
+      extraAdd?.querySelectorAll('input[type=file]').forEach((inp) => inp.addEventListener('change', async () => {
+        const files = [...inp.files]; if (!files.length) return;
+        const t = document.getElementById('extra-title'), d = document.getElementById('extra-desc'), title = t.value, description = d.value;
+        extraAdd.classList.add('busy');
+        const errors = await RTPhotos.each(files, msg, (f) => upload(f, 'additional', { title, description }), (data) => {
           const box = document.createElement('div'); box.className = 'slot';
           const pic = document.createElement('div'); pic.className = 'slot-img'; const im = new Image(); im.src = data.url; pic.append(im);
-          const foot = document.createElement('div'); foot.className = 'slot-foot'; const sp = document.createElement('span'); sp.textContent = t.value || 'Photo';
+          const foot = document.createElement('div'); foot.className = 'slot-foot'; const sp = document.createElement('span'); sp.textContent = title || 'Photo';
           const del = document.createElement('button'); del.type = 'button'; del.className = 'btn ghost small photo-del'; del.dataset.url = data.delete; del.textContent = 'Remove';
           foot.append(sp, del); box.append(pic, foot); document.getElementById('extra-photos').append(box);
-          t.value = ''; d.value = ''; bumpPhotos(1);
-        }
-      });
+          bumpPhotos(1);
+        });
+        extraAdd.classList.remove('busy'); inp.value = '';
+        if (!errors) { t.value = ''; d.value = ''; }
+      }));
       document.addEventListener('click', async (e) => {
         const b = e.target.closest('.photo-del'); if (!b) return;
         const res = await fetch(b.dataset.url, { method: 'DELETE', headers: { 'X-CSRF-TOKEN': form.querySelector('[name=_token]').value, Accept: 'application/json' } });
