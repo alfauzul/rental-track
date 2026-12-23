@@ -906,7 +906,9 @@ dialog.done-pop[open] { display: flex; flex-direction: column; align-items: cent
 [data-theme="dark"] .done-tick { background: #173323; color: #8fdba5; }
 .done-actions { display: flex; gap: 10px; justify-content: center; margin-top: 6px; }
 /* Waiting for RI / PDI (update-60) */
-.wait-panel { margin-bottom: 14px; }
+.wait-panel { --wait-line: #ecd06a; --line-soft: #f0dc92; --muted: #5f5530; margin-bottom: 14px; background: #fff6cf; border: 1px solid var(--wait-line); }
+[data-theme="dark"] .wait-panel { --wait-line: #6b5a1c; --line-soft: #4d4218; --muted: #d3c68f; background: #332c12; }
+.wait-panel .btn.ghost { background: var(--card); }
 .wait-panel h2 { margin: 0; }
 .wait-list { list-style: none; margin: 0; padding: 0; display: grid; }
 .wait-list li { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line-soft, #eef1f5); }

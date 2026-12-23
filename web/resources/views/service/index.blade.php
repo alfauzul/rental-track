@@ -28,7 +28,7 @@
         <a href="{{ route('service.calls') }}" class="tile tint"><i><x-icon name="call" /></i>Service calls</a>
         <a href="{{ route('service.tasks') }}" class="tile tint"><i><x-icon name="service" /></i>Workshop tasks</a>
         <a href="{{ route('service.due') }}" class="tile tint"><i><x-icon name="cal" /></i>Service Due</a>
-        <a href="{{ route('service.reports') }}" class="tile tint"><i><x-icon name="invoice" /></i>Reports</a>
+        <a href="{{ route('service.reports', ['kind' => 'all']) }}" class="tile tint"><i><x-icon name="invoice" /></i>Reports</a>
         <a href="{{ route('service.reports', ['kind' => 'pm']) }}" class="tile tint"><i><x-icon name="pm" /></i>PM reports</a>
         <a href="{{ route('service.reports', ['kind' => 'pdi']) }}" class="tile tint"><i><x-icon name="pdi" /></i>PDI</a>
         <a href="{{ route('service.reports', ['kind' => 'receiving']) }}" class="tile tint"><i><x-icon name="ri" /></i>Receiving</a>

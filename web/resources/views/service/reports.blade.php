@@ -2,16 +2,23 @@
 @php use App\Models\InspectionReport; @endphp
 
 @section('content')
-  @php $tabs = ['pm' => 'Preventive Maintenance', 'receiving' => 'Receiving Inspection', 'pdi' => 'Pre-Delivery Inspection', 'others' => 'Others']; @endphp
-  <x-page-header title="PM" :sub="$tabs[$kind]" :back="route('home')">
-    @can('module', ['service', 'edit'])<a href="{{ route('service.reports.create', ['kind' => $kind]) }}" class="btn white">+ New {{ InspectionReport::KINDS[$kind] }}</a>@endcan
+  @php $tabs = ['all' => 'All', 'pm' => 'Preventive Maintenance', 'receiving' => 'Receiving Inspection', 'pdi' => 'Pre-Delivery Inspection', 'others' => 'Others']; @endphp
+  <x-page-header title="PM" :sub="$kind === 'all' ? 'All reports' : $tabs[$kind]" :back="route('home')">
+    @can('module', ['service', 'edit'])<a href="{{ $kind === 'all' ? route('service.new') : route('service.reports.create', ['kind' => $kind]) }}" class="btn white">+ New {{ InspectionReport::KINDS[$kind] ?? 'report' }}</a>@endcan
   </x-page-header>
   <div class="section lift">
-    <nav class="u-tabs panel-tabs" aria-label="Report kinds">
+    <nav class="u-tabs panel-tabs" id="kind-tabs" style="gap:18px" aria-label="Report kinds">
       @foreach ($tabs as $k => $label)
         <a href="{{ route('service.reports', ['kind' => $k]) }}" @class(['on' => $kind === $k])>{{ $label }} <small class="muted">{{ $counts[$k] ?? 0 }}</small>@if (($waiting[$k] ?? collect())->isNotEmpty())<span class="chip red tab-wait">{{ $waiting[$k]->count() }} waiting</span>@endif</a>
       @endforeach
     </nav>
+    <script>
+      // Phone: the tabs scroll sideways, so bring the open one into view.
+      (() => {
+        const nav = document.getElementById('kind-tabs'), on = nav.querySelector('.on');
+        nav.scrollLeft += on.getBoundingClientRect().left - nav.getBoundingClientRect().left - 16;
+      })();
+    </script>
     <form method="get" action="{{ route('service.reports') }}" class="panel g-tools" style="margin-top:14px">
       <input type="hidden" name="kind" value="{{ $kind }}">
       <label class="field">Search<input type="search" name="q" value="{{ $f['q'] }}" placeholder="Report no., machine, client, site" autocomplete="off"></label>
@@ -28,8 +35,9 @@
     <x-flash />
     @if (($waiting[$kind] ?? collect())->isNotEmpty())
       {{-- DEMOB -> RI -> PDI -> Rental ready (zul 20 Dec): machines In service until these are done. --}}
-      <div class="panel wait-panel">
-        <h2>{{ $kind === 'receiving' ? 'Waiting for receiving inspection' : 'Waiting for pre-delivery inspection' }} <small class="muted">{{ $waiting[$kind]->count() }}</small></h2>
+      <div class="panel wait-panel fold open" id="wait-panel" data-kind="{{ $kind }}">
+        <button type="button" class="fold-head" aria-expanded="true" aria-controls="wait-body"><h2>{{ $kind === 'receiving' ? 'Waiting for receiving inspection' : 'Waiting for pre-delivery inspection' }} <small class="muted">{{ $waiting[$kind]->count() }}</small></h2><span class="chev" aria-hidden="true"></span></button>
+        <div class="fold-body" id="wait-body">
         <p class="muted" style="margin:0">{{ $kind === 'receiving' ? 'Demobbed machines. Once the RI is completed they move to Pre-Delivery Inspection.' : 'Machines become Rental ready once the PDI is completed (and no PM is overdue). A PDI older than 7 days has to be done again.' }}</p>
         <ul class="wait-list">
           @foreach ($waiting[$kind] as $w)
@@ -43,7 +51,21 @@
             </li>
           @endforeach
         </ul>
+        </div>
       </div>
+      <script>
+        // Open or closed is remembered on this device, separately for RI and PDI.
+        (() => {
+          const panel = document.getElementById('wait-panel'), head = panel.querySelector('.fold-head'), key = 'rt-wait-' + panel.dataset.kind;
+          const show = (open) => { panel.classList.toggle('open', open); head.setAttribute('aria-expanded', open ? 'true' : 'false'); };
+          try { if (localStorage.getItem(key) === 'closed') show(false); } catch (e) { /* private mode */ }
+          head.addEventListener('click', () => {
+            const open = !panel.classList.contains('open');
+            show(open);
+            try { localStorage.setItem(key, open ? 'open' : 'closed'); } catch (e) { /* private mode */ }
+          });
+        })();
+      </script>
     @endif
     @if ($drafts && request('status') !== 'draft')
       <p class="notice"><strong>{{ $drafts }} draft {{ \Illuminate\Support\Str::plural('report', $drafts) }}</strong> not completed yet. <a class="link" href="{{ route('service.reports', ['kind' => $kind, 'status' => 'draft']) }}">Show drafts</a></p>

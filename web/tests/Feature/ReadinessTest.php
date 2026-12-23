@@ -84,6 +84,14 @@ class ReadinessTest extends TestCase
         $this->actingAs($admin)->get('/service/reports?kind=receiving')->assertOk()->assertSee('Waiting for receiving inspection')
             ->assertSee($m->unit_id)->assertSee('kind=receiving&amp;machine='.$m->id, false);
         $this->actingAs($admin)->get('/service')->assertOk()->assertSee('Waiting for inspection');
+
+        // "All reports" lists every kind, without a waiting list; the other tabs keep to their own kind (update-80).
+        $pm = $this->report($m, 'pm', now()->addDay());
+        $ri = $this->report($m, 'receiving', now()->addDay(), 'draft');
+        $this->actingAs($admin)->get('/service/reports?kind=all')->assertOk()->assertSee($pm->report_no)->assertSee($ri->report_no)
+            ->assertSee('+ New report')->assertDontSee('id="wait-panel"', false);
+        $this->actingAs($admin)->get('/service/reports?kind=all&status=draft')->assertSee($ri->report_no)->assertDontSee($pm->report_no);
+        $this->actingAs($admin)->get('/service/reports')->assertSee($pm->report_no)->assertDontSee($ri->report_no);
         $this->actingAs($admin)->get('/')->assertOk();
         $this->actingAs($admin)->get('/service/due')->assertOk()->assertSee('class="wide">Where', false);
     }

@@ -534,10 +534,10 @@ class ServiceController extends Controller
 
     public function reports(Request $request)
     {
-        $kind = array_key_exists($request->query('kind'), InspectionReport::KINDS) ? $request->query('kind') : 'pm';
+        $kind = $request->query('kind') === 'all' || array_key_exists($request->query('kind'), InspectionReport::KINDS) ? $request->query('kind') : 'pm';
         $f = $this->filterValues($request);
         $reports = InspectionReport::live()->with('machine')
-            ->when($kind, fn ($w) => $w->where('kind', $kind))
+            ->when($kind !== 'all', fn ($w) => $w->where('kind', $kind))
             ->when(in_array($request->query('status'), ['draft', 'completed'], true), fn ($w) => $w->where('status', $request->query('status')))
             ->when(in_array($request->query('type'), ['boom_lift', 'scissor_lift', 'awp'], true), fn ($w) => $w->where('machine_type', $request->query('type')))
             ->tap(fn ($w) => $this->applyFilters($w, ['q' => ''] + $f, 'date(report_date)', [], 'customer'))
@@ -552,8 +552,9 @@ class ServiceController extends Controller
                 fn ($d) => $d->orderByDesc('report_date')->orderByDesc('id'), 'inspection_reports.id'))
             ->paginate($f['per'])->withQueryString();
         $counts = InspectionReport::live()->select('kind', DB::raw('count(*) n'))->groupBy('kind')->pluck('n', 'kind');
+        $counts['all'] = $counts->sum();
 
-        $drafts = InspectionReport::live()->where('kind', $kind)->where('status', 'draft')->count();
+        $drafts = InspectionReport::live()->when($kind !== 'all', fn ($w) => $w->where('kind', $kind))->where('status', 'draft')->count();
         $waiting = self::waiting();
 
         return view('service.reports', compact('reports', 'kind', 'counts', 'f', 'drafts', 'waiting'));
