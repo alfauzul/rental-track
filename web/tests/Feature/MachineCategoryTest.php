@@ -77,4 +77,19 @@ class MachineCategoryTest extends TestCase
         $this->actingAs($sales)->get("/rental/new?$dates&category=ScissorElectric19&unit={$b->unit_id}")->assertSee('No machines in ScissorElectric19');
         $this->actingAs($sales)->get('/rental/new?skip=1')->assertOk()->assertSee('ScissorElectric32');
     }
+
+    public function test_category_lists_run_awp_scissor_telescopic_articulating_then_height(): void
+    {
+        $admin = $this->person('admin');
+        $order = ['AWPElectric30', 'AWPElectric40', 'ScissorElectric19', 'ScissorElectric40', 'ScissorDiesel53', 'TelescopicDiesel60', 'TelescopicDiesel120',
+            'ArticulatingElectric30', 'ArticulatingDiesel45', 'ArticulatingElectric45', 'ArticulatingDiesel60', 'SpiderDiesel49'];
+        $units = collect($order)->shuffle()->mapWithKeys(fn ($c) => [$c => $this->machine(['machine_type' => 'other', 'category' => $c])->unit_id]);
+        $options = array_map(fn ($c) => 'value="'.$c.'"', $order);
+
+        foreach (['/fleet', '/fleet/new', '/rental/new'] as $page) {
+            $this->actingAs($admin)->get($page)->assertOk()->assertSeeInOrder($options, false);
+        }
+        $this->actingAs($admin)->get('/fleet?sort=category')->assertSeeInOrder(array_map(fn ($c) => '<strong>'.$units[$c].'</strong>', $order), false);
+        $this->actingAs($admin)->get('/fleet?sort=category&dir=desc')->assertOk();
+    }
 }

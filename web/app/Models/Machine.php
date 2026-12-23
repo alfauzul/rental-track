@@ -18,6 +18,22 @@ class Machine extends Model
         return ['hidden' => 'boolean', 'in_fleet' => 'boolean', 'current_hourmeter' => 'float', 'pma_expiry' => 'date', 'own_date' => 'date', 'pma_renewal_submitted' => 'date'];
     }
 
+    /**
+     * Sort key for categories (zul 23 Dec): AWP, Scissor, Telescopic, Articulating, then other names;
+     * within each the height at the end, low to high, whatever the prime mover.
+     */
+    public static function categoryOrder(string $category): array
+    {
+        $kind = 9;
+        foreach (['AWP', 'Scissor', 'Telescopic', 'Articulating'] as $i => $prefix) {
+            if (stripos($category, $prefix) === 0) {
+                $kind = $i;
+            }
+        }
+
+        return [$kind, preg_match('/(\d+)\D*$/', $category, $m) ? (int) $m[1] : PHP_INT_MAX, strtolower($category)];
+    }
+
     /** Last quarterly PM, next due date and whether it is overdue (view machine_service_due). */
     public function serviceDue(): HasOne
     {

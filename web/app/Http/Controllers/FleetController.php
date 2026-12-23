@@ -61,8 +61,8 @@ class FleetController extends Controller
             $key = fn ($r) => match ($sort) {
                 'unit' => strtolower($r->machine->unit_id),
                 'model' => strtolower((string) $r->machine->model),
-                // Natural order (19 before 100); machines without a category last.
-                'category' => $r->machine->category ? preg_replace_callback('/\d+$/', fn ($d) => str_pad($d[0], 4, '0', STR_PAD_LEFT), $r->machine->category) : '~',
+                // The order of the category lists; machines without a category last.
+                'category' => $r->machine->category ? Machine::categoryOrder($r->machine->category) : [10, 0, ''],
                 'type' => $r->machine->machine_type,
                 'owner' => $r->machine->ownership,
                 'status' => $order[$r->state] ?? 9,
@@ -210,7 +210,7 @@ class FleetController extends Controller
     /** Every category in use, inactive machines included: what the form offers. */
     private function categories(): \Illuminate\Support\Collection
     {
-        return Machine::whereNotNull('category')->where('category', '!=', '')->distinct()->pluck('category')->sort(SORT_NATURAL)->values();
+        return Machine::whereNotNull('category')->where('category', '!=', '')->distinct()->pluck('category')->sortBy(fn ($c) => Machine::categoryOrder($c))->values();
     }
 
     private function lists(): array

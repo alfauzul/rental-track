@@ -35,10 +35,10 @@ class Availability
         return Machine::rentable()->whereNotNull('model')->where('model', '!=', '')->distinct()->orderBy('model')->pluck('model');
     }
 
-    /** Machine categories in use, by kind, then power, then height (ScissorElectric19 before ScissorElectric100). */
+    /** Machine categories in use, in the order of Machine::categoryOrder(). */
     public static function categories(): Collection
     {
-        return Machine::rentable()->whereNotNull('category')->distinct()->pluck('category')->sort(SORT_NATURAL)->values();
+        return Machine::rentable()->whereNotNull('category')->distinct()->pluck('category')->sortBy(fn ($c) => Machine::categoryOrder($c))->values();
     }
 
     /** @return Collection<int, object{machine: Machine, state: string, jobs: Collection, freeFrom: ?CarbonImmutable, note: ?string}> */
