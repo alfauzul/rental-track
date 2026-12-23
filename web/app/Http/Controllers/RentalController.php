@@ -55,6 +55,7 @@ class RentalController extends Controller
             ->when($q !== '', function ($w) use ($q) {
                 $like = '%'.str_replace(['%', '_'], ['\%', '\_'], $q).'%';
                 $w->where(fn ($s) => $s->where('site_name', 'like', $like)
+                    ->orWhere(fn ($p) => $p->where('mmhe', true)->where('mmhe_project', 'like', $like))
                     ->orWhereHas('machine', fn ($m) => $m->where('unit_id', 'like', $like)->orWhere('model', 'like', $like))
                     ->orWhereHas('client', fn ($c) => $c->where('name', 'like', $like))
                     ->orWhere('id', ltrim(preg_replace('/\D/', '', $q), '0') ?: 0));
@@ -138,7 +139,7 @@ class RentalController extends Controller
         if ($copy) {
             // Everything but the machine, the MOB/DEMOB dates (follow the new dates) and the sales PIC (creator rule).
             $job->fill($copy->only(['rental_type', 'rate', 'transport', 'transport_charge', 'site_name', 'site_address',
-                'site_map_url', 'site_pic_name', 'site_pic_phone', 'remarks']));
+                'site_map_url', 'site_pic_name', 'site_pic_phone', 'remarks', 'mmhe', 'mmhe_project']));
             $job->start_date ??= $copy->start_date;
             $job->end_date ??= $copy->end_date;
         }
@@ -377,7 +378,15 @@ class RentalController extends Controller
             'site_pic_phone' => ['nullable', 'string', 'max:255'],
             'sales_pic' => ['nullable', 'string', 'max:255'],
             'remarks' => ['nullable', 'string', 'max:5000'],
-        ], ['end_date.after_or_equal' => 'The end date cannot be before the start date.', 'site_map_url.url' => 'The map link must be a web link (https://...).']);
+            'mmhe' => ['nullable', 'boolean'],
+            'mmhe_project' => ['nullable', 'required_if_accepted:mmhe', 'string', 'max:255'],
+        ], ['mmhe_project.required_if_accepted' => 'Enter the MMHE Project Name.', 'end_date.after_or_equal' => 'The end date cannot be before the start date.', 'site_map_url.url' => 'The map link must be a web link (https://...).']);
+        if ($request->has('mmhe')) {
+            $data['mmhe'] = $request->boolean('mmhe');
+        }
+        if (! ($data['mmhe'] ?? false)) {
+            unset($data['mmhe_project']); // Unticked: the last project name stays, ready for when it is ticked again.
+        }
         if (! $creating) {
             $data['machine_id'] = $job->machine_id;
             unset($data['client_name']);
@@ -561,6 +570,7 @@ class RentalController extends Controller
             'clients' => Client::live()->orderBy('name')->pluck('name'),
             'salesPics' => RentalJob::whereNotNull('sales_pic')->distinct()->orderBy('sales_pic')->pluck('sales_pic'),
             // "Check rates" window (update-51): Rental Rate per model key, End User and Cross Rental Partners, by rental type.
+            'mmheProjects' => RentalJob::live()->where('mmhe', true)->whereNotNull('mmhe_project')->groupBy('mmhe_project')->orderByRaw('MAX(start_date) DESC')->pluck('mmhe_project'),
             'rateCard' => \App\Support\Analysis::rateCard(),
         ];
     }

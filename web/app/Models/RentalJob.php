@@ -25,7 +25,7 @@ class RentalJob extends Model
     {
         return [
             'start_date' => 'date', 'end_date' => 'date', 'mob_date' => 'date', 'demob_date' => 'date',
-            'rate' => 'decimal:2', 'transport_charge' => 'decimal:2', 'site_updated_at' => 'datetime',
+            'rate' => 'decimal:2', 'transport_charge' => 'decimal:2', 'site_updated_at' => 'datetime', 'mmhe' => 'boolean',
         ];
     }
 
@@ -47,6 +47,18 @@ class RentalJob extends Model
     public function remarksLog(): HasMany
     {
         return $this->hasMany(JobRemark::class, 'job_id')->whereNull('deleted_at')->latest('created_at');
+    }
+
+    /** The MMHE paperwork steps of a job tagged MMHE. Glide left a few jobs with blank repeats, so the first row counts. */
+    public function mmhePaperwork(): HasOne
+    {
+        return $this->hasOne(MmhePaperwork::class, 'job_id')->orderBy('id');
+    }
+
+    /** The job's MMHE steps; a blank set when nothing has been ticked yet. */
+    public function mmheSteps(): MmhePaperwork
+    {
+        return $this->mmhePaperwork ?? new MmhePaperwork(['job_id' => $this->id]);
     }
 
     /** Machine swap: the job of the broken-down machine that this job continues. */

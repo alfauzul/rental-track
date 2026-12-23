@@ -33,6 +33,14 @@ class InvoiceLine extends Model
         $q->whereNull('credit_for_id')->where(fn ($w) => $w->where('invoiced', true)->orWhereNull('amount_to_invoice')->orWhere('amount_to_invoice', '>', 0));
     }
 
+    /** Lines of jobs tagged MMHE (true), or every other line, those without a job included (false). */
+    public function scopeMmhe(Builder $q, bool $is): void
+    {
+        $tagged = fn ($s) => $s->select('id')->from('rental_jobs')->where('mmhe', true);
+        $is ? $q->whereIn('job_id', $tagged)
+            : $q->where(fn ($w) => $w->whereNull('job_id')->orWhereNotIn('job_id', $tagged));
+    }
+
     /** What is still owed: nothing once paid; the net invoiced amount once invoiced; else the amount to invoice. */
     public function balance(): float
     {

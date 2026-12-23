@@ -16,6 +16,9 @@
         @foreach ($side as [$route, $label, $icon])
           <a href="{{ route($route) }}" @class(['on' => request()->routeIs($route, $route.'.*')])><x-icon :name="$icon" :size="20" color="currentColor" />{{ $label }}</a>
         @endforeach
+        @can('module', ['rental|accounts'])
+          <a href="{{ route('mmhe') }}" @class(['on' => request()->routeIs('mmhe', 'mmhe.*')])><x-icon name="ship" :size="20" color="currentColor" />MMHE</a>
+        @endcan
         @can('module', ['service'])
           @php $svcOpen = request()->routeIs('service', 'service.*'); @endphp
           <details class="side-group" @if ($svcOpen) open @endif>

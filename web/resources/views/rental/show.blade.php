@@ -49,6 +49,7 @@
           <dt>Transport</dt><dd>{{ RentalJob::TRANSPORT[$job->transport] ?? '–' }}@if ((float) $job->transport_charge > 0) · RM {{ number_format((float) $job->transport_charge, 2) }}@endif</dd>
           <dt>Sales PIC</dt><dd>{{ $job->sales_pic ?? '–' }}</dd>
           <dt>Status</dt><dd>{{ RentalJob::STATUSES[$job->status] }}</dd>
+          @if ($job->mmhe)<dt>MMHE</dt><dd>{{ $job->mmhe_project ?: 'No project name' }} · <a class="link-inline" href="{{ route('mmhe.show', $job) }}">{{ $job->mmheSteps()->doneCount() }} of {{ count(\App\Models\MmhePaperwork::STEPS) }} steps done ›</a></dd>@endif
         </dl>
       </div>
       <div class="panel">

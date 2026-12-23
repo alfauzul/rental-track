@@ -61,7 +61,7 @@ class Shortcuts
             'vehicle' => ['Vehicle', 'vehicle', 'vehicles'],
         ],
         'MMHE' => [
-            'mmhe' => ['MMHE', 'ship', null],
+            'mmhe' => ['MMHE', 'ship', 'mmhe'],
             'epass' => ['Machine E-Pass', 'pass', 'fleet.epass'],
         ],
         'Reports' => [

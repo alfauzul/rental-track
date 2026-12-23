@@ -3,12 +3,19 @@
   use App\Models\InvoiceLine;
   use App\Http\Controllers\AccountsController;
   $day = fn ($d) => $d?->format('d/m/Y') ?? '–';
-  $keep = ['q' => $f['q'] ?: null, 'client' => $f['client'] ?: null, 'from' => $f['from'], 'to' => $f['to'], 'per' => $f['per'] !== 30 ? $f['per'] : null, 'sort' => request('sort'), 'dir' => request('dir')];
+  $keep = ['q' => $f['q'] ?: null, 'client' => $f['client'] ?: null, 'from' => $f['from'], 'to' => $f['to'], 'per' => $f['per'] !== 30 ? $f['per'] : null, 'sort' => request('sort'), 'dir' => request('dir'),
+    'jobs' => $kind !== 'all' ? $kind : null, 'job' => $job?->id];
 @endphp
 
 @section('content')
   <div class="acc-page">
     <x-acc-head title="Invoices" desc="Rental billing to your clients.">
+      {{-- All / Non-MMHE / MMHE (zul 23 Dec, update-74). Switching keeps the tab and filters, but leaves a single job's view. --}}
+      <nav class="view-toggle kind-toggle" aria-label="Jobs shown">
+        @foreach (AccountsController::JOB_KINDS as $key => $label)
+          <a href="{{ route('accounts', array_filter(['jobs' => $key !== 'all' ? $key : null, 'job' => null, 'tab' => $flagged ? null : $tab, 'flagged' => $flagged ? 1 : null] + $keep, fn ($v) => $v !== null && $v !== '')) }}" @class(['on' => $kind === $key]) @if ($kind === $key) aria-current="true" @endif>{{ $label }}</a>
+        @endforeach
+      </nav>
       @can('module', ['accounts', 'edit'])<a href="{{ route('accounts.create') }}" class="btn small"><x-icon name="add" :size="16" color="#fff" />New</a>@endcan
       <a href="#report" class="btn ghost small" onclick="document.getElementById('report').showModal(); return false;"><x-icon name="down" :size="16" color="currentColor" />Monthly report</a>
     </x-acc-head>
@@ -24,15 +31,19 @@
       </form>
     </dialog>
     <x-flash />
-    @if ($flagCount && ! $flagged)
-      <a class="notice flag-banner" href="{{ route('accounts', ['flagged' => 1]) }}"><strong>{{ $flagCount }} {{ Str::plural('invoice', $flagCount) }} to check</strong> after a machine swap or an end date change. Click to see {{ $flagCount === 1 ? 'it' : 'them' }} ›</a>
+    @if ($job)
+      <p class="notice flash-row"><span>Showing only the invoices of <a class="link-inline" href="{{ route('rental.show', $job) }}">{{ $job->number() }}</a>: {{ $job->machine->unit_id ?? '–' }}, {{ $job->client->name ?? '–' }}{{ $job->mmhe && $job->mmhe_project ? ' – '.$job->mmhe_project : '' }}.</span>
+        <a class="btn ghost small" href="{{ route('accounts', array_filter(['jobs' => $keep['jobs']])) }}">Show all</a></p>
+    @endif
+    @if ($flagCount && ! $flagged && ! $job)
+      <a class="notice flag-banner" href="{{ route('accounts', array_filter(['flagged' => 1, 'jobs' => $keep['jobs']])) }}"><strong>{{ $flagCount }} {{ Str::plural('invoice', $flagCount) }} to check</strong> after a machine swap or an end date change. Click to see {{ $flagCount === 1 ? 'it' : 'them' }} ›</a>
     @endif
 
     <div class="acc-card">
       <x-acc-tabs route="accounts" :tabs="AccountsController::INVOICE_TABS" :current="$flagged ? null : $tab" :counts="$counts" :keep="$keep">
-        @if ($flagged)<a href="{{ route('accounts', ['flagged' => 1]) }}" class="on flag-tab">To check <b>{{ $flagCount }}</b></a>@endif
+        @if ($flagged)<a href="{{ route('accounts', array_filter(['flagged' => 1, 'jobs' => $keep['jobs']])) }}" class="on flag-tab">To check <b>{{ $flagCount }}</b></a>@endif
       </x-acc-tabs>
-      <x-acc-filters route="accounts" :f="$f" :clients="$clients" :keep="['tab' => $tab, 'flagged' => $flagged ? 1 : null]" />
+      <x-acc-filters route="accounts" :f="$f" :clients="$clients" :keep="['tab' => $tab, 'flagged' => $flagged ? 1 : null, 'jobs' => $keep['jobs'], 'job' => $job?->id]" />
       <x-acc-pager :page="$lines" :total="! $flagged && isset($counts[$tab]) ? $counts[$tab]->total : null" />
       <div class="table-wrap flat">
         <table class="jobs ledger">
@@ -57,7 +68,7 @@
                   default => ['To invoice', 'blue'],
                 };
               @endphp
-              <tr data-href="{{ route('accounts.show', $l->id) }}" @class(['due' => $late || $stage === 'payment_overdue', 'flagged' => $l->needsAttention()])>
+              <tr data-href="{{ route('accounts.show', $l->id) }}" @class(['due' => $late || $stage === 'payment_overdue', 'flagged' => $l->needsAttention(), 'picked' => $job])>
                 <td class="nowrap"><a href="{{ route('accounts.show', $l->id) }}">{{ $l->invoice_no ?: '—' }}</a>@if (! $l->invoiced && $l->invoice_no)<small>not issued</small>@endif</td>
                 <td class="wide nowrap">{{ $day($l->invoiced ? ($l->invoice_date ?? $l->due_date) : $l->due_date) }}</td>
                 <td class="client">

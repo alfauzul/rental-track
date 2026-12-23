@@ -23,6 +23,7 @@
           $serviceDue = in_array($phase, ['on_rent', 'upcoming'], true) && $due?->next_pm_due && $due->next_pm_due->lte($job->end_date);
           $left = $phase === 'on_rent' ? (int) today()->diffInDays($job->end_date) : null;
           $chips = array_filter([
+              $job->mmhe ? ['teal', 'MMHE'] : null,
               $serviceDue ? ['orange', $due->overdue ? 'PM overdue' : 'PM due '.\App\Models\RentalJob::day($due->next_pm_due)] : null,
               $next ? ['red', 'Next job '.($nextIn === 0 ? 'today' : 'in '.$nextIn.'d')] : null,
               $left !== null && $left <= 7 ? ['', $left === 0 ? 'Ends today' : 'Ends in '.$left.'d'] : null,
@@ -33,7 +34,7 @@
         @endphp
         <tr data-href="{{ route('rental.show', $job) }}" @class(['due' => $serviceDue])>
           <td class="nowrap"><a href="{{ route('rental.show', $job) }}"><strong>{{ $job->machine->unit_id ?? '–' }}</strong></a><x-pma :machine="$job->machine" /><small>{{ $job->machine->model ?? '' }}</small></td>
-          <td class="client">{{ $job->client->name ?? '–' }}
+          <td class="client">{{ $job->client->name ?? '–' }}@if ($job->mmhe && $job->mmhe_project) <span class="project">– {{ $job->mmhe_project }}</span>@endif
             @if ($chips)<span class="narrow-chips">@foreach ($chips as [$c, $t])<span class="chip {{ $c }}">{{ $t }}</span>@endforeach</span>@endif
           </td>
           <td class="wide clip-cell">{{ $job->site_name ?? '–' }}</td>

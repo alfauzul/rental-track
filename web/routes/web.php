@@ -107,6 +107,13 @@ Route::middleware('auth')->group(function () {
         Route::post('/rental/{job}/swap', [RentalController::class, 'swap'])->middleware('module:rental,edit')->name('rental.swap.store');
     });
 
+    // MMHE jobs and their paperwork steps (sales and accounts both work on them) (update-74).
+    Route::middleware('module:rental|accounts')->group(function () {
+        Route::get('/mmhe', [\App\Http\Controllers\MmheController::class, 'index'])->name('mmhe');
+        Route::get('/mmhe/{job}', [\App\Http\Controllers\MmheController::class, 'show'])->whereNumber('job')->name('mmhe.show');
+        Route::put('/mmhe/{job}', [\App\Http\Controllers\MmheController::class, 'update'])->whereNumber('job')->middleware('module:rental|accounts,edit')->name('mmhe.update');
+    });
+
     // MOB and DEMOB (module "move")
     Route::middleware('module:move')->group(function () {
         Route::get('/mob', [MovementController::class, 'index'])->defaults('kind', 'mob')->name('mob');

@@ -190,6 +190,7 @@ CREATE TABLE rental_jobs (
   site_updated_by  VARCHAR(255),             -- set when someone other than the sales PIC updates the site (update-60)
   site_updated_at  DATETIME,
   remarks          TEXT,
+  mmhe             BOOLEAN NOT NULL DEFAULT FALSE,   -- "MMHE Procedure": follows the steps in mmhe_paperwork (update-74)
   mmhe_project     VARCHAR(255),
   replaced_job_id  BIGINT UNSIGNED,          -- machine swap: the job (broken-down machine) this job replaces
   last_alert_date  DATE,                    -- last billing line created (was "Recent Alert Invoice")
@@ -254,7 +255,9 @@ CREATE TABLE mmhe_paperwork (
   issue_note    BOOLEAN, issue_note_no VARCHAR(255),
   soc_wdr_submitted BOOLEAN, soc_wdr_approved BOOLEAN, soc_wdr_no VARCHAR(255),
   so_issued     BOOLEAN, so_no VARCHAR(255),
-  cpc_submitted BOOLEAN,
+  cpc_submitted BOOLEAN, cpc_id VARCHAR(255),
+  updated_by    VARCHAR(255),
+  updated_at    DATETIME,
   glide_row_id  VARCHAR(64) UNIQUE,
   FOREIGN KEY (job_id) REFERENCES rental_jobs (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

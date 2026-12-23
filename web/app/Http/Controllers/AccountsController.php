@@ -24,6 +24,9 @@ class AccountsController extends Controller
     /** Invoice tabs: All, then the four stages. */
     public const INVOICE_TABS = ['all' => 'All'] + InvoiceLine::STAGES;
 
+    /** The switch at the top of Invoices (?jobs=): every line, or by the MMHE tag of its rental job (zul 23 Dec). */
+    public const JOB_KINDS = ['all' => 'All', 'non_mmhe' => 'Non-MMHE', 'mmhe' => 'MMHE'];
+
     /** What an invoice line is dated by in the lists: its invoice date once invoiced, else the day it is due. */
     private const INVOICE_DATE = 'CASE WHEN invoiced THEN COALESCE(invoice_date, due_date) ELSE due_date END';
 
@@ -38,11 +41,20 @@ class AccountsController extends Controller
     public function index(Request $request)
     {
         Billing::syncAllOncePerDay();
-        $tab = array_key_exists($request->query('tab'), self::INVOICE_TABS) ? $request->query('tab') : 'to_be_invoiced';
         $f = $this->filterValues($request);
         $flagged = $request->boolean('flagged');
+        $kind = array_key_exists($request->query('jobs'), self::JOB_KINDS) ? $request->query('jobs') : 'all';
+        // ?job={id}: only this rental job's invoices ("To issue invoice" on the MMHE page).
+        $job = $request->filled('job') ? RentalJob::live()->with('machine', 'client')->find($request->integer('job')) : null;
 
-        $base = fn () => $this->applyFilters(InvoiceLine::query(), $f, self::INVOICE_DATE, ['machine_unit_id', 'client_name', 'invoice_no', 'cn_no']);
+        $ofKind = fn ($w) => $w->when($kind !== 'all', fn ($w) => $w->mmhe($kind === 'mmhe'));
+        $base = fn () => $this->applyFilters($ofKind(InvoiceLine::query()), $f, self::INVOICE_DATE, ['machine_unit_id', 'client_name', 'invoice_no', 'cn_no'])
+            ->when($job, fn ($w) => $w->where('job_id', $job->id));
+        $tab = match (true) {
+            array_key_exists($request->query('tab'), self::INVOICE_TABS) => $request->query('tab'),
+            $job && ! $base()->atStage('to_be_invoiced')->exists() => 'all', // Everything issued already: show those.
+            default => 'to_be_invoiced',
+        };
         $lines = $base()->with('job')
             ->when($flagged, fn ($w) => $w->whereNotNull('flag_note')->whereNull('flag_ack_at')->orderByDesc('flag_at'),
                 fn ($w) => $tab === 'all' ? $w->invoices() : $w->atStage($tab))
@@ -60,10 +72,10 @@ class AccountsController extends Controller
             $counts[$stage] = $base()->atStage($stage)
                 ->selectRaw('COUNT(*) n, COALESCE(SUM(CASE WHEN invoiced THEN net_amount ELSE amount_to_invoice END), 0) total')->first();
         }
-        $flagCount = InvoiceLine::whereNotNull('flag_note')->whereNull('flag_ack_at')->count();
+        $flagCount = $ofKind(InvoiceLine::query())->whereNotNull('flag_note')->whereNull('flag_ack_at')->count();
         $clients = $this->clientNames();
 
-        return view('accounts.index', compact('tab', 'f', 'lines', 'counts', 'flagged', 'flagCount', 'clients'));
+        return view('accounts.index', compact('tab', 'f', 'lines', 'counts', 'flagged', 'flagCount', 'clients', 'kind', 'job'));
     }
 
     /** Credit notes: CNs still to issue, and CNs issued. */

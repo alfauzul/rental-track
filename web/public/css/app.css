@@ -968,3 +968,38 @@ button.sort-h { padding: 0; border: 0; background: none; font: inherit; cursor: 
 .epass-two { display: grid; gap: 12px; }
 .epass-two > * { min-width: 0; }
 @media (min-width: 1280px) { .epass-two { grid-template-columns: 1fr 1fr; align-items: start; } }
+/* MMHE: tag and project on a rental job, project groups, steps, and the All / Non-MMHE / MMHE switch on Invoices (update-74) */
+.chip.teal { background: #dff3f1; color: #0b5f58; }
+[data-theme="dark"] .chip.teal { background: #12332f; color: #86dcd2; }
+table.jobs .client .project { color: var(--muted); }
+#mmhe-project[hidden], .mmhe-steps .field[hidden] { display: none; }
+.ring { flex-shrink: 0; }
+.ring circle { fill: none; stroke-width: 4; }
+.ring .ring-back { stroke: var(--line); }
+.ring .ring-fill { stroke: var(--brand); }
+.ring .ring-fill.full { stroke: #2e8b4e; }
+.ring text { font-size: 9px; font-weight: 600; fill: var(--ink); }
+.mmhe-group { gap: 4px; }
+.mmhe-row { justify-content: flex-start; gap: 14px; color: var(--ink); text-decoration: none; }
+.mmhe-main { flex: 1; min-width: 0; }
+.mmhe-main small { display: block; margin-top: 2px; font-size: 13px; color: var(--muted); }
+.mmhe-main h2 { margin: 6px 0 0; font-size: 18px; }
+.mmhe-go { color: var(--muted); font-size: 22px; }
+.mmhe-top { flex-direction: row; align-items: center; flex-wrap: wrap; }
+.mmhe-invoice { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.mmhe-steps { list-style: none; margin: 0; padding: 0; }
+.mmhe-steps li { padding: 14px 0; border-top: 1px solid var(--line-soft); display: grid; gap: 10px; }
+.mmhe-steps li.locked .check { color: var(--muted); }
+.mmhe-steps .field { max-width: 420px; margin-left: 30px; }
+.kind-toggle { margin: 0; }
+.acc-actions { align-items: center; }
+#mmhe-form { max-width: none; }
+.notice.flash-row .btn { white-space: nowrap; flex-shrink: 0; }
+.kind-toggle a { white-space: nowrap; }
+table.jobs tr.picked td { background: var(--brand-tint); }
+@media (max-width: 760px) {
+  .acc-actions { flex-wrap: wrap; }
+  .kind-toggle { width: 100%; order: 1; }
+  .kind-toggle a { flex: 1; justify-content: center; padding: 0 10px; }
+  .mmhe-invoice { width: 100%; }
+}

@@ -100,6 +100,25 @@
         @endif
       </div>
 
+      <h2>MMHE</h2>
+      @php $mmhe = (bool) $v('mmhe'); @endphp
+      <label class="check"><input type="hidden" name="mmhe" value="0"><input type="checkbox" name="mmhe" id="mmhe-on" value="1" @checked($mmhe)> MMHE Procedure</label>
+      <div id="mmhe-project" @if (! $mmhe) hidden @endif>
+        <label class="field">MMHE Project Name
+          <input name="mmhe_project" value="{{ $v('mmhe_project') }}" list="mmhe-projects" maxlength="255" autocomplete="off" placeholder="e.g. LNG LAKOJA">
+          @error('mmhe_project')<small class="err">{{ $message }}</small>@enderror
+          <small class="hint">Pick the same name for machines on the same project; the MMHE page groups them by it.</small>
+        </label>
+        <datalist id="mmhe-projects">@foreach ($mmheProjects as $p)<option value="{{ $p }}">@endforeach</datalist>
+      </div>
+      <script>
+        document.getElementById('mmhe-on').addEventListener('change', (e) => {
+          const box = document.getElementById('mmhe-project');
+          box.hidden = !e.target.checked;
+          if (e.target.checked) box.querySelector('input').focus();
+        });
+      </script>
+
       <h2>Site</h2>
       <div class="field-grid">
         <label class="field">Site name<input name="site_name" value="{{ $v('site_name') }}"></label>
