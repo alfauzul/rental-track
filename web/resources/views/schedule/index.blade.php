@@ -3,11 +3,11 @@
   use Carbon\CarbonImmutable;
   $days = $from->diffInDays($to) + 1;
   $today = CarbonImmutable::today();
-  $nav = fn (array $extra) => route('schedule', array_filter($extra + ['from' => $from->toDateString(), 'weeks' => $weeks, 'model' => $model, 'type' => $type, 'q' => $q, 'free' => $free ? 1 : null, 'ready' => $ready ? 1 : null, 'owner' => $owner === 'own_fleet' ? null : $owner], fn ($v) => $v !== null && $v !== ''));
+  $nav = fn (array $extra) => route('schedule', array_filter($extra + ['from' => $from->toDateString(), 'weeks' => $weeks, 'model' => $model, 'type' => $type, 'q' => $q, 'ready' => $ready ? 1 : null, 'owner' => $owner === 'own_fleet' ? null : $owner], fn ($v) => $v !== null && $v !== ''));
 @endphp
 
 @section('content')
-  <x-page-header title="Schedule" :sub="$from->format('j M').' – '.$to->format('j M Y').' · '.$rows->count().' '.strtolower(\App\Support\Availability::OWNERS[$owner]).' machines'.($ready ? ' rental ready today' : '').($free ? ' · '.$fullyBooked.' fully booked hidden' : '')" />
+  <x-page-header title="Schedule" :sub="$from->format('j M').' – '.$to->format('j M Y').' · '.$rows->count().' '.strtolower(\App\Support\Availability::OWNERS[$owner]).' machines'.($ready ? ' rental ready today' : '')" />
   <div class="section lift">
     <form method="get" action="{{ route('schedule') }}" class="panel g-tools">
       <div class="g-nav">
@@ -33,7 +33,6 @@
           @endforeach
         </div>
       <label class="check"><input type="checkbox" name="ready" value="1" @checked($ready) onchange="this.form.submit()"> Rental ready only</label>
-      <label class="check" title="Hides machines with no free day from today to the end of the dates shown"><input type="checkbox" name="free" value="1" @checked($free) onchange="this.form.submit()"> Hide fully booked</label>
       <button class="btn small" type="submit">Apply</button>
     </form>
 

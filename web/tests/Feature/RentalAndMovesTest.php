@@ -185,7 +185,7 @@ class RentalAndMovesTest extends TestCase
             ->assertSee('value="'.$start->toDateString().'"', false);
     }
 
-    public function test_rental_ready_only_and_hide_fully_booked(): void
+    public function test_rental_ready_only(): void
     {
         $sales = $this->person('sales');
         $model = 'RR-'.uniqid();
@@ -197,7 +197,6 @@ class RentalAndMovesTest extends TestCase
         $day = fn (int $n) => today()->addDays($n)->toDateString();
         $book = fn ($m, $s, $e) => $this->actingAs($sales)->post('/rental', $this->jobInput($m, ['start_date' => $s, 'end_date' => $e]))->assertSessionHasNoErrors();
         $book($onRent, $day(0), $day(5));
-        // Booked back to back from today past the end of the window; free only in the week already gone.
         $book($full, $day(0), $day(20));
         $book($full, $day(21), $day(120));
         $sees = function (string $url, array $query, array $units) use ($sales, $ready, $task, $onRent, $full) {
@@ -212,7 +211,7 @@ class RentalAndMovesTest extends TestCase
 
         $sees('/schedule', ['model' => $model], [$ready, $task, $onRent, $full]);
         $sees('/schedule', ['model' => $model, 'ready' => 1], [$ready])->assertSee('1 own fleet machines rental ready today')->assertSee('ready=1', false);
-        $sees('/schedule', ['model' => $model, 'free' => 1], [$ready, $task, $onRent])->assertSee('1 fully booked hidden');
+        $this->actingAs($sales)->get('/schedule')->assertDontSee('name="free"', false);
 
         // New job: rental ready for the period asked, in the list and in the calendar.
         $now = ['start' => $day(0), 'end' => $day(3), 'model' => $model, 'ready' => 1];

@@ -7,7 +7,6 @@ use App\Models\RentalJob;
 use App\Support\Availability;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
-use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 /** Machine schedule: one row per machine, one column per day, a bar for each rental. */
@@ -27,7 +26,6 @@ class ScheduleController extends Controller
         $model = trim((string) $request->query('model', '')) ?: null;
         $type = array_key_exists($request->query('type'), self::TYPES) ? $request->query('type') : null;
         $q = trim((string) $request->query('q', '')) ?: null;
-        $free = $request->boolean('free');
         $owner = Availability::owner($request->query('owner'));
 
         // Rental ready today, the same status as on the Fleet page.
@@ -35,15 +33,9 @@ class ScheduleController extends Controller
         $today = CarbonImmutable::today();
 
         $rows = self::rows($from, $to, $model, $type, $q, $owner, null, $ready ? [$today, $today] : null);
-        $fullyBooked = 0;
-        if ($free) {
-            [$full, $rows] = $rows->partition(fn ($r) => self::fullyBooked($r->jobs, $from, $to));
-            $rows = $rows->values();
-            $fullyBooked = $full->count();
-        }
 
         return view('schedule.index', [
-            'from' => $from, 'to' => $to, 'weeks' => $weeks, 'model' => $model, 'type' => $type, 'q' => $q, 'free' => $free, 'fullyBooked' => $fullyBooked, 'ready' => $ready, 'owner' => $owner,
+            'from' => $from, 'to' => $to, 'weeks' => $weeks, 'model' => $model, 'type' => $type, 'q' => $q, 'ready' => $ready, 'owner' => $owner,
             'models' => Availability::models(), 'rows' => $rows,
         ]);
     }
@@ -80,20 +72,5 @@ class ScheduleController extends Controller
             'service' => $openService->has($m->id),
             'pmDue' => $m->serviceDue?->next_pm_due ? CarbonImmutable::parse($m->serviceDue->next_pm_due) : null,
         ]);
-    }
-
-    /** No free day left between today (or the start of the window, if later) and the end of the window. */
-    private static function fullyBooked(Collection $jobs, CarbonImmutable $from, CarbonImmutable $to): bool
-    {
-        // The first day not covered yet; days already gone cannot be booked, so they do not count as free.
-        $next = $to->lt(CarbonImmutable::today()) ? $from : $from->max(CarbonImmutable::today());
-        foreach ($jobs->where('status', 'confirmed')->sortBy('start_date') as $j) {
-            if (CarbonImmutable::parse($j->start_date)->startOfDay()->gt($next)) {
-                return false;
-            }
-            $next = $next->max(CarbonImmutable::parse($j->end_date)->startOfDay()->addDay());
-        }
-
-        return $next->gt($to);
     }
 }
