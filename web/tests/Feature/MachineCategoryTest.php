@@ -7,7 +7,7 @@ use App\Models\Staff;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Tests\TestCase;
 
-/** zul 23 Dec (update-66): machine category in Fleet, and new jobs searched by category, model or machine ID. */
+/** zul 23 Dec (update-67): machine category in Fleet, and new jobs searched by category, model or machine ID. */
 class MachineCategoryTest extends TestCase
 {
     use DatabaseTransactions;
@@ -22,44 +22,36 @@ class MachineCategoryTest extends TestCase
         return Machine::forceCreate($values + ['unit_id' => 'MC-'.uniqid(), 'model' => 'MC-MODEL', 'ownership' => 'own_fleet', 'in_fleet' => true]);
     }
 
-    public function test_category_name_is_made_from_its_parts(): void
-    {
-        $this->assertSame('ScissorElectric19', Machine::categoryName('scissor_lift', null, 'electric', 19));
-        $this->assertSame('ArticulatingDiesel60', Machine::categoryName('boom_lift', 'articulating', 'diesel', '60'));
-        $this->assertSame('AWPElectric30', Machine::categoryName('awp', null, 'electric', 30));
-        $this->assertNull(Machine::categoryName('boom_lift', null, 'diesel', 60));
-        $this->assertNull(Machine::categoryName('other', null, 'diesel', 60));
-    }
-
-    public function test_category_is_set_when_adding_and_editing_a_machine(): void
+    public function test_category_is_picked_from_the_list_or_created(): void
     {
         $admin = $this->person('admin');
+        $this->machine(['machine_type' => 'scissor_lift', 'category' => 'ScissorElectric19']);
         $base = ['unit_id' => 'MC-'.uniqid(), 'machine_type' => 'boom_lift', 'ownership' => 'own_fleet', 'in_fleet' => '1', 'active' => '1'];
 
-        $this->actingAs($admin)->get('/fleet/new')->assertOk()->assertSee('Machine category');
-        // Half filled in is refused; nothing filled in is fine.
-        $this->actingAs($admin)->post('/fleet', $base + ['power' => 'diesel'])->assertSessionHasErrors(['boom_style', 'platform_height'])->assertSessionDoesntHaveErrors('power');
-        $this->actingAs($admin)->post('/fleet', $base)->assertSessionHasNoErrors();
+        $this->actingAs($admin)->get('/fleet/new')->assertOk()->assertSee('ScissorElectric19')->assertSee('+ Create new category');
+        $this->actingAs($admin)->post('/fleet', $base + ['category' => '__new', 'category_new' => ''])->assertSessionHasErrors('category_new');
+
+        // Created with a new machine, then offered to every other one.
+        $this->actingAs($admin)->post('/fleet', $base + ['category' => '__new', 'category_new' => ' SpiderDiesel49 '])->assertSessionHasNoErrors();
         $m = Machine::where('unit_id', $base['unit_id'])->firstOrFail();
-        $this->assertNull($m->category);
+        $this->assertSame('SpiderDiesel49', $m->category);
+        $this->actingAs($admin)->get('/fleet/new')->assertSee('value="SpiderDiesel49"', false);
+        $this->actingAs($admin)->get("/fleet/{$m->id}/edit")->assertSee('<option value="SpiderDiesel49" selected', false);
 
-        $this->actingAs($admin)->put("/fleet/{$m->id}", $base + ['boom_style' => 'articulating', 'power' => 'diesel', 'platform_height' => '60'])->assertSessionHasNoErrors();
-        $this->assertSame('ArticulatingDiesel60', $m->refresh()->category);
-        $this->actingAs($admin)->get("/fleet/{$m->id}")->assertSee('ArticulatingDiesel60');
-
-        // A height that is not in the list; then a scissor lift drops the boom style.
-        $this->actingAs($admin)->put("/fleet/{$m->id}", $base + ['boom_style' => 'telescopic', 'power' => 'diesel', 'platform_height' => 'other', 'platform_height_other' => '150'])->assertSessionHasNoErrors();
-        $this->assertSame('TelescopicDiesel150', $m->refresh()->category);
-        $this->actingAs($admin)->put("/fleet/{$m->id}", ['machine_type' => 'scissor_lift', 'boom_style' => 'telescopic', 'power' => 'electric', 'platform_height' => '32'] + $base)->assertSessionHasNoErrors();
-        $this->assertSame('ScissorElectric32', $m->refresh()->category);
-        $this->assertNull($m->boom_style);
+        // Picked from the list; a leftover new name is ignored. An existing name typed differently is the same category.
+        $this->actingAs($admin)->put("/fleet/{$m->id}", $base + ['category' => 'ScissorElectric19', 'category_new' => 'Left over'])->assertSessionHasNoErrors();
+        $this->assertSame('ScissorElectric19', $m->refresh()->category);
+        $this->actingAs($admin)->put("/fleet/{$m->id}", $base + ['category' => '__new', 'category_new' => 'scissor electric 19'])->assertSessionHasNoErrors();
+        $this->assertSame('ScissorElectric19', $m->refresh()->category);
+        $this->actingAs($admin)->put("/fleet/{$m->id}", $base + ['category' => ''])->assertSessionHasNoErrors();
+        $this->assertNull($m->refresh()->category);
     }
 
     public function test_fleet_list_filters_searches_and_sorts_by_category(): void
     {
         $admin = $this->person('admin');
-        $big = $this->machine(['machine_type' => 'boom_lift', 'boom_style' => 'telescopic', 'power' => 'diesel', 'platform_height' => 120]);
-        $small = $this->machine(['machine_type' => 'boom_lift', 'boom_style' => 'telescopic', 'power' => 'diesel', 'platform_height' => 60]);
+        $big = $this->machine(['machine_type' => 'boom_lift', 'category' => 'TelescopicDiesel120']);
+        $small = $this->machine(['machine_type' => 'boom_lift', 'category' => 'TelescopicDiesel60']);
         $none = $this->machine(['machine_type' => 'boom_lift']);
         $row = fn ($m) => '<strong>'.$m->unit_id.'</strong>';
 
@@ -72,8 +64,8 @@ class MachineCategoryTest extends TestCase
     public function test_new_job_finds_machines_by_category(): void
     {
         $sales = $this->person('sales');
-        $a = $this->machine(['machine_type' => 'scissor_lift', 'power' => 'electric', 'platform_height' => 19]);
-        $b = $this->machine(['machine_type' => 'scissor_lift', 'power' => 'electric', 'platform_height' => 32]);
+        $a = $this->machine(['machine_type' => 'scissor_lift', 'category' => 'ScissorElectric19']);
+        $b = $this->machine(['machine_type' => 'scissor_lift', 'category' => 'ScissorElectric32']);
         $dates = 'start='.today()->toDateString().'&end='.today()->addDays(10)->toDateString();
 
         $this->actingAs($sales)->get('/rental/new')->assertOk()->assertSee('All categories')->assertSee('ScissorElectric19');

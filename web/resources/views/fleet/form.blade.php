@@ -1,7 +1,6 @@
 @extends('layouts.app', ['title' => $m->exists ? 'Edit '.$m->unit_id : 'Add machine'])
 @php
   use App\Http\Controllers\FleetController;
-  use App\Models\Machine;
   $v = fn ($f) => old($f, $m->{$f} instanceof \DateTimeInterface ? $m->{$f}->format('Y-m-d') : $m->{$f});
   $err = fn ($f) => $errors->first($f);
 @endphp
@@ -19,6 +18,18 @@
         <label class="field">Model<input name="model" list="models" value="{{ $v('model') }}" autocomplete="off"><datalist id="models">@foreach ($models as $mo)<option value="{{ $mo }}">@endforeach</datalist></label>
         <label class="field">Serial no.<input name="serial_no" value="{{ $v('serial_no') }}" autocomplete="off"></label>
         <label class="field">Type<select name="machine_type">@foreach (FleetController::TYPES as $k => $l)<option value="{{ $k }}" @selected($v('machine_type') === $k)>{{ $l }}</option>@endforeach</select></label>
+        <div class="field"><label for="category">Category</label>
+          <select name="category" id="category"><option value="">Not set</option>@foreach ($categories as $c)<option value="{{ $c }}" @selected($v('category') === $c)>{{ $c }}</option>@endforeach<option value="{{ FleetController::NEW_CATEGORY }}" @selected($v('category') === FleetController::NEW_CATEGORY)>+ Create new category</option></select>
+          <input name="category_new" value="{{ old('category_new') }}" maxlength="60" autocomplete="off" placeholder="e.g. ScissorElectric19" aria-label="New category name" @if ($v('category') !== FleetController::NEW_CATEGORY) hidden @endif>
+          @if ($err('category_new') ?: $err('category'))<small class="err">{{ $err('category_new') ?: $err('category') }}</small>@endif
+          <script>
+            document.getElementById('category').addEventListener('change', (e) => {
+              const box = e.target.form.elements.category_new;
+              box.hidden = e.target.value !== @json(FleetController::NEW_CATEGORY);
+              if (!box.hidden) box.focus();
+            });
+          </script>
+        </div>
         <label class="field">Boom type<input name="boom_type" value="{{ $v('boom_type') }}" placeholder="IC / DC"></label>
         <label class="field">Engine model<input name="engine_model" value="{{ $v('engine_model') }}"></label>
         <label class="field">Year made<input type="number" name="manufacture_year" value="{{ $v('manufacture_year') }}" min="1980" max="{{ date('Y') + 1 }}">@if ($err('manufacture_year'))<small class="err">{{ $err('manufacture_year') }}</small>@endif</label>
@@ -26,34 +37,6 @@
         <label class="field">Owned since<input type="date" name="own_date" value="{{ $v('own_date') }}"></label>
         <label class="field">Depot<select name="depot_id"><option value="">–</option>@foreach ($depots as $d)<option value="{{ $d->id }}" @selected((int) $v('depot_id') === $d->id)>{{ $d->name }}</option>@endforeach</select></label>
       </div>
-
-      <h2>Machine category</h2>
-      <div class="field-grid" id="category-fields">
-        <label class="field" data-for="boom_lift">Telescopic or articulating<select name="boom_style"><option value="">–</option>@foreach (Machine::BOOM_STYLES as $k => $l)<option value="{{ $k }}" @selected($v('boom_style') === $k)>{{ $l }}</option>@endforeach</select>@if ($err('boom_style'))<small class="err">{{ $err('boom_style') }}</small>@endif</label>
-        <label class="field">Prime mover<select name="power"><option value="">–</option>@foreach (Machine::POWERS as $k => $l)<option value="{{ $k }}" @selected($v('power') === $k)>{{ $l }}</option>@endforeach</select>@if ($err('power'))<small class="err">{{ $err('power') }}</small>@endif</label>
-        <div class="field"><label for="platform_height">Nominal platform height (ft)</label><select name="platform_height" id="platform_height"><option value="">–</option>@foreach ($heights->push((int) $v('platform_height'))->filter()->unique()->sort() as $h)<option value="{{ $h }}" @selected((int) $v('platform_height') === $h)>{{ $h }}</option>@endforeach<option value="other">Other height…</option></select>
-          <input type="number" name="platform_height_other" min="10" max="250" inputmode="numeric" placeholder="Height in feet" aria-label="Other height in feet" hidden>@if ($err('platform_height'))<small class="err">{{ $err('platform_height') }}</small>@endif</div>
-      </div>
-      <p class="muted" style="margin:0" id="category-preview" aria-live="polite"></p>
-      <script>
-        (() => {
-          const box = document.getElementById('category-fields'), form = box.closest('form'), out = document.getElementById('category-preview');
-          const f = (n) => form.elements[n];
-          const show = () => {
-            const type = f('machine_type').value, boom = type === 'boom_lift', other = f('platform_height').value === 'other';
-            box.hidden = type === 'other';
-            box.querySelector('[data-for=boom_lift]').hidden = !boom;
-            f('platform_height_other').hidden = !other;
-            const text = (s) => s.value ? s.selectedOptions[0].text : '';
-            const kind = boom ? text(f('boom_style')) : { scissor_lift: 'Scissor', awp: 'AWP' }[type];
-            const height = other ? f('platform_height_other').value : f('platform_height').value;
-            const name = kind && f('power').value && height ? kind + text(f('power')) + height : '';
-            out.textContent = type === 'other' ? 'Categories are for scissor lifts, boom lifts and AWP. Change the type above to set one.'
-              : name ? 'Category: ' + name : 'Category: not set. It is made from the type above and these fields.';
-          };
-          form.addEventListener('input', show); form.addEventListener('change', show); show();
-        })();
-      </script>
 
       <div class="field-grid">
         <label class="field">Status

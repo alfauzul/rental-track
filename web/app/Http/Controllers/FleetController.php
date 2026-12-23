@@ -19,6 +19,9 @@ class FleetController extends Controller
 
     public const TYPES = ['boom_lift' => 'Boom lift', 'scissor_lift' => 'Scissor lift', 'awp' => 'AWP (mast lift)', 'other' => 'Other'];
 
+    /** The "create a new category" choice in the form's category list. */
+    public const NEW_CATEGORY = '__new';
+
     public const OWNERSHIP = ['own_fleet' => 'Own fleet', 'cross_rent' => 'Cross rent'];
 
     /** Sort keys for the list, each a value read off a row. */
@@ -127,16 +130,9 @@ class FleetController extends Controller
 
     private function validated(Request $request, ?Machine $machine): array
     {
-        if ($request->input('platform_height') === 'other') {
-            $request->merge(['platform_height' => $request->input('platform_height_other')]);
-        }
-        // The category is made from type, boom style, power and height: none of them, or all of them.
-        $boom = $request->input('machine_type') === 'boom_lift';
-        $categorised = $request->input('machine_type') !== 'other' && ($request->filled('power') || $request->filled('platform_height') || ($boom && $request->filled('boom_style')));
         $data = $request->validate([
-            'boom_style' => [Rule::requiredIf($categorised && $boom), 'nullable', Rule::in(array_keys(Machine::BOOM_STYLES))],
-            'power' => [Rule::requiredIf($categorised), 'nullable', Rule::in(array_keys(Machine::POWERS))],
-            'platform_height' => [Rule::requiredIf($categorised), 'nullable', 'integer', 'min:10', 'max:250'],
+            'category' => ['nullable', 'string', 'max:60'],
+            'category_new' => ['exclude_unless:category,'.self::NEW_CATEGORY, 'required', 'string', 'max:60', 'not_in:none,None'],
             'unit_id' => ['required', 'string', 'max:190', Rule::unique('machines', 'unit_id')->ignore($machine?->id)],
             'model' => ['nullable', 'string', 'max:255'],
             'serial_no' => ['nullable', 'string', 'max:255'],
@@ -161,19 +157,19 @@ class FleetController extends Controller
                 'mimes:pdf,jpg,jpeg,png,doc,docx,xls,xlsx']])->all(),
             'active' => ['required', 'boolean'],
         ], ['unit_id.unique' => 'Another machine already has this ID.',
-            'boom_style.required' => 'Pick telescopic or articulating to complete the category.', 'power.required' => 'Pick electric or diesel to complete the category.',
-            'platform_height.required' => 'Pick the platform height to complete the category.', 'platform_height.*' => 'Enter the height in feet, 10 to 250.', '*.url' => 'This must be a web link (https://...).',
+            'category_new.required' => 'Type a name for the new category, or pick one from the list.', 'category_new.not_in' => 'Pick another name for the category.', '*.url' => 'This must be a web link (https://...).',
             '*_file.max' => 'The file is too big (50 MB at most).', '*_file.mimes' => 'Upload a PDF, picture, Word or Excel file.']);
         foreach (array_keys(self::DOCS) as $f) {
             unset($data[$f.'_file']);
         }
         $data['unit_id'] = trim($data['unit_id']);
-        if (! $boom) {
-            $data['boom_style'] = null;
+        if (($data['category'] ?? null) === self::NEW_CATEGORY) {
+            // Typed in a slightly different way ("scissor electric 19")? Then it is the category we already have.
+            $key = fn ($c) => preg_replace('/[^\p{L}\p{N}]/u', '', mb_strtolower($c));
+            $name = trim(preg_replace('/\s+/u', ' ', $data['category_new']));
+            $data['category'] = $this->categories()->first(fn ($c) => $key($c) === $key($name)) ?? $name;
         }
-        if ($data['machine_type'] === 'other') {
-            $data['power'] = $data['platform_height'] = null;
-        }
+        unset($data['category_new']);
         $data['in_fleet'] = $request->boolean('in_fleet');
         $data['hidden'] = ! $request->boolean('active');
         unset($data['active']);
@@ -211,11 +207,17 @@ class FleetController extends Controller
         return null;
     }
 
+    /** Every category in use, inactive machines included: what the form offers. */
+    private function categories(): \Illuminate\Support\Collection
+    {
+        return Machine::whereNotNull('category')->where('category', '!=', '')->distinct()->pluck('category')->sort(SORT_NATURAL)->values();
+    }
+
     private function lists(): array
     {
         return [
             'depots' => DB::table('depots')->orderBy('name')->get(),
-            'heights' => collect(Machine::HEIGHTS)->merge(Machine::whereNotNull('platform_height')->distinct()->pluck('platform_height')),
+            'categories' => $this->categories(),
             'models' => Machine::whereNotNull('model')->distinct()->orderBy('model')->pluck('model'),
         ];
     }

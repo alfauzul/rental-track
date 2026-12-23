@@ -102,10 +102,7 @@ CREATE TABLE machines (
   serial_no        VARCHAR(255),
   machine_type     ENUM('boom_lift','scissor_lift','awp','other') NOT NULL DEFAULT 'other',
   boom_type        VARCHAR(255),                      -- IC / DC
-  boom_style       ENUM('telescopic','articulating'), -- boom lifts only (update-66)
-  power            ENUM('electric','diesel'),         -- prime mover (update-66)
-  platform_height  SMALLINT UNSIGNED,                 -- nominal platform height in feet (update-66)
-  category         VARCHAR(60),                       -- e.g. ScissorElectric19, set by the app from the four fields above (update-66)
+  category         VARCHAR(60),                       -- e.g. ScissorElectric19: picked from the list or typed new in Fleet (update-67)
   ownership        ENUM('own_fleet','cross_rent') NOT NULL DEFAULT 'own_fleet',
   depot_id         BIGINT UNSIGNED,
   engine_model     VARCHAR(255),
