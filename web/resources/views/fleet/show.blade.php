@@ -77,7 +77,7 @@
           @if ($machine->pma_renewal_status || $machine->pma_renewal_submitted)
             <dt>Renewal</dt><dd>{{ $machine->pma_renewal_status ?? '–' }}@if ($machine->pma_renewal_submitted) · submitted {{ $machine->pma_renewal_submitted->format('j M Y') }}@endif</dd>
           @endif
-          @if ($machine->mmhe_epass)<dt>MMHE e-pass</dt><dd>{{ $machine->mmhe_epass }}</dd>@endif
+          @if ($machine->epassDays() !== null)<dt>MMHE e-Pass</dt><dd>{{ $machine->mmhe_epass_expiry->format('j M Y') }} <span @class(['due-text' => $machine->epassDays() < 0, 'muted' => $machine->epassDays() >= 0])>({{ lcfirst($machine->epassText()) }})</span></dd>@endif
         </dl>
         @php $docs = collect(\App\Http\Controllers\FleetController::DOCS)->filter(fn ($l, $f) => filled($machine->{$f}))->mapWithKeys(fn ($l, $f) => [$l => $machine->docUrl($f)])->all(); @endphp
         @if ($docs)

@@ -929,9 +929,12 @@ dialog.done-pop[open] { display: flex; flex-direction: column; align-items: cent
 /* Rental Rate on a phone: End User or Cross Rental Partners, all three rates each (update-67) */
 .rate-toggle { display: none; }
 @media (max-width: 760px) {
-  .rate-toggle { display: flex; align-self: stretch; margin: 0; }
-  .rate-toggle label { height: 40px; line-height: 1.2; }
-  .rate-toggle label { flex: 1; justify-content: center; padding: 0 8px; }
+  .rate-toggle { display: flex; width: fit-content; margin: 0 auto; }
+  .rate-toggle label { position: relative; cursor: pointer; }
+  .rate-toggle input { position: absolute; inset: 0; opacity: 0; margin: 0; pointer-events: none; }
+  .rate-toggle span { display: flex; align-items: center; height: 34px; padding: 0 16px; border-radius: 999px; font-size: 13px; font-weight: 600; white-space: nowrap; }
+  .rate-toggle input:checked + span { background: var(--brand); color: #fff; }
+  .rate-toggle input:focus-visible + span { outline: 2px solid var(--brand); outline-offset: 2px; }
   table.rate-table td, table.rate-table th, table.fleet-list td, table.fleet-list th { padding: 10px 6px; }
   .rate-table .small-link { margin-left: 0; }
   .section:has(.rate-toggle input[value=eu]:checked) .rate-table .cr,
@@ -959,3 +962,9 @@ button.sort-h { padding: 0; border: 0; background: none; font: inherit; cursor: 
   #util-by th .sort-h { white-space: normal; text-align: inherit; flex-direction: column; align-items: flex-start; gap: 5px; }
   #util-by th.num .sort-h { align-items: flex-end; }
 }
+/* MMHE e-Pass: tick and date on the machine form, Active and Expired lists (update-73) */
+#epass-date[hidden] { display: none; }
+.epass-list table.jobs th, .epass-list table.jobs td { padding: 10px 8px; }
+.epass-two { display: grid; gap: 12px; }
+.epass-two > * { min-width: 0; }
+@media (min-width: 1280px) { .epass-two { grid-template-columns: 1fr 1fr; align-items: start; } }

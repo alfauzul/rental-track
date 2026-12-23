@@ -15,7 +15,8 @@ class Machine extends Model
 
     protected function casts(): array
     {
-        return ['hidden' => 'boolean', 'in_fleet' => 'boolean', 'current_hourmeter' => 'float', 'pma_expiry' => 'date', 'own_date' => 'date', 'pma_renewal_submitted' => 'date'];
+        return ['hidden' => 'boolean', 'in_fleet' => 'boolean', 'current_hourmeter' => 'float', 'pma_expiry' => 'date', 'own_date' => 'date', 'pma_renewal_submitted' => 'date',
+            'mmhe_epass_tracked' => 'boolean', 'mmhe_epass_expiry' => 'date'];
     }
 
     /**
@@ -66,6 +67,25 @@ class Machine extends Model
         }
 
         return $this->pma_expiry->lte(today()->addDays(self::PMA_NEAR_DAYS)) ? 'near' : null;
+    }
+
+    /** Days until the MMHE e-Pass expires (0 = today, negative = days since it expired), or null when it is not tracked. */
+    public function epassDays(): ?int
+    {
+        return $this->mmhe_epass_tracked && $this->mmhe_epass_expiry ? (int) today()->diffInDays($this->mmhe_epass_expiry, false) : null;
+    }
+
+    /** The counter on the MMHE e-Pass page and the machine page. */
+    public function epassText(): ?string
+    {
+        $days = $this->epassDays();
+
+        return match (true) {
+            $days === null => null,
+            $days === 0 => 'Expires today',
+            $days > 0 => $days.($days === 1 ? ' day' : ' days').' to expiry',
+            default => 'Expired for '.-$days.($days === -1 ? ' day' : ' days'),
+        };
     }
 
     public function label(): string

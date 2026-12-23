@@ -62,7 +62,7 @@ class Shortcuts
         ],
         'MMHE' => [
             'mmhe' => ['MMHE', 'ship', null],
-            'epass' => ['Machine E-Pass', 'pass', null],
+            'epass' => ['Machine E-Pass', 'pass', 'fleet.epass'],
         ],
         'Reports' => [
             'analysis' => ['Analysis', 'chart', 'analysis'],

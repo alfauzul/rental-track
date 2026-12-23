@@ -113,7 +113,9 @@ CREATE TABLE machines (
   pma_certificate_url TEXT,
   pma_renewal_status  VARCHAR(255),
   pma_renewal_submitted DATE,
-  mmhe_epass       VARCHAR(255),
+  mmhe_epass       VARCHAR(255),                      -- old free text from Glide, no longer shown (update-73)
+  mmhe_epass_tracked BOOLEAN NOT NULL DEFAULT FALSE,  -- "Track MMHE e-Pass": listed on the MMHE e-Pass page
+  mmhe_epass_expiry  DATE,
   operator_manual_url TEXT,
   parts_manual_url    TEXT,
   service_manual_url  TEXT,

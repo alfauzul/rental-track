@@ -226,6 +226,7 @@ class Importer:
                     own_date=d(m.get("Machine Own Date")), pma_no=s(m.get("PMA No.")), pma_expiry=d(m.get("PMA Expiry")),
                     pma_certificate_url=s(m.get("PMA Certificate")), pma_renewal_status=s(m.get("PMA Renewal Status")),
                     pma_renewal_submitted=d(m.get("Date Submitted PMA Renewal")), mmhe_epass=s(m.get("EPass MMHE")),
+                    mmhe_epass_tracked=d(m.get("EPass MMHE")) is not None, mmhe_epass_expiry=d(m.get("EPass MMHE")),
                     operator_manual_url=s(m.get("Operator Manual")), parts_manual_url=s(m.get("Parts Manual")),
                     service_manual_url=s(m.get("Service Manual")), hidden=b(m.get("Hide")),
                     in_fleet=b(m.get("Average Active")) if "Average Active" in m else True,

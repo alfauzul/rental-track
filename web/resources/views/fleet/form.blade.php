@@ -53,10 +53,19 @@
       <div class="field-grid">
         <label class="field">PMA no.<input name="pma_no" value="{{ $v('pma_no') }}"></label>
         <label class="field">PMA expiry<input type="date" name="pma_expiry" value="{{ $v('pma_expiry') }}"></label>
-        <label class="field">MMHE e-pass<input name="mmhe_epass" value="{{ $v('mmhe_epass') }}"></label>
         <label class="field">Renewal status<input name="pma_renewal_status" value="{{ $v('pma_renewal_status') }}"></label>
         <label class="field">Renewal submitted<input type="date" name="pma_renewal_submitted" value="{{ $v('pma_renewal_submitted') }}"></label>
       </div>
+
+      <h2>MMHE e-Pass</h2>
+      @php $epass = (bool) $v('mmhe_epass_tracked'); @endphp
+      <label class="check"><input type="hidden" name="mmhe_epass_tracked" value="0"><input type="checkbox" name="mmhe_epass_tracked" id="epass-on" value="1" @checked($epass)> Track MMHE e-Pass</label>
+      <div class="field-grid" id="epass-date" @if (! $epass) hidden @endif>
+        <label class="field">MMHE e-Pass expiry<input type="date" name="mmhe_epass_expiry" value="{{ $v('mmhe_epass_expiry') }}">@if ($err('mmhe_epass_expiry'))<small class="err">{{ $err('mmhe_epass_expiry') }}</small>@endif</label>
+      </div>
+      <script>
+        document.getElementById('epass-on').addEventListener('change', (e) => { document.getElementById('epass-date').hidden = !e.target.checked; });
+      </script>
 
       <h2>Documents</h2>
       @php $drive = \App\Support\GoogleDrive::connected(); @endphp

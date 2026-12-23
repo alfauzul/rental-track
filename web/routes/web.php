@@ -50,6 +50,7 @@ Route::middleware('auth')->group(function () {
     // Fleet (module "master")
     Route::middleware('module:master')->group(function () {
         Route::get('/fleet', [\App\Http\Controllers\FleetController::class, 'index'])->name('fleet');
+        Route::get('/fleet/mmhe-epass', [\App\Http\Controllers\FleetController::class, 'epass'])->name('fleet.epass');
         Route::get('/fleet/new', [\App\Http\Controllers\FleetController::class, 'create'])->middleware('module:master,edit')->name('fleet.create');
         Route::post('/fleet', [\App\Http\Controllers\FleetController::class, 'store'])->middleware('module:master,edit')->name('fleet.store');
         Route::get('/fleet/{machine}', [\App\Http\Controllers\FleetController::class, 'show'])->whereNumber('machine')->name('fleet.show');

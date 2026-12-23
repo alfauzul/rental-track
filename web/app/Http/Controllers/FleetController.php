@@ -79,6 +79,18 @@ class FleetController extends Controller
         ]);
     }
 
+    /** Every machine ticked "Track MMHE e-Pass", inactive and cross rent ones included: Active and Expired lists (zul 23 Dec). */
+    public function epass()
+    {
+        [$active, $expired] = Machine::where('mmhe_epass_tracked', true)->whereNotNull('mmhe_epass_expiry')->orderBy('unit_id')->get()
+            ->partition(fn ($m) => $m->epassDays() >= 0);
+
+        return view('fleet.epass', [
+            'active' => $active->sortBy(fn ($m) => $m->epassDays())->values(),
+            'expired' => $expired->sortByDesc(fn ($m) => $m->epassDays())->values(),
+        ]);
+    }
+
     public function show(Machine $machine)
     {
         $machine->load('serviceDue');
@@ -148,7 +160,8 @@ class FleetController extends Controller
             'pma_renewal_status' => ['nullable', 'string', 'max:255'],
             'pma_renewal_submitted' => ['nullable', 'date'],
             'pma_certificate_url' => ['nullable', 'url:http,https', 'max:2000'],
-            'mmhe_epass' => ['nullable', 'string', 'max:255'],
+            'mmhe_epass_tracked' => ['nullable', 'boolean'],
+            'mmhe_epass_expiry' => ['nullable', 'required_if_accepted:mmhe_epass_tracked', 'date'],
             'operator_manual_url' => ['nullable', 'url:http,https', 'max:2000'],
             'parts_manual_url' => ['nullable', 'url:http,https', 'max:2000'],
             'service_manual_url' => ['nullable', 'url:http,https', 'max:2000'],
@@ -156,7 +169,7 @@ class FleetController extends Controller
             ...collect(self::DOCS)->keys()->mapWithKeys(fn ($f) => [$f.'_file' => ['nullable', 'file', 'max:51200',
                 'mimes:pdf,jpg,jpeg,png,doc,docx,xls,xlsx']])->all(),
             'active' => ['required', 'boolean'],
-        ], ['unit_id.unique' => 'Another machine already has this ID.',
+        ], ['unit_id.unique' => 'Another machine already has this ID.', 'mmhe_epass_expiry.required_if_accepted' => 'Pick the MMHE e-Pass expiry date.',
             'category_new.required' => 'Type a name for the new category, or pick one from the list.', 'category_new.not_in' => 'Pick another name for the category.', '*.url' => 'This must be a web link (https://...).',
             '*_file.max' => 'The file is too big (50 MB at most).', '*_file.mimes' => 'Upload a PDF, picture, Word or Excel file.']);
         foreach (array_keys(self::DOCS) as $f) {
@@ -170,6 +183,10 @@ class FleetController extends Controller
             $data['category'] = $this->categories()->first(fn ($c) => $key($c) === $key($name)) ?? $name;
         }
         unset($data['category_new']);
+        $data['mmhe_epass_tracked'] = $request->boolean('mmhe_epass_tracked');
+        if (! $data['mmhe_epass_tracked']) {
+            unset($data['mmhe_epass_expiry']); // Unticked: the last date stays, ready for when it is ticked again.
+        }
         $data['in_fleet'] = $request->boolean('in_fleet');
         $data['hidden'] = ! $request->boolean('active');
         unset($data['active']);
