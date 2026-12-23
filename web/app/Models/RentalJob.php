@@ -61,6 +61,12 @@ class RentalJob extends Model
         return $this->mmhePaperwork ?? new MmhePaperwork(['job_id' => $this->id]);
     }
 
+    /** Tagged MMHE with steps still to do: its invoice can't be recorded yet (zul 23 Dec, update-75). */
+    public function mmheBlocksInvoice(): bool
+    {
+        return $this->mmhe && ! $this->mmheSteps()->complete();
+    }
+
     /** Machine swap: the job of the broken-down machine that this job continues. */
     public function replacedJob(): BelongsTo
     {

@@ -117,6 +117,32 @@ class MmheProcedureTest extends TestCase
         $this->actingAs($this->person('service'))->put($url, $all)->assertForbidden();
     }
 
+    /** zul 23 Dec (update-75): no invoice before the steps are done; the 100% ring is orange until it is issued. */
+    public function test_invoice_waits_for_the_steps_and_ring_turns_green_once_issued(): void
+    {
+        $j = $this->job(['start_date' => today()->addDays(3), 'end_date' => today()->addDays(9)]); // Upcoming: only the line made here.
+        $l = $this->line($j);
+        $post = ['invoiced' => '1', 'invoice_no' => 'INV-9', 'invoice_date' => today()->toDateString(), 'invoiced_amount' => '3000'];
+        $msg = 'Invoice cannot be issued until all steps for CPC claim have been completed.';
+        $this->actingAs($this->person('accounts'))->get("/accounts/{$l->id}")->assertOk()->assertSee($msg)->assertSee(route('mmhe.show', $j), false);
+        $this->get("/accounts/{$l->id}/edit")->assertRedirect("/accounts/{$l->id}")->assertSessionHas('mmhe_blocked');
+        $this->post("/accounts/{$l->id}/invoice", $post)->assertSessionHas('mmhe_blocked');
+        $this->assertFalse((bool) $l->refresh()->invoiced);
+
+        MmhePaperwork::create(array_fill_keys(array_keys(MmhePaperwork::STEPS), true) + ['job_id' => $j->id]);
+        $this->get("/mmhe/{$j->id}")->assertSee('ring-fill waiting')->assertSee('To issue invoice');
+        $this->get("/accounts/{$l->id}")->assertDontSee($msg);
+        $this->get("/accounts/{$l->id}/edit")->assertOk();
+        $this->post("/accounts/{$l->id}/invoice", $post)->assertSessionHasNoErrors();
+        $this->assertTrue((bool) $l->refresh()->invoiced);
+        $this->get("/mmhe/{$j->id}")->assertSee('ring-fill full')->assertDontSee('To issue invoice')->assertSee('View invoice');
+
+        // An invoice already issued stays editable even if a step is unticked later, and other jobs are not affected.
+        MmhePaperwork::where('job_id', $j->id)->update(['cpc_submitted' => false]);
+        $this->get("/accounts/{$l->id}/edit")->assertOk();
+        $this->get('/accounts/'.$this->line($this->job(['mmhe' => false]))->id)->assertDontSee($msg);
+    }
+
     public function test_invoices_switch_and_single_job_view(): void
     {
         $mm = $this->job();

@@ -24,7 +24,7 @@
         @foreach ($jobs as $job)
           @php $steps = $job->mmheSteps(); [$pc, $pl] = $phases[$job->phase()]; @endphp
           <a class="row mmhe-row" href="{{ route('mmhe.show', $job) }}">
-            <x-ring :percent="$steps->percent()" />
+            <x-ring :percent="$steps->percent()" :waiting="$toInvoice->has($job->id)" />
             <div class="mmhe-main">
               <strong>{{ $job->machine->unit_id ?? '–' }}</strong> <span class="chip {{ $pc }}">{{ $pl }}</span>
               <small>{{ RentalJob::day($job->start_date) }} – {{ RentalJob::day($job->end_date) }}</small>

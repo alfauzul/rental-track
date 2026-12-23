@@ -52,6 +52,7 @@ class MmheController extends Controller
         return view('mmhe.show', [
             'job' => $job->load('machine', 'client'), 'steps' => $job->mmheSteps(),
             'canEdit' => Access::allows($request->user(), 'rental|accounts', 'edit'),
+            'toInvoice' => InvoiceLine::atStage('to_be_invoiced')->where('job_id', $job->id)->exists(),
             'canInvoice' => Access::allows($request->user(), 'accounts'),
         ]);
     }

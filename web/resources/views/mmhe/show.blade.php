@@ -9,7 +9,7 @@
   <div class="section lift">
     <x-flash />
     <div class="panel mmhe-top">
-      <x-ring :percent="$steps->percent()" :size="84" />
+      <x-ring :percent="$steps->percent()" :size="84" :waiting="$toInvoice" />
       <div class="mmhe-main">
         <span class="chip {{ $done ? 'green' : 'orange' }}">{{ $done ? 'Completed' : 'Not completed' }}</span>
         <h2>{{ $job->mmhe_project ?: 'No project name' }}</h2>
@@ -17,8 +17,8 @@
         @can('module', ['rental'])<small><a class="link-inline" href="{{ route('rental.show', $job) }}">Open rental job ›</a></small>@endcan
       </div>
       @if ($done && $canInvoice)
-        <a class="btn mmhe-invoice" href="{{ route('accounts', ['jobs' => 'mmhe', 'job' => $job->id]) }}"><x-icon name="invoice" :size="18" color="#fff" />To issue invoice</a>
-      @elseif ($done)
+        <a class="btn {{ $toInvoice ? '' : 'ghost' }} mmhe-invoice" href="{{ route('accounts', ['jobs' => 'mmhe', 'job' => $job->id]) }}"><x-icon name="invoice" :size="18" color="currentColor" />{{ $toInvoice ? 'To issue invoice' : 'View invoice' }}</a>
+      @elseif ($done && $toInvoice)
         <p class="notice mmhe-invoice">All steps are done. Accounts can issue the invoice.</p>
       @endif
     </div>

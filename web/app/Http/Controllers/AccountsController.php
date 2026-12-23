@@ -163,6 +163,9 @@ class AccountsController extends Controller
         if ($l->credit_for_id) {
             return redirect()->route('credit-notes.edit', $l->id);
         }
+        if (! $l->invoiced && $l->job?->mmheBlocksInvoice()) {
+            return redirect()->route('accounts.show', $l->id)->with('mmhe_blocked', true);
+        }
         $creditFor = $l->credit_for_id ? InvoiceLine::find($l->credit_for_id) : null;
 
         return view('accounts.edit', compact('l', 'creditFor'));
@@ -286,6 +289,9 @@ class AccountsController extends Controller
     public function invoice(Request $request, BillingLine $line)
     {
         abort_if($line->deleted_at, 404);
+        if (! $line->invoiced && RentalJob::find($line->job_id)?->mmheBlocksInvoice()) {
+            return redirect()->route('accounts.show', $line->id)->with('mmhe_blocked', true);
+        }
         $issued = $request->input('invoiced') === '1';
         $data = $request->validate([
             'invoiced' => ['required', 'in:0,1'],

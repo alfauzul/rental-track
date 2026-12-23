@@ -18,6 +18,8 @@
     default => ['Awaiting payment', 'orange'],
   };
   $list = $isCredit ? ['Credit Notes', route('credit-notes')] : ['Invoices', route('accounts', ['tab' => $l->stage])];
+  // MMHE job with steps still to do: "Record invoice" shows a message instead (zul 23 Dec, update-75).
+  $mmheBlocked = $canEdit && ! $isCredit && ! $l->invoiced && $job?->mmheBlocksInvoice();
   $title = $isCredit ? 'View Credit Note' : 'View Invoice';
   $amount = $isCredit ? abs((float) $l->amount_to_invoice) : (float) ($l->invoiced ? ($l->invoiced_amount ?? $l->amount_to_invoice) : $l->amount_to_invoice);
   $period = $l->period_start ? $d($l->period_start).' – '.$d($l->period_end) : '';
@@ -36,7 +38,7 @@
           <a class="btn {{ $l->cn_no ? 'ghost' : '' }} small" href="{{ route('accounts.edit', $l->id) }}"><x-icon name="pencil" :size="16" color="currentColor" />{{ $l->cn_no ? 'Edit' : 'Record credit note' }}</a>
         @elseif (! $l->invoiced)
           <form method="post" action="{{ route('accounts.destroy', $l->id) }}" class="inline" onsubmit="return confirm('Delete this invoice? It will not be made again.')">@csrf @method('DELETE')<button class="btn danger small" type="submit"><x-icon name="trash" :size="16" color="currentColor" />Delete</button></form>
-          <a class="btn small" href="{{ route('accounts.edit', $l->id) }}"><x-icon name="pencil" :size="16" color="currentColor" />Record invoice</a>
+          <a class="btn small" href="{{ route('accounts.edit', $l->id) }}" @if ($mmheBlocked) onclick="document.getElementById('dlg-mmhe').showModal(); return false;" @endif><x-icon name="pencil" :size="16" color="currentColor" />Record invoice</a>
         @else
           <a class="btn ghost small" href="{{ route('accounts.edit', $l->id) }}"><x-icon name="pencil" :size="16" color="currentColor" />Edit</a>
           @if ($balance > 0)<a class="btn small" href="{{ route('accounts.payment.new', $l->id) }}"><x-icon name="pay" :size="16" color="#fff" />Add Payment</a>@endif
@@ -44,6 +46,20 @@
       @endif
     </x-acc-head>
     <x-flash />
+    @if ($mmheBlocked)
+      @php $steps = $job->mmheSteps(); @endphp
+      <dialog id="dlg-mmhe" class="sheet" aria-labelledby="mmhe-msg">
+        <div class="form">
+          <h2 id="mmhe-msg">Invoice cannot be issued until all steps for CPC claim have been completed.</h2>
+          <p class="muted" style="margin:0">{{ $job->mmhe_project ?: $job->number() }} · {{ $l->machine_unit_id }}: {{ $steps->doneCount() }} of {{ count($steps::STEPS) }} steps done. Next: {{ $steps->nextStep() }}.</p>
+          <div class="form-actions plain">
+            <button class="btn ghost" type="button" onclick="this.closest('dialog').close()">Close</button>
+            <a class="btn" href="{{ route('mmhe.show', $job) }}">View MMHE status</a>
+          </div>
+        </div>
+      </dialog>
+      @if (session('mmhe_blocked'))<script>document.getElementById('dlg-mmhe').showModal();</script>@endif
+    @endif
     @if ($l->flag_note)
       @if ($l->needsAttention())
         <div class="notice flag-banner flag-row">
