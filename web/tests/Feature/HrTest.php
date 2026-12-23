@@ -295,6 +295,8 @@ class HrTest extends TestCase
         foreach (['lock_set', 'admin_ts_set', 'admin_req_status', 'user_save', 'leave_set', 'wt_set', 'mail_test', 'opt_save', 'opt_del', 'opt_move', 'hol_add', 'hol_del'] as $a) {
             $this->send($viewer, $a, ['id' => $viewer->id, 'ym' => '2026-01', 'lock' => 1])->assertForbidden();
         }
+        $this->read($viewer, 'me')->assertJsonPath('admin_tabs', ['sum', 'rep', 'end', 'audit']);
+        $this->assertSame(['id', 'name', 'needs_timesheet'], array_keys($this->read($viewer, 'users_list')->json(0)));
         $this->read($viewer, 'pending')->assertForbidden();
         $id = DB::table('hr_leaves')->insertGetId(['user_id' => $this->other->id, 'type' => 'medical', 'start_date' => '2026-02-02', 'end_date' => '2026-02-02', 'days' => 1, 'attachment' => 'local:x.jpg']);
         $this->get(route('hr.attachment', $id))->assertForbidden();

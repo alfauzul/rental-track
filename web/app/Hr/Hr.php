@@ -29,8 +29,8 @@ class Hr
     /** The HR Admin tabs (as in hr.js), in order. */
     public const ADMIN_TABS = ['staff', 'work', 'opts', 'sum', 'rep', 'end', 'mail', 'audit'];
 
-    /** HR Admin tabs that people with View cannot open. People with Edit open them all. */
-    public const EDIT_ONLY_TABS = [];
+    /** HR Admin tabs that people with View cannot open (zul, 23 Dec 2026). People with Edit open them all. */
+    public const EDIT_ONLY_TABS = ['staff', 'work', 'opts', 'mail'];
 
     /** Leave years already worked out in this request. */
     private static array $years = [];
