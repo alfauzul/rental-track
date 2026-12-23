@@ -624,6 +624,7 @@ CREATE TABLE push_subscriptions (
 CREATE TABLE hr_profiles (
   staff_id      BIGINT UNSIGNED PRIMARY KEY,
   in_hr         BOOLEAN NOT NULL DEFAULT TRUE,        -- FALSE: no HR menu, not in HR lists
+  needs_timesheet BOOLEAN NOT NULL DEFAULT TRUE,      -- FALSE: does not submit timesheets (update-79)
   emp_no        VARCHAR(30) NOT NULL DEFAULT '',
   short_name    VARCHAR(30),
   role          ENUM('staff','supervisor','admin') NOT NULL DEFAULT 'staff',  -- HR role, separate from the Rental Track role
@@ -797,7 +798,7 @@ CREATE TABLE hr_audit_log (
 -- One row per person known to HR: Rental Track account + HR profile.
 CREATE VIEW hr_people AS
 SELECT s.id, p.emp_no, s.name AS full_name, p.short_name, COALESCE(p.short_name, s.name) AS name, s.email, s.phone,
-  p.role, p.work_type, p.supervisor_id, p.join_date, p.photo, p.in_hr, s.active AS can_sign_in, (s.active AND p.in_hr) AS active
+  p.role, p.work_type, p.supervisor_id, p.join_date, p.photo, p.in_hr, p.needs_timesheet, s.active AS can_sign_in, (s.active AND p.in_hr) AS active
 FROM staff s JOIN hr_profiles p ON p.staff_id = s.id;
 
 -- Starting settings of the HR section

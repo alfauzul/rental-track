@@ -128,6 +128,9 @@ class Shortcuts
         if (str_starts_with($route->uri(), 'hr') && ! Hr::isMember($staff)) {
             return false;
         }
+        if ($routeName === 'hr.timesheet' && ! Hr::submitsTimesheets($staff)) {
+            return false;
+        }
         foreach ($route->gatherMiddleware() as $m) {
             if (is_string($m) && str_starts_with($m, 'module:')) {
                 $args = explode(',', substr($m, 7));

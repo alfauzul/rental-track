@@ -60,6 +60,9 @@ class HrApiController extends Controller
         if ($who === 'boss' && $this->me['role'] === 'staff') {
             Hr::fail('Supervisors only.', 403);
         }
+        if (str_starts_with($action, 'ts_') && ! Hr::needsTimesheet($this->me)) {
+            Hr::fail('You do not need to submit timesheets. Ask your HR admin if this should change.', 403);
+        }
         Hr::flush();
 
         return response()->json($this->{str_replace('_', '', ucwords('do_'.$action, '_'))}())->header('Cache-Control', 'no-store');
@@ -231,6 +234,8 @@ class HrApiController extends Controller
         $y = (int) date('Y');
         $count = fn (string $sql, array $more = []) => (int) Hr::value("SELECT COUNT(*) FROM $sql", [$this->uid, ...$more]);
 
+        $sheets = Hr::needsTimesheet($this->me); // otherwise nothing about timesheets needs attention
+
         // Work days this week, up to today, with no hours sent, that are not a holiday or approved leave.
         $mon = date('Y-m-d', strtotime('monday this week'));
         $work = explode(',', Hr::workTime($this->me['work_type'])['workdays']);
@@ -251,13 +256,13 @@ class HrApiController extends Controller
             'pending' => [
                 'leave' => $count("hr_leaves WHERE user_id=? AND status='pending'"),
                 'off' => $count("hr_timeoffs WHERE user_id=? AND status='pending'"),
-                'rejected' => $count("hr_timesheets WHERE user_id=? AND status='rejected' AND work_date>=?", [self::plus($this->today, -31)]),
+                'rejected' => ! $sheets ? 0 : $count("hr_timesheets WHERE user_id=? AND status='rejected' AND work_date>=?", [self::plus($this->today, -31)]),
             ],
-            'missing_days' => $missing,
+            'missing_days' => $sheets ? $missing : 0,
             // Activities added from service work: not reviewed yet on days still open, and waiting for a day to take them.
-            'review' => Hr::row("SELECT COUNT(*) AS n, MIN(t.work_date) AS d FROM hr_timesheet_items i JOIN hr_timesheets t ON t.id=i.ts_id
+            'review' => ! $sheets ? ['n' => 0, 'd' => null] : Hr::row("SELECT COUNT(*) AS n, MIN(t.work_date) AS d FROM hr_timesheet_items i JOIN hr_timesheets t ON t.id=i.ts_id
                 WHERE t.user_id=? AND i.needs_review=1 AND t.status IN ('draft','rejected')", [$this->uid]),
-            'held' => Hr::row('SELECT COUNT(*) AS n, MIN(work_date) AS d FROM hr_auto_entries WHERE user_id=? AND held=1 AND work_date<=?', [$this->uid, $this->today]),
+            'held' => ! $sheets ? ['n' => 0, 'd' => null] : Hr::row('SELECT COUNT(*) AS n, MIN(work_date) AS d FROM hr_auto_entries WHERE user_id=? AND held=1 AND work_date<=?', [$this->uid, $this->today]),
             'approvals' => Hr::approvals($this->me),
             'today' => $this->away($this->today), 'tomorrow' => $this->away(self::plus($this->today, 1)),
             'medical' => Hr::leaveDays($this->uid, "type IN ('medical','hospitalization')", "$y-01-01", $this->today),
@@ -414,7 +419,8 @@ class HrApiController extends Controller
         foreach (Hr::rows('SELECT DATE(in_at) AS d, MIN(in_at) AS i, MAX(out_at) AS o FROM hr_attendance WHERE user_id=? AND in_at>=? AND in_at<? AND out_at IS NOT NULL GROUP BY DATE(in_at)', [$this->uid, $mon, self::plus($end, 1)]) as $r) {
             $clock[$r['d']] = ['in' => substr($r['i'], 11, 5), 'out' => substr($r['o'], 11, 5)];
         }
-        $held = AutoEntries::held($this->uid, $mon, $end);
+        $needed = Hr::needsTimesheet($this->me);
+        $held = $needed ? AutoEntries::held($this->uid, $mon, $end) : [];
         $days = [];
         for ($i = 0; $i < 7; $i++) {
             $d = self::plus($mon, $i);
@@ -433,7 +439,7 @@ class HrApiController extends Controller
         }
         $late = fn (string $from, string $to) => (int) Hr::value('SELECT COUNT(*) FROM hr_timesheets WHERE user_id=? AND late_on BETWEEN ? AND ?', [$this->uid, $from, $to]);
 
-        return ['start' => $mon, 'end' => $end, 'days' => $days, 'opts' => Hr::options(),
+        return ['start' => $mon, 'end' => $end, 'days' => $days, 'needed' => $needed, 'opts' => Hr::options(),
             'units' => DB::table('machines')->where('hidden', false)->orderBy('unit_id')->pluck('unit_id')->unique()->values()->all(),
             'late' => ['month' => $late(date('Y-m-01'), date('Y-m-t')), 'year' => $late(date('Y-01-01'), date('Y-12-31'))]];
     }
@@ -700,7 +706,7 @@ class HrApiController extends Controller
             Hr::fail('Invalid request.');
         }
         $date = self::DATES[$k];
-        $r = Hr::row('SELECT x.*,u.name,u.supervisor_id AS sup FROM '.self::TABLES[$k].' x JOIN hr_people u ON u.id=x.user_id WHERE x.id=?', [$id]);
+        $r = Hr::row('SELECT x.*,u.name,u.supervisor_id AS sup,u.needs_timesheet FROM '.self::TABLES[$k].' x JOIN hr_people u ON u.id=x.user_id WHERE x.id=?', [$id]);
         if (! $r) {
             Hr::fail('That item no longer exists.', 404);
         }
@@ -729,7 +735,7 @@ class HrApiController extends Controller
         if ($dec === 'rejected' && $note !== '') {
             $lines[] = 'Reason: '.$note;
         }
-        if ($dec === 'rejected' && $k === 'ts') {
+        if ($dec === 'rejected' && $k === 'ts' && Hr::needsTimesheet($r)) {
             $lines[] = 'Please fix it and send the day again.';
         }
         Hr::tell((int) $r['user_id'], 'hr_decision', "$what $dec", $lines, route($page, $k === 'ts' ? ['d' => $r[$date]] : []), $this->uid);
@@ -762,11 +768,15 @@ class HrApiController extends Controller
         ];
     }
 
+    /** Everyone who submits timesheets, and anyone else who has some in the month. */
     private function doReport(): array
     {
         [$y, $m] = $this->yearMonth();
+        [$s, $e] = self::monthRange(sprintf('%04d-%02d', $y, $m));
 
-        return array_map(fn ($u) => $u + Hr::month((int) $u['id'], $y, $m)['t'], Hr::rows('SELECT id,name,emp_no,work_type FROM hr_people WHERE active=1 ORDER BY name'));
+        return array_map(fn ($u) => $u + Hr::month((int) $u['id'], $y, $m)['t'], Hr::rows("SELECT u.id,u.name,u.emp_no,u.work_type FROM hr_people u
+            WHERE u.active=1 AND (u.needs_timesheet=1 OR EXISTS (SELECT 1 FROM hr_timesheets t WHERE t.user_id=u.id AND t.status<>'draft' AND t.work_date BETWEEN ? AND ?))
+            ORDER BY u.name", [$s, $e]));
     }
 
     private function doChecklist(): array
@@ -778,8 +788,9 @@ class HrApiController extends Controller
             'pending_ts' => (int) Hr::value("SELECT COUNT(*) FROM hr_timesheets WHERE status='pending' AND work_date BETWEEN ? AND ?", [$s, $e]),
             'pending_lv' => (int) Hr::value("SELECT COUNT(*) FROM hr_leaves WHERE status='pending' AND start_date<=? AND end_date>=?", [$e, $s]),
             'pending_to' => (int) Hr::value("SELECT COUNT(*) FROM hr_timeoffs WHERE status='pending' AND off_date BETWEEN ? AND ?", [$s, $e]),
-            'missing' => array_column(Hr::rows("SELECT u.name FROM hr_people u WHERE u.active=1 AND NOT EXISTS
-                (SELECT 1 FROM hr_timesheets t WHERE t.user_id=u.id AND t.status<>'draft' AND t.work_date BETWEEN ? AND ?) ORDER BY u.name", [$s, $e]), 'name')];
+            'missing' => array_column(Hr::rows("SELECT u.name FROM hr_people u WHERE u.active=1 AND u.needs_timesheet=1 AND NOT EXISTS
+                (SELECT 1 FROM hr_timesheets t WHERE t.user_id=u.id AND t.status<>'draft' AND t.work_date BETWEEN ? AND ?) ORDER BY u.name", [$s, $e]), 'name'),
+            'exempt' => array_column(Hr::rows('SELECT name FROM hr_people WHERE active=1 AND needs_timesheet=0 ORDER BY name'), 'name')];
     }
 
     private function doLockList(): array
@@ -876,7 +887,7 @@ class HrApiController extends Controller
     {
         Hr::syncPeople();
 
-        return self::photos(Hr::rows('SELECT u.id,u.id AS pid,u.emp_no,u.full_name,u.name,u.photo,u.email,u.role,u.work_type,u.supervisor_id,u.join_date,u.active,u.in_hr,u.can_sign_in,s.name AS supervisor
+        return self::photos(Hr::rows('SELECT u.id,u.id AS pid,u.emp_no,u.full_name,u.name,u.photo,u.email,u.role,u.work_type,u.supervisor_id,u.join_date,u.active,u.in_hr,u.needs_timesheet,u.can_sign_in,s.name AS supervisor
             FROM hr_people u LEFT JOIN hr_people s ON s.id=u.supervisor_id ORDER BY u.name'));
     }
 
@@ -885,6 +896,8 @@ class HrApiController extends Controller
     {
         $id = $this->id();
         $this->who($id);
+        // An HR Admin page opened before update-79 does not send this one: keep what is set.
+        $sheets = $this->request->has('needs_timesheet') ? $this->request->boolean('needs_timesheet') : (bool) Hr::value('SELECT needs_timesheet FROM hr_profiles WHERE staff_id=?', [$id]);
         [$role, $work, $short, $join, $sup, $in] = [$this->need('role'), $this->need('work_type'), $this->need('short_name'), $this->text('join_date'), (int) $this->text('supervisor_id'), $this->request->boolean('in_hr')];
         if (! in_array($role, ['staff', 'supervisor', 'admin'], true) || ! isset(Hr::workTypes()[$work])) {
             Hr::fail('Invalid role or work type.');
@@ -905,8 +918,8 @@ class HrApiController extends Controller
             Hr::fail("$n staff report to this person. Give them another supervisor first, or keep the supervisor role.", 409);
         }
         DB::table('hr_profiles')->where('staff_id', $id)->update(['emp_no' => mb_substr($this->text('emp_no'), 0, 30), 'short_name' => $short, 'role' => $role,
-            'work_type' => $work, 'supervisor_id' => $sup ?: null, 'join_date' => $join ?: null, 'in_hr' => $in]);
-        Hr::audit($this->uid, 'staff_updated', 'staff', $id, "$short, $role, $work".($join ? ", joined $join" : '').($in ? '' : ', not in HR'));
+            'work_type' => $work, 'supervisor_id' => $sup ?: null, 'join_date' => $join ?: null, 'in_hr' => $in, 'needs_timesheet' => $sheets]);
+        Hr::audit($this->uid, 'staff_updated', 'staff', $id, "$short, $role, $work".($join ? ", joined $join" : '').($in ? '' : ', not in HR').($sheets ? '' : ', no timesheets'));
 
         return ['ok' => true];
     }

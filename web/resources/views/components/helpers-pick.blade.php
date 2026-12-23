@@ -6,7 +6,7 @@
   <div class="helpers-list" role="group" aria-label="{{ $label }}">
     @foreach ($team as $p)<label class="tick"><input type="checkbox" name="helpers[]" value="{{ $p->id }}" data-name="{{ $p->name }}" @checked(in_array((int) $p->id, $on, true))> {{ $p->name }}</label>@endforeach
   </div>
-  <small class="hint">{{ $slot->isEmpty() ? 'Each person gets a 1-hour activity on their timesheet, to review.' : $slot }}</small>
+  <small class="hint">{{ $slot->isEmpty() ? 'Each person who submits timesheets gets a 1-hour activity, to review.' : $slot }}</small>
 </details>
 @once
   <script>

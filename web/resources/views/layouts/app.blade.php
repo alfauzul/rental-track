@@ -75,7 +75,7 @@
           <details class="side-group" @if ($hrOpen) open @endif>
             <summary @class(['on' => $hrOpen])><x-icon name="hr" :size="20" color="currentColor" />HR<span class="chev"><x-icon name="chev" :size="16" color="currentColor" /></span></summary>
             <div class="side-sub">
-              @foreach (array_filter([['hr', 'Dashboard'], ['hr.leave', 'Leave'], ['hr.timeoff', 'Time Off'], ['hr.timesheet', 'Timesheet'], ['hr.attendance', 'Attendance'],
+              @foreach (array_filter([['hr', 'Dashboard'], ['hr.leave', 'Leave'], ['hr.timeoff', 'Time Off'], \App\Hr\Hr::submitsTimesheets(auth()->user()) ? ['hr.timesheet', 'Timesheet'] : null, ['hr.attendance', 'Attendance'],
                   \App\Hr\Hr::isBoss(auth()->user()) ? ['hr.approvals', 'Approvals'] : null, \App\Hr\Hr::isAdmin(auth()->user()) ? ['hr.admin', 'HR Admin'] : null]) as [$r, $l])
                 <a href="{{ route($r) }}" @class(['on' => request()->routeIs($r)])>{{ $l }}@if ($r === 'hr.approvals')<span class="side-count" data-hr-waiting @if (! $hrWaiting) hidden @endif>{{ $hrWaiting }}</span>@endif</a>
               @endforeach
@@ -123,12 +123,14 @@
       </nav>
     @elseif (request()->routeIs('hr', 'hr.*'))
       {{-- Inside HR: Leave, Time Off, HR dashboard, Timesheet, Attendance (zul 22 Dec). The back arrow on the dashboard leads to the main Home. --}}
+      @php $sheets = \App\Hr\Hr::submitsTimesheets(auth()->user()); @endphp
       <nav class="tabs" aria-label="HR">
         <a href="{{ route('hr.leave') }}" @class(['on' => request()->routeIs('hr.leave')])><x-icon name="cal" :size="24" color="currentColor" />Leave</a>
         <a href="{{ route('hr.timeoff') }}" @class(['on' => request()->routeIs('hr.timeoff')])><x-icon name="hourglass" :size="24" color="currentColor" />Time Off</a>
         <a href="{{ route('hr') }}" @class(['home-btn', 'on' => request()->routeIs('hr')]) aria-label="HR dashboard"><span><x-icon name="home" :size="28" color="#fff" /></span>Dashboard</a>
-        <a href="{{ route('hr.timesheet') }}" @class(['on' => request()->routeIs('hr.timesheet')])><x-icon name="clock" :size="24" color="currentColor" />Timesheet</a>
-        <a href="{{ route('hr.attendance') }}" @class(['on' => request()->routeIs('hr.attendance')])><x-icon name="pin" :size="24" color="currentColor" />Attendance</a>
+        @if ($sheets)<a href="{{ route('hr.timesheet') }}" @class(['on' => request()->routeIs('hr.timesheet')])><x-icon name="clock" :size="24" color="currentColor" />Timesheet</a>@endif
+
+        <a href="{{ route('hr.attendance') }}" @if (! $sheets) style="grid-column: span 2" @endif @class(['on' => request()->routeIs('hr.attendance')])><x-icon name="pin" :size="24" color="currentColor" />Attendance</a>
       </nav>
     @else
     <nav class="tabs" aria-label="Main">

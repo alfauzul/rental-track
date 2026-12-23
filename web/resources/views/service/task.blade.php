@@ -105,7 +105,7 @@
             @else
               <h3>Finish</h3>
               <label class="field">What was done (optional)<textarea name="note" rows="2" placeholder="e.g. Hose replaced, tested OK"></textarea></label>
-              <x-helpers-pick :team="$team" :picked="old('helpers', $task->helpers ?? [])">You and everyone ticked get a 1-hour activity on your timesheet, to review.</x-helpers-pick>
+              <x-helpers-pick :team="$team" :picked="old('helpers', $task->helpers ?? [])">You and everyone ticked get a 1-hour activity on the timesheet, to review (only people who submit timesheets).</x-helpers-pick>
               <div class="form-actions plain"><button class="btn" type="submit">Mark done</button></div>
             @endif
           </form>

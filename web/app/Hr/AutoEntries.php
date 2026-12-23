@@ -164,6 +164,7 @@ class AutoEntries
 
     /**
      * The HR people behind the typed name and the ticked helpers, and the names that are not in HR.
+     * People who do not submit timesheets are in neither: nothing is added for them.
      *
      * @return array{Collection, list<string>}
      */
@@ -181,7 +182,7 @@ class AutoEntries
         }
         [$in, $out] = $staff->unique('id')->partition(fn ($s) => Hr::isMember($s));
 
-        return [$in->values(), array_merge($unknown, $out->pluck('name')->all())];
+        return [$in->filter(fn ($s) => Hr::submitsTimesheets($s))->values(), array_merge($unknown, $out->pluck('name')->all())];
     }
 
     /** The day's open timesheet (a new draft when there is none), or null when the day cannot take an activity now. */

@@ -264,4 +264,16 @@ class ServiceTimesheetTest extends TestCase
         $this->assertSame('', \App\Hr\AutoEntries::report($o));
         $this->assertCount(1, $this->items($this->ali));
     }
+
+    public function test_nothing_is_added_for_people_who_do_not_submit_timesheets(): void
+    {
+        DB::table('hr_profiles')->where('staff_id', $this->ali->id)->update(['needs_timesheet' => false]);
+        $c = $this->newCall($this->machine());
+        $this->visit($c, ['helpers' => [$this->abu->id]])->assertRedirect()
+            ->assertSessionHas('status', fn ($s) => str_contains($s, $this->abu->name) && ! str_contains($s, $this->ali->name));
+
+        $this->assertCount(0, $this->items($this->ali));
+        $this->assertCount(1, $this->items($this->abu));
+        $this->assertSame(0, DB::table('hr_auto_entries')->where('user_id', $this->ali->id)->count());
+    }
 }

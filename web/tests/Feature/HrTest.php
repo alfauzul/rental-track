@@ -268,4 +268,56 @@ class HrTest extends TestCase
         $this->delete(route('team.destroy', $this->other))->assertSessionHas('status');
         $this->assertNull(Staff::find($this->other->id));
     }
+
+    public function test_hr_admin_chooses_who_submits_timesheets(): void
+    {
+        $d = $this->workday();
+        $save = fn (array $more) => $this->send($this->hr, 'user_save', $more + ['id' => $this->worker->id, 'role' => 'staff', 'work_type' => 'office', 'short_name' => 'Wan',
+            'join_date' => '2018-01-01', 'supervisor_id' => $this->boss->id, 'in_hr' => 1]);
+        $row = fn () => collect($this->read($this->hr, 'users_list')->json())->firstWhere('id', $this->worker->id);
+        $next = date('Y-m', strtotime('first day of next month')); // nobody has timesheets there
+        $checklist = fn () => $this->read($this->hr, 'checklist', ['ym' => $next])->json();
+        $report = fn (int $y, int $m) => array_column($this->read($this->hr, 'report', ['y' => $y, 'm' => $m])->json(), 'id');
+
+        // Everyone submits until HR changes it.
+        $this->assertEquals(1, $row()['needs_timesheet']);
+        $this->send($this->worker, 'ts_item_save', $this->activity($d, 8))->assertOk();
+        $this->send($this->worker, 'ts_submit', ['date' => $d])->assertOk();
+        $this->assertContains('Wan Worker', $checklist()['missing']);
+        $this->assertContains($this->worker->id, $report((int) substr($next, 0, 4), (int) substr($next, 5)));
+
+        $this->send($this->boss, 'user_save', ['id' => $this->worker->id, 'needs_timesheet' => 0])->assertStatus(403);
+        $save(['needs_timesheet' => 0])->assertOk();
+        $this->assertEquals(0, $row()['needs_timesheet']);
+        $this->assertStringContainsString('no timesheets', DB::table('hr_audit_log')->orderByDesc('id')->value('detail'));
+        $save([])->assertOk(); // a page opened before the update does not send the setting
+        $this->assertEquals(0, $row()['needs_timesheet']);
+
+        // Not missing, not in an empty month's report, but still in the month that has a timesheet.
+        $this->assertNotContains('Wan', $checklist()['missing']);
+        $this->assertContains('Wan', $checklist()['exempt']);
+        $this->assertNotContains($this->worker->id, $report((int) substr($next, 0, 4), (int) substr($next, 5)));
+        $this->assertContains($this->worker->id, $report((int) substr($d, 0, 4), (int) substr($d, 5, 2)));
+
+        // No menu entry or reminders; the old timesheet can be looked at but nothing can be sent.
+        $this->refreshPerson();
+        $this->actingAs($this->worker)->get('/hr')->assertOk()->assertDontSee('href="'.route('hr.timesheet').'"', false)->assertSee('Attendance</a>', false);
+        $this->assertArrayNotHasKey('hr_timesheet', \App\Support\Shortcuts::choices($this->worker));
+        $this->assertSame(0, $this->read($this->worker, 'today')->json('missing_days'));
+        $this->read($this->worker, 'week', ['start' => $d])->assertOk()->assertJson(['needed' => false]);
+        foreach (['ts_item_save' => $this->activity($d, 1), 'ts_submit' => ['date' => $d], 'ts_recall' => ['date' => $d]] as $action => $data) {
+            $this->send($this->worker, $action, $data)->assertStatus(403);
+        }
+
+        $save(['needs_timesheet' => 1])->assertOk();
+        $this->refreshPerson();
+        $this->actingAs($this->worker)->get('/hr')->assertSee('href="'.route('hr.timesheet').'"', false);
+        $this->send($this->worker, 'ts_recall', ['date' => $d])->assertOk();
+    }
+
+    /** HR records are remembered per request; the page test above needs a clean one. */
+    private function refreshPerson(): void
+    {
+        $this->app->instance('request', \Illuminate\Http\Request::create('/'));
+    }
 }

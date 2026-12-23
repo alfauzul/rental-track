@@ -204,7 +204,7 @@ PAGES.ts=async()=>{
   const w=await api('week&start='+monday(st.tsd));st.w=w;st.week=w.start;
   const cur=monday(todayIso())===w.start;
   return hdr(`<div class="mbar" style="gap:6px"><button class="btn" data-act="wk" data-d="-7" aria-label="Previous week">&lsaquo;</button><b class="num">${DS(w.start)} to ${DS(w.end)}</b><button class="btn" data-act="wk" data-d="7" aria-label="Next week">&rsaquo;</button>${cur?'':'<button class="btn sm" data-act="wk" data-d="0">This week</button>'}</div>`)+
-  `<p class="muted">Pick a day, add what you worked on, then send that day to your supervisor.</p><div id="tsw" style="margin-top:12px"></div>`;
+  `${w.needed?'<p class="muted">Pick a day, add what you worked on, then send that day to your supervisor.</p>':'<p class="banner" role="note">You do not need to submit timesheets. Days you sent before are kept here to look at.</p>'}<div id="tsw" style="margin-top:12px"></div>`;
 };
 AFTER.ts=()=>tsPaint();
 function tsPaint(){
@@ -228,7 +228,7 @@ function actCard(it,acts='',review=REVIEW){
 function dayPanel(d){
   const t=d.ts,s=t?t.status:'',lv=d.leave&&d.leave.status==='approved',real=t?t.items:[],offIt=d.off.map(o=>({id:0,sys:true,activity:'Time Off',hours:o.hours,description:`Time off ${T(o.start_time)} to ${T(o.end_time)}${o.status==='pending'?' (pending approval)':''}. Added automatically.`})),items=[...real,...offIt],c=d.calc||{hours:0,n:0,x15:0,x2:0};
   const late=!t&&((new Date(todayIso())-new Date(d.date))/864e5>3),lateOk=!late||!!st.late[d.date];
-  const canEdit=!d.locked&&!d.future&&!d.leave&&(!t||s==='draft'||s==='rejected');
+  const needed=st.w.needed,canEdit=needed&&!d.locked&&!d.future&&!d.leave&&(!t||s==='draft'||s==='rejected');
   const tags=[];
   if(d.holiday)tags.push(['info',d.holiday]);else if(!d.workday)tags.push(['plain','Day off']);
   if(d.leave)tags.push([lv?'approved':'pending',`${TYPES[d.leave.type]||'Leave'}${lv?'':' (pending)'}`]);
@@ -238,11 +238,11 @@ function dayPanel(d){
   if(d.locked)tags.push(['plain','Month locked']);if(d.future)tags.push(['plain','Not yet']);
   const stat=(l,v)=>`<div class="stat"><small>${l}</small><b>${n1(v)}</b></div>`;
   let note='';
-  if(d.leave)note+=`<p class="banner warn" role="note">You have ${lv?'':'a pending '}${esc(TYPES[d.leave.type]||'leave')} applied for this date, so you do not need to fill in a timesheet for this day. ${lv&&d.date<=todayIso()?'If you worked on this date, ask your supervisor or HR to cancel the leave, because approved leave that has already started cannot be cancelled by you.':'If you worked on this date, cancel the leave first.'} <button type="button" class="linkbtn" data-act="go" data-p="lv">Open Leave</button></p>`;
+  if(d.leave&&needed)note+=`<p class="banner warn" role="note">You have ${lv?'':'a pending '}${esc(TYPES[d.leave.type]||'leave')} applied for this date, so you do not need to fill in a timesheet for this day. ${lv&&d.date<=todayIso()?'If you worked on this date, ask your supervisor or HR to cancel the leave, because approved leave that has already started cannot be cancelled by you.':'If you worked on this date, cancel the leave first.'} <button type="button" class="linkbtn" data-act="go" data-p="lv">Open Leave</button></p>`;
   else if(canEdit&&late&&!lateOk)note+='<p class="banner warn" role="note">This day is more than 3 days ago. To create a timesheet for it, choose <b>Late creation</b>. It will be counted as a late timesheet.</p>';
-  if(s==='draft')note+='<p class="banner">Not sent yet. Send this day when you have added everything.</p>';
+  if(s==='draft')note+=`<p class="banner">Not sent yet.${needed?' Send this day when you have added everything.':''}</p>`;
   else if(s==='pending')note+='<p class="banner">Sent to your supervisor. Waiting for approval.</p>';
-  else if(s==='rejected')note+=`<p class="banner bad">Rejected${t.decision_note?': '+esc(t.decision_note):''}. Fix it and send the day again.</p>`;
+  else if(s==='rejected')note+=`<p class="banner bad">Rejected${t.decision_note?': '+esc(t.decision_note):''}.${needed?' Fix it and send the day again.':''}</p>`;
   else if(s==='approved')note+='<p class="banner ok">Approved.</p>';
   if(d.held.length){
     const how=canEdit?(lateOk?'':'Choose Late creation first, then add them.'):d.future?'You can add them when the day comes.':d.locked?'This month is locked. Ask HR.':d.leave?'You have leave on this day.':s==='pending'?'This day was already sent. Choose Recall to edit and they are added.':'This day is already approved. Ask HR to change it.';
@@ -252,7 +252,7 @@ function dayPanel(d){
   if(canEdit&&!lateOk)acts.push(`<button class="btn pri" data-act="latecreate" data-d="${d.date}">Late creation</button>`);
   else if(canEdit)acts.push(`<button class="btn ${real.length?'':'pri'}" data-act="itemadd">+ Add activity</button>`);
   if(canEdit&&lateOk&&items.length)acts.push(`<button class="btn pri" data-act="tssubmit">Send day for approval</button>`);
-  if(s==='pending'&&!d.locked)acts.push(`<button class="btn" data-act="tsrecall">Recall to edit</button>`);
+  if(needed&&s==='pending'&&!d.locked)acts.push(`<button class="btn" data-act="tsrecall">Recall to edit</button>`);
   const card=it=>actCard(it,canEdit&&!it.sys?`<div class="acts"><button class="btn sm" data-act="itemedit" data-id="${it.id}">Edit</button><button class="btn sm bad" data-act="itemdel" data-id="${it.id}">Remove</button></div>`:'');
   return `<section class="card dpanel" aria-label="${DS(d.date)}"><div class="dph"><div><h2>${D(d.date)}</h2><small>${pd(d.date).toLocaleDateString('en-GB',{weekday:'long'})}</small></div>${t?tag(s):''}</div>
     ${tags.length?`<div class="tags" style="display:flex;gap:6px;flex-wrap:wrap;margin:8px 0">${tags.map(x=>`<span class="tag ${x[0]}">${esc(x[1])}</span>`).join('')}</div>`:''}
@@ -359,18 +359,18 @@ SUB.staff=async()=>{
   st.users=await api('users_list');
   const inHr=st.users.filter(u=>+u.active),out=st.users.filter(u=>!+u.active);
   return `<div class="ph" style="margin-bottom:8px"><input type="search" id="q" placeholder="Search name or email" value="${esc(st.q)}" style="flex:1;min-width:180px" aria-label="Search staff">${URLS.team?`<a class="btn" href="${esc(URLS.team)}">Add in Team access</a>`:''}</div>
-  <p class="muted">People come from Team access. Set each person's supervisor, work time and join date here.</p>
+  <p class="muted">People come from Team access. Set each person's supervisor, work time, join date and whether they submit timesheets here.</p>
   <div class="staff-list">${jobs(STAFF_COLS,inHr.map(staffRow),'No one here yet.')}<p class="empty" id="nostaff" hidden>No one found.</p></div>
   ${out.length?`<details class="sec"><summary>Not in HR or not active (${out.length})</summary><div class="staff-list">${jobs(STAFF_COLS,out.map(staffRow))}</div></details>`:''}`;
 };
-const STAFF_COLS=[['Name'],['Role','wide'],['Work time','wide'],['Supervisor','wide'],['Joined','wide nowrap'],['','acts-cell']];
+const STAFF_COLS=[['Name'],['Role','wide'],['Work time','wide'],['Supervisor','wide'],['Timesheet','wide'],['Joined','wide nowrap'],['','acts-cell']];
 /* The whole row opens Edit, like a rental job; the search looks at data-s. */
 const staffRow=u=>{
   const flags=(+u.can_sign_in?'':'<span class="tag cancelled">Account inactive</span>')+(+u.in_hr?'':'<span class="tag plain">Not in HR</span>'),nojoin=+u.active&&!u.join_date?'<span class="tag pending">No join date</span>':'';
   const sub=[u.name!==u.full_name?esc(u.full_name):'',esc(u.email||''),esc(u.emp_no||'')].filter(Boolean).join(' &middot; ');
   return {attr:`class="staff-row" data-act="user" data-id="${u.id}" data-s="${esc([u.name,u.full_name,u.email,u.emp_no].filter(Boolean).join(' ').toLowerCase())}"`,cells:[
-    `<div class="who">${av(u.name,u.photo,'sm')}<div><strong>${esc(u.name)}</strong> ${flags}<small>${sub}</small>${narrow(`${ROLE[u.role]}, ${esc(wlabel(u.work_type))}, supervisor: ${esc(u.supervisor||'none')}${u.join_date?', joined '+D(u.join_date):''}`)}${nojoin?`<span class="narrow-only">${nojoin}</span>`:''}</div></div>`,
-    ROLE[u.role],esc(wlabel(u.work_type)),esc(u.supervisor||'–'),u.join_date?D(u.join_date):nojoin||'–',
+    `<div class="who">${av(u.name,u.photo,'sm')}<div><strong>${esc(u.name)}</strong> ${flags}<small>${sub}</small>${narrow(`${ROLE[u.role]}, ${esc(wlabel(u.work_type))}, supervisor: ${esc(u.supervisor||'none')}${+u.needs_timesheet?'':', no timesheets'}${u.join_date?', joined '+D(u.join_date):''}`)}${nojoin?`<span class="narrow-only">${nojoin}</span>`:''}</div></div>`,
+    ROLE[u.role],esc(wlabel(u.work_type)),esc(u.supervisor||'–'),+u.needs_timesheet?'Yes':'<span class="tag plain">Not needed</span>',u.join_date?D(u.join_date):nojoin||'–',
     `<div class="acts"><button class="btn sm" data-act="leave" data-id="${u.id}">Leave</button><button class="btn sm" data-act="user" data-id="${u.id}">Edit</button></div>`]};
 };
 const ROLE={staff:'Staff',supervisor:'Supervisor',admin:'HR admin'};
@@ -455,7 +455,7 @@ SUB.sum=async()=>{
   <div class="sec"><div class="ph" style="margin-bottom:4px"><h2 style="flex:1">Timesheet days</h2>${d.locked?'':'<button class="btn sm" data-act="admts">Add a day</button>'}</div>
   ${jobs([['Date','nowrap'],['Activities'],['Hours','num'],['Normal','wide num'],['1.5x','wide num'],['2.0x','wide num'],['Status','status'],['','wide acts-cell']],d.rows.map(r=>{
     const bt=d.locked?'':`<button class="btn sm" data-act="admts" data-d="${r.work_date}">Edit</button>`;
-    return {attr:d.locked?'':`data-act="admts" data-d="${r.work_date}"`,cells:[`<strong>${DS(r.work_date)}</strong>`,`${esc(r.items.map(i=>i.activity).join(', ')||'No activities')}${r.notes?`<small>${esc(r.notes)}</small>`:''}`,n1(r.hours),n1(r.n),n1(r.x15),n1(r.x2),stCell(r.status,bt),bt]}}),'No timesheet days this month.')}</div>
+    return {attr:d.locked?'':`data-act="admts" data-d="${r.work_date}"`,cells:[`<strong>${DS(r.work_date)}</strong>`,`${esc(r.items.map(i=>i.activity).join(', ')||'No activities')}${r.notes?`<small>${esc(r.notes)}</small>`:''}`,n1(r.hours),n1(r.n),n1(r.x15),n1(r.x2),stCell(r.status,bt),bt]}}),+(st.users.find(u=>u.id==st.suid)||{}).needs_timesheet?'No timesheet days this month.':'This person does not submit timesheets.')}</div>
   ${(()=>{const bt=(k,i)=>d.locked?'':`<button class="btn sm" data-act="admreq" data-k="${k}" data-id="${i.id}" data-s="${i.status}">Change status</button>`;
     return `<div class="sec"><h2>Leave</h2>${jobs(LV_COLS,d.lv.map(r=>lvRow(r,bt('lv',r))),'No leave this month.')}</div>
   <div class="sec"><h2>Time off</h2>${jobs(TO_COLS,d.to.map(r=>toRow(r,bt('to',r))),'No time off this month.')}</div>`})()}`;
@@ -471,7 +471,8 @@ SUB.end=async()=>{
   return `<div class="hr-filters"><label>Month<input type="month" id="endym" value="${c.ym}"></label></div>
   <div class="card">${ck(!c.pending_ts,c.pending_ts?`${plural(c.pending_ts,'timesheet day')} still pending`:'All timesheets decided')}
   ${ck(!c.pending_lv&&!c.pending_to,c.pending_lv+c.pending_to?`${plural(c.pending_lv+c.pending_to,'leave or time-off request')} still pending`:'All leave and time off decided')}
-  ${ck(!c.missing.length,c.missing.length?`No timesheet from: ${esc(c.missing.join(', '))}`:'Everyone submitted a timesheet')}
+  ${ck(!c.missing.length,c.missing.length?`No timesheet from: ${esc(c.missing.join(', '))}`:'Everyone who submits timesheets has sent one')}
+  ${c.exempt.length?`<p class="muted" style="margin:8px 0 0">Not needed from: ${esc(c.exempt.join(', '))}</p>`:''}
   <p class="muted" style="margin:10px 0">Locking stops staff and supervisors from changing timesheets in ${MN[+c.ym.slice(5)-1]} ${c.ym.slice(0,4)}. Only an admin can unlock it.</p>
   <button class="btn ${c.locked?'':'pri'}" data-act="lock" data-ym="${c.ym}" data-v="${c.locked?0:1}">${c.locked?'Unlock this month':'Lock this month'}</button></div>
   <div class="sec"><h2>Locked months</h2>${jobs([['Month','nowrap'],['Locked'],['','acts-cell']],locks.map(l=>({cells:[`<strong>${MN[+l.ym.slice(5)-1]} ${l.ym.slice(0,4)}</strong>`,`${DT(l.locked_at)}<small>by ${esc(l.by_name||'unknown')}</small>`,`<button class="btn sm" data-act="lock" data-ym="${l.ym}" data-v="0">Unlock</button>`]})),'No months are locked.')}</div>`;
@@ -533,8 +534,10 @@ const A={
     <small>Supervisors approve requests from their own team. HR admins see everyone's records and change HR settings.</small>
     <label>Supervisor (approves their requests)<select name="supervisor_id"><option value="">None (HR admins approve)</option>${st.users.filter(x=>x.role!=='staff'&&x.id!=u.id&&(+x.active||x.id==u.supervisor_id)).map(x=>`<option value="${x.id}" ${x.id==u.supervisor_id?'selected':''}>${esc(x.name)}</option>`).join('')}</select></label>
     ${fld('Join date','join_date','date',`value="${esc(u.join_date||'')}"`)}<small>Sets entitled leave: 14 days under 5 years, 18 days from 5 to 10 years, 21 days over 10 years.</small>
-    <label class="chk"><input type="checkbox" name="in_hr" ${+u.in_hr?'checked':''}>In HR (sees the HR menu, and is in the HR lists)</label>`,
-    async(f,close)=>{await api('user_save',{...Object.fromEntries(new FormData(f)),id:u.id,in_hr:f.in_hr.checked?1:0});close();toast('Staff saved.');render()},{drawer:true});
+    <label class="chk"><input type="checkbox" name="in_hr" ${+u.in_hr?'checked':''}>In HR (sees the HR menu, and is in the HR lists)</label>
+    <label class="chk"><input type="checkbox" name="needs_timesheet" ${+u.needs_timesheet?'checked':''}>Submits timesheets</label>
+    <small>Untick for people who do not fill in timesheets. They lose the Timesheet page and its reminders, are not listed as missing at month-end, and service work is not added for them. Timesheets already sent are kept.</small>`,
+    async(f,close)=>{await api('user_save',{...Object.fromEntries(new FormData(f)),id:u.id,in_hr:f.in_hr.checked?1:0,needs_timesheet:f.needs_timesheet.checked?1:0});close();toast('Staff saved.');render()},{drawer:true});
   },
   wtsave:async()=>{const types=[];
     $$('[data-wt]').forEach(c=>{const days={};$$('.wtd[data-dow]',c).forEach(r=>{days[r.dataset.dow]={work:$('[name=work]',r).checked,start_time:$('[name=start_time]',r).value,end_time:$('[name=end_time]',r).value,break_min:$('[name=break_min]',r).value}});types.push({code:c.dataset.wt,label:$('[name=wlabel]',c).value,days})});

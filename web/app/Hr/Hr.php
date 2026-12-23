@@ -121,6 +121,20 @@ class Hr
         return (self::person($staff)['role'] ?? '') === 'admin';
     }
 
+    /** False for people HR has set to not submit timesheets (update-79), and for people outside HR. */
+    public static function submitsTimesheets(Staff $staff): bool
+    {
+        $p = self::person($staff);
+
+        return $p !== null && self::needsTimesheet($p);
+    }
+
+    /** The same, for a row of hr_people. */
+    public static function needsTimesheet(array $person): bool
+    {
+        return (bool) ($person['needs_timesheet'] ?? true);
+    }
+
     /** SQL condition on hr_people u: the people whose requests $me may see and decide. */
     public static function scope(array $me): string
     {
