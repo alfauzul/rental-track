@@ -16,7 +16,7 @@ use Illuminate\Support\Facades\DB;
  */
 class HrApiController extends Controller
 {
-    /** action => [method, who may use it: staff, boss (supervisors and HR admins) or admin (HR admins)] */
+    /** action => [method, who may use it: staff, boss (supervisors and HR admins) or admin (HR Admin access level: GET needs View, POST needs Edit)] */
     private const ACTIONS = [
         'me' => ['GET', 'staff'], 'badge' => ['GET', 'staff'], 'today' => ['GET', 'staff'], 'req_list' => ['GET', 'staff'], 'team_cal' => ['GET', 'staff'],
         'clash' => ['GET', 'staff'], 'week' => ['GET', 'staff'], 'att_status' => ['GET', 'staff'],
@@ -30,6 +30,10 @@ class HrApiController extends Controller
         'leave_set' => ['POST', 'admin'], 'wt_set' => ['POST', 'admin'], 'mail_test' => ['POST', 'admin'], 'opt_save' => ['POST', 'admin'],
         'opt_del' => ['POST', 'admin'], 'opt_move' => ['POST', 'admin'], 'hol_add' => ['POST', 'admin'], 'hol_del' => ['POST', 'admin'],
     ];
+
+    /** GET action => the HR Admin tabs that use it. People with View need one of these tabs. */
+    private const ADMIN_READS = ['users_list' => ['staff', 'sum', 'mail'], 'leave_get' => ['staff', 'sum'], 'wt_get' => ['work'], 'opt_list' => ['opts'], 'summary' => ['sum'],
+        'report' => ['rep'], 'checklist' => ['end'], 'lock_list' => ['end'], 'audit_list' => ['audit']];
 
     private const TABLES = ['ts' => 'hr_timesheets', 'lv' => 'hr_leaves', 'to' => 'hr_timeoffs'];
 
@@ -54,8 +58,8 @@ class HrApiController extends Controller
         $this->me = Hr::person($request->user()) ?? Hr::fail('You are not set up in HR. Ask your HR admin.', 403);
         $this->uid = (int) $this->me['id'];
         $this->today = date('Y-m-d');
-        if ($who === 'admin' && $this->me['role'] !== 'admin') {
-            Hr::fail('HR admins only.', 403);
+        if ($who === 'admin' && $this->me['role'] !== 'admin' && ! array_intersect(self::ADMIN_READS[$action] ?? [], Hr::adminTabs($this->me))) {
+            Hr::fail($method === 'POST' && Hr::adminTabs($this->me) ? 'You can view HR Admin, but not change it.' : 'You do not have access to this part of HR Admin.', 403);
         }
         if ($who === 'boss' && $this->me['role'] === 'staff') {
             Hr::fail('Supervisors only.', 403);
@@ -182,7 +186,7 @@ class HrApiController extends Controller
         }
 
         return ['id' => $this->uid, 'name' => $this->me['name'], 'full_name' => $this->me['full_name'], 'email' => $this->me['email'], 'emp_no' => $this->me['emp_no'],
-            'role' => $this->me['role'], 'photo' => self::photoUrl($this->me['photo'], $this->uid), 'types' => $types,
+            'role' => $this->me['role'], 'admin_tabs' => Hr::adminTabs($this->me), 'photo' => self::photoUrl($this->me['photo'], $this->uid), 'types' => $types,
             'wt' => Hr::workTime($this->me['work_type']), 'holidays' => Hr::holidays(), 'approvals' => Hr::approvals($this->me)];
     }
 
@@ -284,6 +288,14 @@ class HrApiController extends Controller
             'tocv' => Hr::leaveYear($this->uid, $y)['to'],
             'conv' => Hr::conversions($this->uid),
         ];
+    }
+
+    /** Leave of person $id with links to the attachments (medical certificates), which only HR admins, their supervisor and they themselves may open. */
+    private function ownAttachments(int $id, array $leaves): array
+    {
+        $may = $id === $this->uid || ($this->me['role'] !== 'staff' && Hr::row('SELECT 1 FROM hr_people u WHERE u.id=? AND '.Hr::scope($this->me), [$id]));
+
+        return self::attachments($may ? $leaves : array_map(fn ($r) => ['attachment' => null] + $r, $leaves));
     }
 
     private static function attachments(array $leaves): array
@@ -759,7 +771,7 @@ class HrApiController extends Controller
 
         return Hr::balance($t, $y) + [
             'rows' => array_map(fn ($r) => $r + ['items' => $items[$r['id']] ?? []], $c['rows']), 't' => $c['t'], 'opts' => Hr::options(),
-            'lv' => self::attachments(Hr::rows('SELECT id,type,start_date,end_date,days,status,remarks,attachment FROM hr_leaves WHERE user_id=? AND start_date<=? AND end_date>=? ORDER BY start_date', [$t, $e, $s])),
+            'lv' => $this->ownAttachments($t, Hr::rows('SELECT id,type,start_date,end_date,days,status,remarks,attachment FROM hr_leaves WHERE user_id=? AND start_date<=? AND end_date>=? ORDER BY start_date', [$t, $e, $s])),
             'to' => Hr::rows('SELECT id,off_date,start_time,end_time,hours,status,remarks FROM hr_timeoffs WHERE user_id=? AND off_date BETWEEN ? AND ? ORDER BY off_date', [$t, $s, $e]),
             'locked' => Hr::locked($s),
             'this_month' => Hr::leaveDays($t, '1=1', $s, $e), 'prev_month' => Hr::leaveDays($t, '1=1', $ps, date('Y-m-t', strtotime($ps))), 'prev_label' => date('F Y', strtotime($ps)),
@@ -887,8 +899,8 @@ class HrApiController extends Controller
     {
         Hr::syncPeople();
 
-        return self::photos(Hr::rows('SELECT u.id,u.id AS pid,u.emp_no,u.full_name,u.name,u.photo,u.email,u.role,u.work_type,u.supervisor_id,u.join_date,u.active,u.in_hr,u.needs_timesheet,u.can_sign_in,s.name AS supervisor
-            FROM hr_people u LEFT JOIN hr_people s ON s.id=u.supervisor_id ORDER BY u.name'));
+        return self::photos(Hr::rows('SELECT u.id,u.id AS pid,u.emp_no,u.full_name,u.name,u.photo,u.email,u.role,p.role AS base_role,u.hr_admin,u.work_type,u.supervisor_id,u.join_date,u.active,u.in_hr,u.needs_timesheet,u.can_sign_in,s.name AS supervisor
+            FROM hr_people u JOIN hr_profiles p ON p.staff_id=u.id LEFT JOIN hr_people s ON s.id=u.supervisor_id ORDER BY u.name'));
     }
 
     /** HR details only: name, email, phone and sign-in are kept in Team access. */
@@ -899,7 +911,9 @@ class HrApiController extends Controller
         // An HR Admin page opened before update-79 does not send this one: keep what is set.
         $sheets = $this->request->has('needs_timesheet') ? $this->request->boolean('needs_timesheet') : (bool) Hr::value('SELECT needs_timesheet FROM hr_profiles WHERE staff_id=?', [$id]);
         [$role, $work, $short, $join, $sup, $in] = [$this->need('role'), $this->need('work_type'), $this->need('short_name'), $this->text('join_date'), (int) $this->text('supervisor_id'), $this->request->boolean('in_hr')];
-        if (! in_array($role, ['staff', 'supervisor', 'admin'], true) || ! isset(Hr::workTypes()[$work])) {
+        // HR admin is an access level now (update-81). A page opened before that may still send it: keep what is set.
+        $role = $role === 'admin' ? (string) Hr::value('SELECT role FROM hr_profiles WHERE staff_id=?', [$id]) : $role;
+        if (! in_array($role, ['staff', 'supervisor'], true) || ! isset(Hr::workTypes()[$work])) {
             Hr::fail('Invalid role or work type.');
         }
         if (mb_strlen($short) > 30) {
@@ -908,14 +922,17 @@ class HrApiController extends Controller
         if ($join !== '') {
             $this->checkDay($join, 'join_date');
         }
-        if ($id === $this->uid && ($role !== 'admin' || ! $in)) {
-            Hr::fail('You cannot remove your own HR admin access.');
+        if ($id === $this->uid && ! $in) {
+            Hr::fail('You cannot take yourself out of HR.');
         }
         if ($sup && ($sup === $id || ! Hr::row("SELECT 1 FROM hr_people WHERE id=? AND role<>'staff'", [$sup]))) {
             Hr::fail('Choose a supervisor or admin as the supervisor.');
         }
         if ($role === 'staff' && ($n = DB::table('hr_profiles')->where('supervisor_id', $id)->count())) {
             Hr::fail("$n staff report to this person. Give them another supervisor first, or keep the supervisor role.", 409);
+        }
+        if ($sup) { // stays their supervisor if their HR Admin access is taken away later
+            DB::table('hr_profiles')->where('staff_id', $sup)->update(['role' => 'supervisor']);
         }
         DB::table('hr_profiles')->where('staff_id', $id)->update(['emp_no' => mb_substr($this->text('emp_no'), 0, 30), 'short_name' => $short, 'role' => $role,
             'work_type' => $work, 'supervisor_id' => $sup ?: null, 'join_date' => $join ?: null, 'in_hr' => $in, 'needs_timesheet' => $sheets]);

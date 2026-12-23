@@ -19,7 +19,11 @@ class Access
         'back_charge' => ['name' => 'Back charge', 'hint' => 'Charges to clients'],
         'master' => ['name' => 'Master data', 'hint' => 'Fleet, clients, drivers'],
         'reports' => ['name' => 'Reports', 'hint' => 'Analysis, download'],
+        'hr_admin' => ['name' => 'HR Admin', 'hint' => 'Everyone\'s leave, timesheets, HR settings'],
     ];
+
+    /** Modules a role never fills in: they are only set by hand, person by person. */
+    public const BY_HAND = ['hr_admin'];
 
     public const ROLES = [
         'admin' => 'Admin',
@@ -76,11 +80,12 @@ class Access
     public static function save(Staff $staff, string $role, array $levels): void
     {
         $defaults = self::roleDefaults()[$role];
-        DB::transaction(function () use ($staff, $role, $levels, $defaults) {
+        $before = self::levelsFor($staff);
+        DB::transaction(function () use ($staff, $role, $levels, $defaults, $before) {
             $staff->forceFill(['role' => $role])->save();
             DB::table('staff_access')->where('staff_id', $staff->id)->delete();
             foreach (self::MODULES as $module => $_) {
-                $level = $levels[$module] ?? $defaults[$module];
+                $level = $levels[$module] ?? (in_array($module, self::BY_HAND, true) ? $before : $defaults)[$module];
                 if (isset(self::LEVELS[$level]) && $level !== $defaults[$module]) {
                     DB::table('staff_access')->insert(['staff_id' => $staff->id, 'module' => $module, 'level' => $level]);
                 }

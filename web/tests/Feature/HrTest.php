@@ -35,9 +35,18 @@ class HrTest extends TestCase
     private function person(string $name, string $hrRole, ?int $sup = null, string $role = 'service'): Staff
     {
         $s = Staff::forceCreate(['name' => $name, 'email' => uniqid().'@equip-inc.com', 'role' => $role, 'active' => true]);
-        DB::table('hr_profiles')->insert(['staff_id' => $s->id, 'role' => $hrRole, 'work_type' => 'office', 'supervisor_id' => $sup, 'join_date' => '2018-01-01']);
+        if ($hrRole === 'admin') {
+            $this->level($s, 'edit');
+        }
+        DB::table('hr_profiles')->insert(['staff_id' => $s->id, 'role' => $hrRole === 'admin' ? 'staff' : $hrRole, 'work_type' => 'office', 'supervisor_id' => $sup, 'join_date' => '2018-01-01']);
 
         return $s->fresh();
+    }
+
+    /** Sets the HR Admin access level. */
+    private function level(Staff $s, string $level): void
+    {
+        DB::table('staff_access')->updateOrInsert(['staff_id' => $s->id, 'module' => 'hr_admin'], ['level' => $level]);
     }
 
     private function read(Staff $as, string $action, array $q = [])
@@ -237,7 +246,7 @@ class HrTest extends TestCase
         $this->send($this->boss, 'user_save', $edit)->assertForbidden();
         $this->send($this->hr, 'user_save', $edit)->assertOk();
         $this->assertSame($this->boss->id, Hr::value('SELECT supervisor_id FROM hr_people WHERE id=? AND name=?', [$this->other->id, 'Oth']));
-        $this->send($this->hr, 'user_save', ['id' => $this->hr->id, 'role' => 'staff'] + $edit)->assertStatus(422);
+        $this->send($this->hr, 'user_save', ['id' => $this->hr->id, 'in_hr' => 0] + $edit)->assertStatus(422);
         $this->send($this->hr, 'user_save', ['id' => $this->boss->id, 'supervisor_id' => ''] + $edit)->assertStatus(409);
 
         $types = $this->read($this->hr, 'wt_get')->assertOk()->json('types');
@@ -257,6 +266,81 @@ class HrTest extends TestCase
         $this->send($this->hr, 'opt_del', ['id' => $id])->assertOk();
         $this->send($this->hr, 'mail_test', ['staff_id' => $this->worker->id])->assertOk()->assertJsonCount(1, 'sent_to');
         $this->read($this->hr, 'lock_set')->assertStatus(405);
+    }
+
+    public function test_hr_admin_access_levels(): void
+    {
+        $reads = ['users_list' => [], 'leave_get' => ['user_id' => $this->other->id], 'wt_get' => [], 'opt_list' => [], 'summary' => ['user_id' => $this->other->id],
+            'report' => [], 'checklist' => [], 'lock_list' => [], 'audit_list' => []];
+        $viewer = $this->person('Vi Viewer', 'staff');
+
+        // None: no menu entry, no page, no data.
+        $this->actingAs($viewer)->get('/hr')->assertOk()->assertDontSee(route('hr.admin').'" ', false)->assertDontSee('>HR Admin</a>', false);
+        $this->get('/hr/admin')->assertForbidden();
+        $this->read($viewer, 'me')->assertJsonPath('admin_tabs', []);
+        foreach ($reads as $a => $q) {
+            $this->read($viewer, $a, $q)->assertForbidden();
+        }
+
+        // View: the tabs open, nothing can be changed, and nobody else's requests or medical certificates open up.
+        $this->level($viewer, 'view');
+        $this->refreshPerson();
+        $this->actingAs($viewer)->get('/hr')->assertSee('>HR Admin</a>', false)->assertDontSee('>Approvals<', false);
+        $this->get('/hr/admin')->assertOk();
+        $this->read($viewer, 'me')->assertJsonPath('role', 'staff')->assertJsonPath('admin_tabs', array_values(array_diff(Hr::ADMIN_TABS, Hr::EDIT_ONLY_TABS)));
+        $tabsOf = (new \ReflectionClassConstant(\App\Http\Controllers\HrApiController::class, 'ADMIN_READS'))->getValue();
+        foreach ($reads as $a => $q) {
+            $this->read($viewer, $a, $q)->assertStatus(array_diff($tabsOf[$a], Hr::EDIT_ONLY_TABS) ? 200 : 403);
+        }
+        foreach (['lock_set', 'admin_ts_set', 'admin_req_status', 'user_save', 'leave_set', 'wt_set', 'mail_test', 'opt_save', 'opt_del', 'opt_move', 'hol_add', 'hol_del'] as $a) {
+            $this->send($viewer, $a, ['id' => $viewer->id, 'ym' => '2026-01', 'lock' => 1])->assertForbidden();
+        }
+        $this->read($viewer, 'pending')->assertForbidden();
+        $id = DB::table('hr_leaves')->insertGetId(['user_id' => $this->other->id, 'type' => 'medical', 'start_date' => '2026-02-02', 'end_date' => '2026-02-02', 'days' => 1, 'attachment' => 'local:x.jpg']);
+        $this->get(route('hr.attachment', $id))->assertForbidden();
+        $feb = ['user_id' => $this->other->id, 'y' => 2026, 'm' => 2];
+        if (! in_array('sum', Hr::EDIT_ONLY_TABS, true)) {
+            $this->assertNull($this->read($viewer, 'summary', $feb)->json('lv.0.attachment'));
+        }
+        $this->assertNotNull($this->read($this->hr, 'summary', $feb)->json('lv.0.attachment'));
+
+        // Edit: every tab, and changes.
+        $this->level($viewer, 'edit');
+        $this->read($viewer, 'me')->assertJsonPath('role', 'admin')->assertJsonPath('admin_tabs', Hr::ADMIN_TABS);
+        foreach ($reads as $a => $q) {
+            $this->read($viewer, $a, $q)->assertOk();
+        }
+        $this->send($viewer, 'hol_add', ['hdate' => '2031-01-01', 'name' => 'Test'])->assertOk();
+    }
+
+    public function test_hr_admin_level_is_set_in_team_access(): void
+    {
+        $admin = Staff::forceCreate(['name' => 'Rental admin', 'email' => uniqid().'@x.com', 'role' => 'admin', 'active' => true]);
+        $level = fn (Staff $s) => \App\Support\Access::levelsFor($s->fresh())['hr_admin'];
+        $save = fn (Staff $s, array $data) => $this->actingAs($admin)->from('/team/'.$s->id)->post("/team/{$s->id}/access", $data);
+        $this->get('/login');
+        $this->actingAs($admin)->get('/team/'.$this->worker->id)->assertOk()->assertSee('m[hr_admin]', false);
+        $this->assertSame('none', $level($admin));
+
+        $save($this->worker, ['role' => 'service', 'm' => ['hr_admin' => 'view']])->assertSessionHas('saved');
+        $this->assertSame('view', $level($this->worker));
+        $this->assertSame('Wan Worker: none to view', DB::table('hr_audit_log')->orderByDesc('id')->value('detail'));
+        // Changing the role, or an older page that does not send HR Admin, leaves it alone.
+        $save($this->worker, ['role' => 'sales'])->assertSessionHas('saved');
+        $this->assertSame('view', $level($this->worker));
+
+        // The last person with Edit keeps it until someone else has it.
+        DB::table('staff_access')->where('module', 'hr_admin')->where('level', 'edit')->where('staff_id', '<>', $this->hr->id)->delete();
+        $save($this->hr, ['role' => 'service', 'm' => ['hr_admin' => 'none']])->assertSessionHas('error');
+        $this->assertSame('edit', $level($this->hr));
+        $save($this->worker, ['role' => 'service', 'm' => ['hr_admin' => 'edit']])->assertSessionHas('saved');
+        $save($this->hr, ['role' => 'service', 'm' => ['hr_admin' => 'none']])->assertSessionHas('saved');
+        $this->assertSame('none', $level($this->hr));
+
+        // Someone outside HR can be given it, with a note that it does not show yet.
+        $out = $this->person('Out', 'staff');
+        DB::table('hr_profiles')->where('staff_id', $out->id)->update(['in_hr' => false]);
+        $save($out, ['role' => 'service', 'm' => ['hr_admin' => 'view']])->assertSessionHas('notInHr', true);
     }
 
     public function test_account_with_hr_records_is_kept(): void

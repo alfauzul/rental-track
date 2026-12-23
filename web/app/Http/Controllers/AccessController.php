@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Hr\Hr;
 use App\Models\Staff;
 use App\Support\Access;
 use Illuminate\Http\Request;
@@ -131,9 +132,17 @@ class AccessController extends Controller
         if ($staff->is($request->user()) && $data['role'] !== 'admin') {
             return back()->with('error', 'You cannot remove your own admin role. Ask another admin.');
         }
+        $before = Access::levelsFor($staff)['hr_admin'];
+        $after = $data['m']['hr_admin'] ?? $before;
+        if ($before === 'edit' && $after !== 'edit' && ! DB::table('hr_people')->where('active', 1)->where('hr_admin', 'edit')->where('id', '<>', $staff->id)->exists()) {
+            return back()->with('error', 'Nobody else can edit HR Admin. Give another person in HR Edit first.');
+        }
         Access::save($staff, $data['role'], $data['m'] ?? []);
+        if ($after !== $before) {
+            Hr::audit((int) $request->user()->id, 'hr_admin_access', 'staff', $staff->id, "{$staff->name}: $before to $after");
+        }
 
-        return back()->with('saved', true);
+        return back()->with('saved', true)->with('notInHr', $after !== 'none' && ! Hr::isMember($staff));
     }
 
     /**

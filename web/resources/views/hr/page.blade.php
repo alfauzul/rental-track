@@ -19,5 +19,5 @@
         'ap' => route('hr.approvals'), 'adm' => route('hr.admin'), 'team' => auth()->user()->isAdmin() ? route('team') : null]) }}"><p class="empty">Loading…</p></div>
     <div class="hr hr-toast" id="toast" role="status" aria-live="polite"></div>
   </div>
-  <script src="{{ asset('js/hr.js') }}?v=79" defer></script>
+  <script src="{{ asset('js/hr.js') }}?v=81" defer></script>
 @endsection

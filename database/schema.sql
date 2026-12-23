@@ -37,7 +37,7 @@ CREATE TABLE password_reset_tokens (
 
 CREATE TABLE role_defaults (
   role   ENUM('admin','sales','accounts','logistics','service','view_only') NOT NULL,
-  module ENUM('rental','move','service','accounts','back_charge','master','reports') NOT NULL,
+  module ENUM('rental','move','service','accounts','back_charge','master','reports','hr_admin') NOT NULL,
   level  ENUM('none','view','edit') NOT NULL,
   PRIMARY KEY (role, module)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -45,7 +45,7 @@ CREATE TABLE role_defaults (
 -- Per-person overrides; a module with no row here uses the role default.
 CREATE TABLE staff_access (
   staff_id BIGINT UNSIGNED NOT NULL,
-  module   ENUM('rental','move','service','accounts','back_charge','master','reports') NOT NULL,
+  module   ENUM('rental','move','service','accounts','back_charge','master','reports','hr_admin') NOT NULL,
   level    ENUM('none','view','edit') NOT NULL,
   PRIMARY KEY (staff_id, module),
   FOREIGN KEY (staff_id) REFERENCES staff (id) ON DELETE CASCADE
@@ -57,7 +57,9 @@ INSERT INTO role_defaults (role, module, level) VALUES
   ('accounts','rental','view'),('accounts','move','view'),('accounts','service','view'),('accounts','accounts','edit'),('accounts','back_charge','edit'),('accounts','master','view'),('accounts','reports','view'),
   ('logistics','rental','view'),('logistics','move','edit'),('logistics','service','view'),('logistics','accounts','none'),('logistics','back_charge','none'),('logistics','master','view'),('logistics','reports','none'),
   ('service','rental','view'),('service','move','view'),('service','service','edit'),('service','accounts','none'),('service','back_charge','view'),('service','master','view'),('service','reports','none'),
-  ('view_only','rental','view'),('view_only','move','view'),('view_only','service','view'),('view_only','accounts','none'),('view_only','back_charge','none'),('view_only','master','none'),('view_only','reports','none');
+  ('view_only','rental','view'),('view_only','move','view'),('view_only','service','view'),('view_only','accounts','none'),('view_only','back_charge','none'),('view_only','master','none'),('view_only','reports','none'),
+  -- HR Admin starts at None for every role, Admin too: it opens everyone's leave and medical records (update-81).
+  ('admin','hr_admin','none'),('sales','hr_admin','none'),('accounts','hr_admin','none'),('logistics','hr_admin','none'),('service','hr_admin','none'),('view_only','hr_admin','none');
 
 -- Effective access: override if set, else the role default.
 CREATE VIEW staff_effective_access AS
@@ -627,7 +629,7 @@ CREATE TABLE hr_profiles (
   needs_timesheet BOOLEAN NOT NULL DEFAULT TRUE,      -- FALSE: does not submit timesheets (update-79)
   emp_no        VARCHAR(30) NOT NULL DEFAULT '',
   short_name    VARCHAR(30),
-  role          ENUM('staff','supervisor','admin') NOT NULL DEFAULT 'staff',  -- HR role, separate from the Rental Track role
+  role          ENUM('staff','supervisor','admin') NOT NULL DEFAULT 'staff',  -- 'admin' is no longer used (update-81): see view hr_people
   work_type     VARCHAR(30) NOT NULL DEFAULT 'office',
   supervisor_id BIGINT UNSIGNED,                      -- approves this person's requests
   join_date     DATE,
@@ -796,10 +798,15 @@ CREATE TABLE hr_audit_log (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- One row per person known to HR: Rental Track account + HR profile.
+-- HR admins are the people with Edit on the HR Admin access level (update-81); hr_profiles.role only says staff or supervisor.
 CREATE VIEW hr_people AS
 SELECT s.id, p.emp_no, s.name AS full_name, p.short_name, COALESCE(p.short_name, s.name) AS name, s.email, s.phone,
-  p.role, p.work_type, p.supervisor_id, p.join_date, p.photo, p.in_hr, p.needs_timesheet, s.active AS can_sign_in, (s.active AND p.in_hr) AS active
-FROM staff s JOIN hr_profiles p ON p.staff_id = s.id;
+  CASE WHEN COALESCE(a.level, d.level) = 'edit' THEN 'admin' WHEN p.role = 'staff' THEN 'staff' ELSE 'supervisor' END COLLATE utf8mb4_unicode_ci AS role,
+  COALESCE(a.level, d.level, 'none') AS hr_admin,
+  p.work_type, p.supervisor_id, p.join_date, p.photo, p.in_hr, p.needs_timesheet, s.active AS can_sign_in, (s.active AND p.in_hr) AS active
+FROM staff s JOIN hr_profiles p ON p.staff_id = s.id
+LEFT JOIN staff_access a ON a.staff_id = s.id AND a.module = 'hr_admin'
+LEFT JOIN role_defaults d ON d.role = s.role AND d.module = 'hr_admin';
 
 -- Starting settings of the HR section
 INSERT INTO hr_worktypes (code, label, sort) VALUES

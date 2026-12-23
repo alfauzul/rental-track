@@ -23,7 +23,7 @@ class HrController extends Controller
         $me = $request->user();
         abort_unless(Hr::isMember($me), 403);
         abort_if($page === 'ap' && ! Hr::isBoss($me), 403);
-        abort_if($page === 'adm' && ! Hr::isAdmin($me), 403);
+        abort_if($page === 'adm' && ! Hr::seesAdmin($me), 403);
 
         return view('hr.page', ['page' => $page, 'title' => self::PAGES[$page], 'person' => Hr::person($me)]);
     }

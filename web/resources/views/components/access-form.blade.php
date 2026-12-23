@@ -1,13 +1,14 @@
 @props(['person', 'levels', 'defaults', 'canEdit'])
 @php use App\Support\Access; @endphp
-<form method="post" action="{{ $canEdit ? route('team.access', $person) : '#' }}" class="panel" data-access-form data-defaults='@json($defaults)'>
+<form method="post" action="{{ $canEdit ? route('team.access', $person) : '#' }}" class="panel" data-access-form data-defaults='@json(array_map(fn ($d) => array_diff_key($d, array_flip(Access::BY_HAND)), $defaults))'>
   @csrf
   <input type="hidden" name="role" value="{{ $person->role }}">
   <div>
     <h2 style="margin:0">Access level</h2>
-    <p class="muted" style="margin:4px 0 0">{{ $canEdit ? 'Pick a role to fill in the defaults, then adjust any module.' : 'Only admins can change this.' }}</p>
+    <p class="muted" style="margin:4px 0 0">{{ $canEdit ? 'Pick a role to fill in the defaults, then adjust any module. HR Admin is not part of a role: set it yourself for each person.' : 'Only admins can change this.' }}</p>
   </div>
   @if (session('saved'))<p class="notice">Access saved.</p>@endif
+  @if (session('notInHr'))<p class="notice warn">{{ $person->name }} is not in HR, so HR Admin does not show for them yet. An HR admin can tick "In HR" for them in HR Admin &gt; Staff.</p>@endif
   @if (session('error'))<p class="notice error">{{ session('error') }}</p>@endif
   <div class="pills" role="radiogroup" aria-label="Role">
     @foreach (Access::ROLES as $role => $label)

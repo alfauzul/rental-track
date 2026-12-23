@@ -108,7 +108,7 @@ PAGES.today=async()=>{
   if(d.pending.off)todo.push(['to',`${plural(d.pending.off,'time off request')} waiting for approval`,'View']);
   if(d.approvals)todo.push(['ap',`${plural(d.approvals,'item')} waiting for your approval`,'Review']);
   const who=a=>a.length?`<div class="awayrow">${a.map(p=>`<div class="away">${av(p.name,p.photo,'xl')}<small class="atype">${esc(TYPES[p.type].replace(' leave','')+(p.type==='other'?'':' leave'))}</small><b>${esc(p.name)}</b><span class="ok-dot">Approved</span></div>`).join('')}</div>`:'<p class="muted">Nobody.</p>';
-  const quick=me.role==='staff'?'':`<div class="quick"><a class="btn" href="${esc(URLS.ap)}">Approvals<span class="cnt" data-hr-waiting ${d.approvals?'':'hidden'}>${d.approvals}</span></a>${me.role==='admin'?`<a class="btn" href="${esc(URLS.adm)}">HR Admin</a>`:''}</div>`;
+  const qa=(me.role==='staff'?'':`<a class="btn" href="${esc(URLS.ap)}">Approvals<span class="cnt" data-hr-waiting ${d.approvals?'':'hidden'}>${d.approvals}</span></a>`)+(me.admin_tabs.length?`<a class="btn" href="${esc(URLS.adm)}">HR Admin</a>`:''),quick=qa&&`<div class="quick">${qa}</div>`;
   return `${quick}
   <div class="sumtop"><div class="kpis"><div class="card"><small class="eyebrow">Leave to be forfeited</small><b>${n1(d.lb.forfeit.all)} days</b><small>If unused by year end</small></div><div class="card"><small class="eyebrow">Balance leave</small><b>${n1(d.balance)} days</b><small>Current year</small></div></div>
     <div class="ytab"><h3>${new Date().getFullYear()}</h3><div><span>Entitled Leave</span><b>${n1(d.lb.E)} days</b></div><div><span>Accumulated Leave Balance</span><b>${n1(d.lb.A)} days</b></div><div><span>Previous Year Leave Balance</span><b>${n1(d.lb.P)} days</b></div><div class="tot"><span>Total Leave</span><b>${n1(d.lb.total)} days</b></div></div></div>
@@ -350,16 +350,27 @@ function decide(kind,id,dec){
 
 /* ---------- Admin ---------- */
 const ADM=[['staff','Staff'],['work','Work time'],['opts','Activity types'],['sum','Monthly summary'],['rep','Report'],['end','Month-end'],['mail','Email'],['audit','Change log']];
+/* The server says which tabs a person may open. With View access the tabs are drawn as usual, then readOnly takes out everything that changes something. */
 PAGES.adm=async()=>{
-  const body=await SUB[st.at]();
-  return `<div class="chips" role="tablist" style="margin-bottom:16px">${ADM.map(([k,n])=>`<button class="chip ${st.at===k?'on':''}" role="tab" aria-selected="${st.at===k}" data-act="at" data-k="${k}">${n}</button>`).join('')}</div>${body}`;
+  const tabs=ADM.filter(([k])=>me.admin_tabs.includes(k)),edit=me.role==='admin';
+  if(!me.admin_tabs.includes(st.at))st.at=tabs[0][0];
+  const body=edit?await SUB[st.at]():'<p class="banner" role="note" style="margin-bottom:12px">You can view HR Admin, but not change it.</p>'+readOnly(await SUB[st.at]());
+  return `<div class="chips" role="tablist" style="margin-bottom:16px">${tabs.map(([k,n])=>`<button class="chip ${st.at===k?'on':''}" role="tab" aria-selected="${st.at===k}" data-act="at" data-k="${k}">${n}</button>`).join('')}</div>${body}`;
 };
+const VIEW_ACTS=['csv'];
+function readOnly(html){
+  const t=document.createElement('template');t.innerHTML=html;const c=t.content;
+  $$('[data-act]',c).forEach(b=>{if(!VIEW_ACTS.includes(b.dataset.act))b.matches('tr')?b.removeAttribute('data-act'):b.remove()});
+  $$('#hf,.orow.add,[data-edit]',c).forEach(x=>x.remove());
+  $$('[data-wt] input,.optlist input',c).forEach(i=>i.setAttribute('disabled',''));
+  return t.innerHTML;
+}
 const SUB={};
 SUB.staff=async()=>{
   st.users=await api('users_list');
   const inHr=st.users.filter(u=>+u.active),out=st.users.filter(u=>!+u.active);
   return `<div class="ph" style="margin-bottom:8px"><input type="search" id="q" placeholder="Search name or email" value="${esc(st.q)}" style="flex:1;min-width:180px" aria-label="Search staff">${URLS.team?`<a class="btn" href="${esc(URLS.team)}">Add in Team access</a>`:''}</div>
-  <p class="muted">People come from Team access. Set each person's supervisor, work time, join date and whether they submit timesheets here.</p>
+  <p class="muted" data-edit>People come from Team access. Set each person's supervisor, work time, join date and whether they submit timesheets here.</p>
   <div class="staff-list">${jobs(STAFF_COLS,inHr.map(staffRow),'No one here yet.')}<p class="empty" id="nostaff" hidden>No one found.</p></div>
   ${out.length?`<details class="sec"><summary>Not in HR or not active (${out.length})</summary><div class="staff-list">${jobs(STAFF_COLS,out.map(staffRow))}</div></details>`:''}`;
 };
@@ -422,11 +433,11 @@ function wtCalc(card){
   $('[data-week]',card).textContent=n1(tot)+' h';
 }
 SUB.mail=async()=>`<div class="card" style="max-width:640px;padding:18px;display:grid;gap:12px"><h2 style="margin:0">Email notifications</h2>
-  <p class="muted">Emails are sent when someone submits leave, time off or a timesheet, and when it is approved or rejected. They also go to the bell and to phones with alerts on. Send yourself a test to check that email arrives.</p>
-  <div><button type="button" class="btn pri" data-act="mailtest">Send test email to me</button></div><div id="mailres" role="status" aria-live="polite"></div>
-  <hr style="border:0;border-top:1px solid var(--line,#e5e7eb);width:100%"><h3 style="margin:0">Check a supervisor notification</h3>
-  <p class="muted">Choose a staff member to see who would be emailed when they submit something. A test email is sent to that person.</p>
-  <div style="display:flex;gap:8px;flex-wrap:wrap"><select id="mailstaff" class="in">${(await api('users_list')).filter(u=>+u.active).map(u=>`<option value="${u.id}">${esc(u.name)}</option>`).join('')}</select><button type="button" class="btn" data-act="mailsup">Send supervisor test</button></div><div id="mailsupres" role="status" aria-live="polite"></div></div>`;
+  <p class="muted">Emails are sent when someone submits leave, time off or a timesheet, and when it is approved or rejected. They also go to the bell and to phones with alerts on.<span data-edit> Send yourself a test to check that email arrives.</span></p>
+  <div data-edit><button type="button" class="btn pri" data-act="mailtest">Send test email to me</button></div><div id="mailres" role="status" aria-live="polite"></div>
+  <hr data-edit style="border:0;border-top:1px solid var(--line,#e5e7eb);width:100%"><h3 data-edit style="margin:0">Check a supervisor notification</h3>
+  <p class="muted" data-edit>Choose a staff member to see who would be emailed when they submit something. A test email is sent to that person.</p>
+  <div data-edit style="display:flex;gap:8px;flex-wrap:wrap"><select id="mailstaff" class="in">${(await api('users_list')).filter(u=>+u.active).map(u=>`<option value="${u.id}">${esc(u.name)}</option>`).join('')}</select><button type="button" class="btn" data-act="mailsup">Send supervisor test</button></div><div id="mailsupres" role="status" aria-live="polite"></div></div>`;
 SUB.opts=async()=>{
   const d=await api('opt_list');
   const sect=(kd,title,one)=>`<div class="sec"><h2>${title}</h2>
@@ -530,8 +541,8 @@ const A={
     const u=st.users.find(x=>x.id==b.id);
     modal(u.full_name,`<p class="muted">${esc(u.email||'')}. Name, email, phone and sign-in are changed in Team access.</p>
     <div class="row2">${fld('Short name','short_name','text',`required maxlength="30" value="${esc(u.name.slice(0,30))}"`)}${fld('Employee no','emp_no','text',`maxlength="30" value="${esc(u.emp_no||'')}"`)}</div>
-    <div class="row2"><label>HR role<select name="role">${Object.entries(ROLE).map(([k,l])=>`<option value="${k}" ${k===u.role?'selected':''}>${l}</option>`).join('')}</select></label><label>Work time<select name="work_type">${me.types.map(t=>`<option value="${esc(t.code)}" ${t.code===u.work_type?'selected':''}>${esc(t.label)}</option>`).join('')}</select></label></div>
-    <small>Supervisors approve requests from their own team. HR admins see everyone's records and change HR settings.</small>
+    <div class="row2"><label>HR role<select name="role">${['staff','supervisor'].map(k=>`<option value="${k}" ${k===(u.base_role==='staff'?'staff':'supervisor')?'selected':''}>${ROLE[k]}</option>`).join('')}</select></label><label>Work time<select name="work_type">${me.types.map(t=>`<option value="${esc(t.code)}" ${t.code===u.work_type?'selected':''}>${esc(t.label)}</option>`).join('')}</select></label></div>
+    <small>Supervisors approve requests from their own team. ${{edit:'This person is also an HR admin (HR Admin: Edit), so they see and approve everyone.',view:'This person can also view HR Admin.'}[u.hr_admin]||'HR Admin is off for this person.'} That is set in Team access, under Access level.</small>
     <label>Supervisor (approves their requests)<select name="supervisor_id"><option value="">None (HR admins approve)</option>${st.users.filter(x=>x.role!=='staff'&&x.id!=u.id&&(+x.active||x.id==u.supervisor_id)).map(x=>`<option value="${x.id}" ${x.id==u.supervisor_id?'selected':''}>${esc(x.name)}</option>`).join('')}</select></label>
     ${fld('Join date','join_date','date',`value="${esc(u.join_date||'')}"`)}<small>Sets entitled leave: 14 days under 5 years, 18 days from 5 to 10 years, 21 days over 10 years.</small>
     <label class="chk"><input type="checkbox" name="in_hr" ${+u.in_hr?'checked':''}>In HR (sees the HR menu, and is in the HR lists)</label>
@@ -566,7 +577,7 @@ const A={
   lock:async b=>{const lock=b.v==='1';if(!confirm(lock?`Lock ${b.ym}? Nobody can change its timesheets until you unlock it.`:`Unlock ${b.ym}?`))return;
     try{await api('lock_set',{ym:b.ym,lock:lock?1:0});toast(lock?'Month locked.':'Month unlocked.');render()}catch(x){toast(x.message)}}
 };
-AFTER.adm=()=>{const q=$('#q');if(q)filterStaff();$$('[data-wt]').forEach(wtCalc)};
+AFTER.adm=()=>{const q=$('#q');if(q)filterStaff();$$('[data-wt]').forEach(wtCalc);if(me.role!=='admin')$$('[data-wt] input').forEach(i=>i.disabled=true)};
 function filterStaff(){
   const v=st.q.trim().toLowerCase();
   $$('.staff-list',root).forEach(l=>{let n=0;$$('.staff-row',l).forEach(r=>{r.hidden=!!v&&!r.dataset.s.includes(v);n+=!r.hidden});

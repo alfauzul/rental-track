@@ -76,7 +76,7 @@
             <summary @class(['on' => $hrOpen])><x-icon name="hr" :size="20" color="currentColor" />HR<span class="chev"><x-icon name="chev" :size="16" color="currentColor" /></span></summary>
             <div class="side-sub">
               @foreach (array_filter([['hr', 'Dashboard'], ['hr.leave', 'Leave'], ['hr.timeoff', 'Time Off'], \App\Hr\Hr::submitsTimesheets(auth()->user()) ? ['hr.timesheet', 'Timesheet'] : null, ['hr.attendance', 'Attendance'],
-                  \App\Hr\Hr::isBoss(auth()->user()) ? ['hr.approvals', 'Approvals'] : null, \App\Hr\Hr::isAdmin(auth()->user()) ? ['hr.admin', 'HR Admin'] : null]) as [$r, $l])
+                  \App\Hr\Hr::isBoss(auth()->user()) ? ['hr.approvals', 'Approvals'] : null, \App\Hr\Hr::seesAdmin(auth()->user()) ? ['hr.admin', 'HR Admin'] : null]) as [$r, $l])
                 <a href="{{ route($r) }}" @class(['on' => request()->routeIs($r)])>{{ $l }}@if ($r === 'hr.approvals')<span class="side-count" data-hr-waiting @if (! $hrWaiting) hidden @endif>{{ $hrWaiting }}</span>@endif</a>
               @endforeach
             </div>

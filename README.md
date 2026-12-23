@@ -25,7 +25,7 @@ The migration plan, data model and billing rules are in the project's plan docum
 
 ## Access levels
 
-Each user has a role (admin, sales, accounts, logistics, service, view only). The role fills in the default access for each module (rental, MOB/DEMOB, service, accounts, back charge, master data, reports). An admin can then set any module to none, view or edit for that user, from Profile > Manage team access. See `role_defaults` and `staff_access` in the schema and `web/app/Support/Access.php`.
+Each user has a role (admin, sales, accounts, logistics, service, view only). The role fills in the default access for each module (rental, MOB/DEMOB, service, accounts, back charge, master data, reports, HR Admin). An admin can then set any module to none, view or edit for that user, from Profile > Manage team access. See `role_defaults` and `staff_access` in the schema and `web/app/Support/Access.php`.
 
 ## Running the import
 

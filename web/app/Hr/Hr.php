@@ -15,8 +15,9 @@ use Illuminate\Support\Facades\Mail;
  * overtime split, the leave year, and time off that turns into leave.
  *
  * Everyone signs in with their Rental Track account. hr_profiles adds what HR needs (HR role, supervisor,
- * work time, join date). The HR role is separate from the Rental Track role: a Rental Track admin is not
- * an HR admin unless HR makes them one, because HR admins see everyone's leave and medical records.
+ * work time, join date). HR admins are the people with Edit on the HR Admin access level (update-81, set in
+ * Team access); view hr_people gives them role 'admin'. No role has it by default, not even Rental Track
+ * admins, because HR admins see everyone's leave and medical records.
  */
 class Hr
 {
@@ -24,6 +25,12 @@ class Hr
         'nonpay' => 'non-pay', 'emergency' => 'emergency', 'medical' => 'medical', 'hospitalization' => 'hospitalization'];
 
     public const OPTION_KINDS = ['activity', 'site', 'owner'];
+
+    /** The HR Admin tabs (as in hr.js), in order. */
+    public const ADMIN_TABS = ['staff', 'work', 'opts', 'sum', 'rep', 'end', 'mail', 'audit'];
+
+    /** HR Admin tabs that people with View cannot open. People with Edit open them all. */
+    public const EDIT_ONLY_TABS = [];
 
     /** Leave years already worked out in this request. */
     private static array $years = [];
@@ -119,6 +126,22 @@ class Hr
     public static function isAdmin(Staff $staff): bool
     {
         return (self::person($staff)['role'] ?? '') === 'admin';
+    }
+
+    /** The HR Admin tabs a row of hr_people may open: all with Edit, all but EDIT_ONLY_TABS with View. @return list<string> */
+    public static function adminTabs(?array $person): array
+    {
+        return match (true) {
+            ($person['role'] ?? '') === 'admin' => self::ADMIN_TABS,
+            ($person['hr_admin'] ?? 'none') === 'view' => array_values(array_diff(self::ADMIN_TABS, self::EDIT_ONLY_TABS)),
+            default => [],
+        };
+    }
+
+    /** May open the HR Admin page, to look or to change. */
+    public static function seesAdmin(Staff $staff): bool
+    {
+        return self::adminTabs(self::person($staff)) !== [];
     }
 
     /** False for people HR has set to not submit timesheets (update-79), and for people outside HR. */
