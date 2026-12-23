@@ -75,8 +75,19 @@ async function render(){
   catch(x){if(tk===st.tok&&x.message)v.innerHTML=`<p class="err">${esc(x.message)}</p><button class="btn" data-act="retry">Try again</button>`}
 }
 const hdr=(b='')=>b?`<div class="ph">${b}</div>`:'';
-const rec=(s,title,sub,acts='')=>`<div class="rec"><div class="rb"><span>${tag(s)}</span><span class="rt">${title}</span><small>${sub}</small></div>${acts?`<div class="acts">${acts}</div>`:''}</div>`;
-const table=(h,rows)=>rows.length?`<div class="wrap"><table class="t"><tr>${h.map(x=>`<th>${x}</th>`).join('')}</tr>${rows.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join('')}</tr>`).join('')}</table></div>`:'<p class="empty">Nothing here yet.</p>';
+/* Lists use the same table as the Rental page (table.jobs in app.css, update-78).
+   cols = [[heading, cell class]]: 'wide' cells are hidden on phones, where a narrow-only line shows the same thing. */
+const jobs=(cols,rows,empty='Nothing here yet.')=>`<div class="table-wrap"><table class="jobs"><thead><tr>${cols.map(([h,c=''])=>`<th class="${c}">${h}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr ${r.attr||''}>${r.cells.map((x,i)=>`<td class="${cols[i][1]||''}">${x}</td>`).join('')}</tr>`).join('')||`<tr><td colspan="${cols.length}" class="empty muted">${empty}</td></tr>`}</tbody></table></div>`;
+const table=(cols,rows)=>jobs(cols,rows.map(cells=>({cells})));
+const narrow=x=>x?`<small class="narrow-only">${x}</small>`:'';
+/* Status, with the row's button under it on phones (the button has its own column on wider screens). */
+const stCell=(s,btn)=>tag(s)+(btn?`<span class="narrow-only">${btn}</span>`:'');
+const span=(a,b)=>a===b?D(a):`<span class="nowrap">${D(a)}</span> <span class="nowrap">– ${D(b)}</span>`;
+const notes=r=>[r.remarks?esc(r.remarks):'',r.decision_note?`Note: ${esc(r.decision_note)}`:'',r.attachment?`<a href="${esc(r.attachment)}" target="_blank" rel="noopener">Attachment</a>`:''].filter(Boolean).join(' &middot; ');
+const LV_COLS=[['Leave','c-a'],['Date','c-b'],['Days','wide num'],['Remarks','wide remarks'],['Status','status'],['','wide acts-cell']];
+const lvRow=(r,btn='')=>({cells:[`<strong>${TYPES[r.type]}</strong>${narrow(notes(r))}`,span(r.start_date,r.end_date)+narrow(plural(+r.days,'day')),n1(r.days),notes(r)||'–',stCell(r.status,btn),btn]});
+const TO_COLS=[['Date','c-a'],['Time','c-b'],['Hours','wide num'],['Remarks','wide remarks'],['Status','status'],['','wide acts-cell']];
+const toRow=(r,btn='')=>({cells:[`<strong class="nowrap">${DS(r.off_date)}</strong>${narrow(notes(r))}`,`<span class="nowrap">${T(r.start_time)}</span> <span class="nowrap">– ${T(r.end_time)}</span>${narrow(n1(r.hours)+' h')}`,n1(r.hours),notes(r)||'–',stCell(r.status,btn),btn]});
 const ymSel=()=>`<label>Year<select data-chg="sy">${[0,1,2].map(i=>{const y=+todayIso().slice(0,4)-i;return `<option ${y===st.sy?'selected':''}>${y}</option>`}).join('')}</select></label>
   <label>Month<select data-chg="sm">${MN.map((n,i)=>`<option value="${i+1}" ${i+1===st.sm?'selected':''}>${n}</option>`).join('')}</select></label>`;
 const hrsOf=(s,e,b)=>{if(!s||!e)return 0;const[a1,a2]=s.split(':').map(Number),[b1,b2]=e.split(':').map(Number);return Math.max(0,((b1*60+b2)-(a1*60+a2)-(+b||0))/60)};
@@ -116,16 +127,18 @@ const reqPage=kind=>async()=>{
   else if(st.rf==='approved')items=items.filter(i=>i.s==='approved'||i.s==='converted');
   else if(st.rf==='past')items=items.filter(i=>i.end<todayIso());
   const up=items.filter(i=>i.end>=todayIso()).sort((a,b)=>a.date<b.date?-1:1),pa=items.filter(i=>i.end<todayIso()).sort((a,b)=>a.date<b.date?1:-1);
-  const row=i=>{const r=i.r;if(i.k==='cv')return isLv?rec('converted',`${TYPES[r.type]}: ${D(r.date)}`,`1 day &middot; Converted from 8 hours of time off when your counter reached 8 hours`):rec('converted',`Converted into 1 day of ${TYPES[r.type].toLowerCase()}: ${D(r.date)}`,`8 hours of accumulated time off has been converted into 1 day of leave. See it under the Leave tab.`);
+  const row=i=>{const r=i.r;
+    if(i.k==='cv'){const day=`1 day of ${TYPES[r.type].toLowerCase()}`;
+      return isLv?lvRow({type:r.type,start_date:r.date,end_date:r.date,days:1,status:'converted',remarks:'Converted from 8 hours of time off when your counter reached 8 hours'})
+        :{cells:[`<strong class="nowrap">${DS(r.date)}</strong>${narrow(`8 hours converted into ${day}. See it under Leave.`)}`,`–${narrow('8 h')}`,'8',`8 hours converted into ${day}. See it under Leave.`,stCell('converted'),'']}}
     const can=i.s==='pending'||(i.s==='approved'&&i.end>=todayIso()),x=can?`<button class="btn sm bad" data-act="cancel" data-k="${i.k}" data-id="${i.id}" data-m="${i.date<todayIso()?1:0}">Cancel</button>`:'';
-    const note=r.decision_note?` &middot; Note: ${esc(r.decision_note)}`:'';
-    return i.k==='lv'?rec(i.s,`${TYPES[r.type]}: ${D(r.start_date)}${r.end_date!==r.start_date?' to '+D(r.end_date):''}`,`${plural(+r.days,'day')}${r.remarks?' &middot; '+esc(r.remarks):''}${note}${r.attachment?` &middot; <a href="${esc(r.attachment)}" target="_blank" rel="noopener">Attachment</a>`:''}`,x)
-      :rec(i.s,`Time off: ${DS(r.off_date)}, ${T(r.start_time)} to ${T(r.end_time)}`,`${n1(r.hours)} h${r.remarks?' &middot; '+esc(r.remarks):''}${note}`,x)};
+    return i.k==='lv'?lvRow(r,x):toRow(r,x)};
+  const list=(l,none)=>jobs(isLv?LV_COLS:TO_COLS,l.map(row),none);
   const tc=isLv?'':tocCard(l.tocv);
   return hdr(`<button class="btn pri" data-act="newreq" data-k="${kind}">${isLv?'New leave request':'New time off request'}</button>`)+tc+
   `<div class="chips" role="group" aria-label="Filter">${[['all','All'],['pending','Pending'],['approved','Approved'],['past','Past']].map(([k,n])=>`<button class="chip ${st.rf===k?'on':''}" data-act="rf" data-k="${k}" aria-pressed="${st.rf===k}">${n}</button>`).join('')}</div>
-  <div class="sec" style="margin-top:12px"><h2>Upcoming</h2>${up.map(row).join('')||`<p class="empty">${isLv?'No upcoming leave.':'No upcoming time off.'}</p>`}</div>
-  ${pa.length?`<div class="sec"><h2>Past</h2>${pa.map(row).join('')}</div>`:''}
+  <div class="sec" style="margin-top:12px"><h2>Upcoming</h2>${list(up,isLv?'No upcoming leave.':'No upcoming time off.')}</div>
+  ${pa.length?`<div class="sec"><h2>Past</h2>${list(pa)}</div>`:''}
   ${isLv?`<div class="sec"><div class="mbar"><h2 style="flex:1">Team calendar</h2><div class="seg"><button class="${st.calMine?'':'on'}" data-act="calmine" data-v="0">Everyone</button><button class="${st.calMine?'on':''}" data-act="calmine" data-v="1">Mine</button></div></div>
   <div class="mbar" style="margin-top:12px"><h3>${MN[+st.ym.slice(5)-1]} ${st.ym.slice(0,4)}</h3><button class="btn" data-act="mnav" data-d="-1" aria-label="Previous month">&lsaquo;</button><button class="btn" data-act="mnav" data-d="1" aria-label="Next month">&rsaquo;</button></div>
   ${calGrid(c)}<div id="dayinfo">${dayInfo(c)}</div></div>`:''}`;
@@ -343,16 +356,23 @@ PAGES.adm=async()=>{
 };
 const SUB={};
 SUB.staff=async()=>{
-  st.users=await api('users_list');const q=st.q.toLowerCase();
-  const list=st.users.filter(u=>!q||u.name.toLowerCase().includes(q)||u.full_name.toLowerCase().includes(q)||u.email.toLowerCase().includes(q));
-  const out=list.filter(u=>!+u.active);
+  st.users=await api('users_list');
+  const inHr=st.users.filter(u=>+u.active),out=st.users.filter(u=>!+u.active);
   return `<div class="ph" style="margin-bottom:8px"><input type="search" id="q" placeholder="Search name or email" value="${esc(st.q)}" style="flex:1;min-width:180px" aria-label="Search staff">${URLS.team?`<a class="btn" href="${esc(URLS.team)}">Add in Team access</a>`:''}</div>
   <p class="muted">People come from Team access. Set each person's supervisor, work time and join date here.</p>
-  ${list.filter(u=>+u.active).map(staffRow).join('')||'<p class="empty">No one found.</p>'}
-  ${out.length?`<details class="sec"><summary>Not in HR or not active (${out.length})</summary>${out.map(staffRow).join('')}</details>`:''}`;
+  <div class="staff-list">${jobs(STAFF_COLS,inHr.map(staffRow),'No one here yet.')}<p class="empty" id="nostaff" hidden>No one found.</p></div>
+  ${out.length?`<details class="sec"><summary>Not in HR or not active (${out.length})</summary><div class="staff-list">${jobs(STAFF_COLS,out.map(staffRow))}</div></details>`:''}`;
 };
-const staffRow=u=>`<div class="rec"><div class="rb"><span class="rt">${pn(u.name,u.photo,'sm')} ${+u.can_sign_in?'':'<span class="tag cancelled">Account inactive</span>'}${+u.in_hr?'':'<span class="tag plain">Not in HR</span>'}${+u.active&&!u.join_date?'<span class="tag pending">No join date</span>':''}</span><small>${u.name!==u.full_name?esc(u.full_name)+' &middot; ':''}${esc(u.email||'')}${u.emp_no?' &middot; '+esc(u.emp_no):''}</small>
-    <small>${ROLE[u.role]}, ${esc(wlabel(u.work_type))}, supervisor: ${esc(u.supervisor||'none')}${u.join_date?', joined '+D(u.join_date):''}</small></div><div class="acts"><button class="btn sm" data-act="leave" data-id="${u.id}">Leave</button><button class="btn sm" data-act="user" data-id="${u.id}">Edit</button></div></div>`;
+const STAFF_COLS=[['Name'],['Role','wide'],['Work time','wide'],['Supervisor','wide'],['Joined','wide nowrap'],['','acts-cell']];
+/* The whole row opens Edit, like a rental job; the search looks at data-s. */
+const staffRow=u=>{
+  const flags=(+u.can_sign_in?'':'<span class="tag cancelled">Account inactive</span>')+(+u.in_hr?'':'<span class="tag plain">Not in HR</span>'),nojoin=+u.active&&!u.join_date?'<span class="tag pending">No join date</span>':'';
+  const sub=[u.name!==u.full_name?esc(u.full_name):'',esc(u.email||''),esc(u.emp_no||'')].filter(Boolean).join(' &middot; ');
+  return {attr:`class="staff-row" data-act="user" data-id="${u.id}" data-s="${esc([u.name,u.full_name,u.email,u.emp_no].filter(Boolean).join(' ').toLowerCase())}"`,cells:[
+    `<div class="who">${av(u.name,u.photo,'sm')}<div><strong>${esc(u.name)}</strong> ${flags}<small>${sub}</small>${narrow(`${ROLE[u.role]}, ${esc(wlabel(u.work_type))}, supervisor: ${esc(u.supervisor||'none')}${u.join_date?', joined '+D(u.join_date):''}`)}${nojoin?`<span class="narrow-only">${nojoin}</span>`:''}</div></div>`,
+    ROLE[u.role],esc(wlabel(u.work_type)),esc(u.supervisor||'–'),u.join_date?D(u.join_date):nojoin||'–',
+    `<div class="acts"><button class="btn sm" data-act="leave" data-id="${u.id}">Leave</button><button class="btn sm" data-act="user" data-id="${u.id}">Edit</button></div>`]};
+};
 const ROLE={staff:'Staff',supervisor:'Supervisor',admin:'HR admin'};
 
 async function leaveModal(uid,y){
@@ -391,7 +411,7 @@ SUB.work=async()=>{
   <button type="button" class="btn" data-act="wtadd">+ Add work time</button>
   <p class="err" id="e" role="alert"></p><button class="btn pri" data-act="wtsave">Save work time settings</button>
   <div class="sec"><h2>Gazetted holidays</h2><form id="hf" class="hr-filters" style="align-items:end;margin-top:10px">${fld('Date','hdate','date','required')}${fld('Name','name','text','required maxlength="120"')}<button class="btn pri">Add holiday</button></form>
-  ${d.holidays.map(h=>rec('approved',D(h.hdate),esc(h.name),`<button class="btn sm bad" data-act="holdel" data-d="${h.hdate}">Remove</button>`).replace('<span class="tag approved">Approved</span>','<span class="tag info">Holiday</span>')).join('')||'<p class="empty">No holidays added yet.</p>'}</div>`;
+  ${jobs([['Date','nowrap'],['Holiday'],['','acts-cell']],d.holidays.map(h=>({cells:[`<strong>${D(h.hdate)}</strong>`,esc(h.name),`<button class="btn sm bad" data-act="holdel" data-d="${h.hdate}">Remove</button>`]})),'No holidays added yet.')}</div>`;
 };
 function wtCalc(card){
   let tot=0;$$('.wtd[data-dow]',card).forEach(r=>{const on=$('[name=work]',r).checked,ins=$$('input[type=time],input[type=number]',r),nh=$('[data-nh]',r);
@@ -433,15 +453,17 @@ SUB.sum=async()=>{
   <div class="grid g4">${c('Working hours',d.t.total,'Approved')}${c('Normal hours',d.t.n,'Hours')}${c('1.5x hours',d.t.x15,'Hours')}${c('2.0x hours',d.t.x2,'Hours')}</div>
   <div class="grid g4" style="margin-top:12px">${c('Leave in '+d.prev_label,d.prev_month,'Days')}${c('Leave in '+MN[st.sm-1],d.this_month,'Days')}${c('Medical leave in '+MN[st.sm-1],d.medical_month,'Days')}${c('Other leave in '+MN[st.sm-1],d.other_month,'Days')}</div>
   <div class="sec"><div class="ph" style="margin-bottom:4px"><h2 style="flex:1">Timesheet days</h2>${d.locked?'':'<button class="btn sm" data-act="admts">Add a day</button>'}</div>
-  ${d.rows.map(r=>rec(r.status,`${DS(r.work_date)}: ${esc(r.items.map(i=>i.activity).join(', ')||'No activities')}`,`${n1(r.hours)} h (normal ${n1(r.n)}, 1.5x ${n1(r.x15)}, 2.0x ${n1(r.x2)})${r.notes?' &middot; '+esc(r.notes):''}`,d.locked?'':`<button class="btn sm" data-act="admts" data-d="${r.work_date}">Edit</button>`)).join('')||'<p class="empty">No timesheet days this month.</p>'}</div>
+  ${jobs([['Date','nowrap'],['Activities'],['Hours','num'],['Normal','wide num'],['1.5x','wide num'],['2.0x','wide num'],['Status','status'],['','wide acts-cell']],d.rows.map(r=>{
+    const bt=d.locked?'':`<button class="btn sm" data-act="admts" data-d="${r.work_date}">Edit</button>`;
+    return {attr:d.locked?'':`data-act="admts" data-d="${r.work_date}"`,cells:[`<strong>${DS(r.work_date)}</strong>`,`${esc(r.items.map(i=>i.activity).join(', ')||'No activities')}${r.notes?`<small>${esc(r.notes)}</small>`:''}`,n1(r.hours),n1(r.n),n1(r.x15),n1(r.x2),stCell(r.status,bt),bt]}}),'No timesheet days this month.')}</div>
   ${(()=>{const bt=(k,i)=>d.locked?'':`<button class="btn sm" data-act="admreq" data-k="${k}" data-id="${i.id}" data-s="${i.status}">Change status</button>`;
-    return `<div class="sec"><h2>Leave</h2>${d.lv.map(r=>rec(r.status,`${TYPES[r.type]}: ${D(r.start_date)}${r.end_date!==r.start_date?' to '+D(r.end_date):''}`,`${plural(+r.days,'day')}${r.remarks?' &middot; '+esc(r.remarks):''}`,bt('lv',r))).join('')||'<p class="empty">No leave this month.</p>'}</div>
-  <div class="sec"><h2>Time off</h2>${d.to.map(r=>rec(r.status,`${DS(r.off_date)}, ${T(r.start_time)} to ${T(r.end_time)}`,`${n1(r.hours)} h${r.remarks?' &middot; '+esc(r.remarks):''}`,bt('to',r))).join('')||'<p class="empty">No time off this month.</p>'}</div>`})()}`;
+    return `<div class="sec"><h2>Leave</h2>${jobs(LV_COLS,d.lv.map(r=>lvRow(r,bt('lv',r))),'No leave this month.')}</div>
+  <div class="sec"><h2>Time off</h2>${jobs(TO_COLS,d.to.map(r=>toRow(r,bt('to',r))),'No time off this month.')}</div>`})()}`;
 };
 SUB.rep=async()=>{
   st.rep=await api(`report&y=${st.sy}&m=${st.sm}`);
   return `<div class="ph" style="margin-bottom:8px"><div class="hr-filters" style="flex:1;margin:0">${ymSel()}</div><button class="btn" data-act="csv">Download CSV</button></div>
-  ${table(['Staff','Emp no','Work type','Total hours','Normal','1.5x','2.0x'],st.rep.map(r=>[esc(r.name),esc(r.emp_no),esc(wlabel(r.work_type)),n1(r.total),n1(r.n),n1(r.x15),n1(r.x2)]))}<p class="muted">Only approved timesheets are counted.</p>`;
+  ${table([['Staff'],['Emp no','wide'],['Work time','wide'],['Total','num'],['Normal','num'],['1.5x','num'],['2.0x','num']],st.rep.map(r=>[`<strong>${esc(r.name)}</strong>`,esc(r.emp_no),esc(wlabel(r.work_type)),n1(r.total),n1(r.n),n1(r.x15),n1(r.x2)]))}<p class="muted" style="margin-top:10px">Only approved timesheets are counted.</p>`;
 };
 SUB.end=async()=>{
   const [c,locks]=await Promise.all([api('checklist'+(st.endym?'&ym='+st.endym:'')),api('lock_list')]);st.endym=c.ym;
@@ -452,11 +474,11 @@ SUB.end=async()=>{
   ${ck(!c.missing.length,c.missing.length?`No timesheet from: ${esc(c.missing.join(', '))}`:'Everyone submitted a timesheet')}
   <p class="muted" style="margin:10px 0">Locking stops staff and supervisors from changing timesheets in ${MN[+c.ym.slice(5)-1]} ${c.ym.slice(0,4)}. Only an admin can unlock it.</p>
   <button class="btn ${c.locked?'':'pri'}" data-act="lock" data-ym="${c.ym}" data-v="${c.locked?0:1}">${c.locked?'Unlock this month':'Lock this month'}</button></div>
-  <div class="sec"><h2>Locked months</h2>${locks.map(l=>rec('approved',MN[+l.ym.slice(5)-1]+' '+l.ym.slice(0,4),`Locked ${DT(l.locked_at)} by ${esc(l.by_name||'unknown')}`,`<button class="btn sm" data-act="lock" data-ym="${l.ym}" data-v="0">Unlock</button>`).replace('<span class="tag approved">Approved</span>','<span class="tag info">Locked</span>')).join('')||'<p class="empty">No months are locked.</p>'}</div>`;
+  <div class="sec"><h2>Locked months</h2>${jobs([['Month','nowrap'],['Locked'],['','acts-cell']],locks.map(l=>({cells:[`<strong>${MN[+l.ym.slice(5)-1]} ${l.ym.slice(0,4)}</strong>`,`${DT(l.locked_at)}<small>by ${esc(l.by_name||'unknown')}</small>`,`<button class="btn sm" data-act="lock" data-ym="${l.ym}" data-v="0">Unlock</button>`]})),'No months are locked.')}</div>`;
 };
 SUB.audit=async()=>{
   const a=await api('audit_list');
-  return `<p class="muted">The last 150 changes made by admins.</p>${table(['When','Who','What','Details'],a.map(r=>[DT(r.at),esc(r.actor||'-'),esc(r.action.replace(/_/g,' ')),esc(r.detail)]))}`;
+  return `<p class="muted" style="margin-bottom:10px">The last 150 changes made by admins.</p>${table([['When','when'],['Who','wide'],['What'],['Details','wide remarks']],a.map(r=>[DT(r.at)+narrow(esc(r.actor||'')),esc(r.actor||'–'),`<strong>${esc(r.action.replace(/_/g,' '))}</strong>${narrow(esc(r.detail))}`,esc(r.detail)]))}`;
 };
 
 const mailResult=r=>`<p class="banner ${r.sent_to.length?'ok':'bad'}">${r.sent_to.length?`Test email sent to ${esc(r.sent_to.join(', '))}. Check the inbox and the spam folder.`:'No email was sent.'}</p>${r.why?`<p class="muted">${esc(r.why)}</p>`:''}${r.error?`<p class="muted">${esc(r.error)}</p>`:''}`;
@@ -542,7 +564,12 @@ const A={
     try{await api('lock_set',{ym:b.ym,lock:lock?1:0});toast(lock?'Month locked.':'Month unlocked.');render()}catch(x){toast(x.message)}}
 };
 AFTER.adm=()=>{const q=$('#q');if(q)filterStaff();$$('[data-wt]').forEach(wtCalc)};
-function filterStaff(){const v=($('#q')?.value||'').toLowerCase();$$('.rec',root).forEach(r=>r.hidden=!!v&&!r.textContent.toLowerCase().includes(v))}
+function filterStaff(){
+  const v=st.q.trim().toLowerCase();
+  $$('.staff-list',root).forEach(l=>{let n=0;$$('.staff-row',l).forEach(r=>{r.hidden=!!v&&!r.dataset.s.includes(v);n+=!r.hidden});
+    const d=l.closest('details'),none=$('#nostaff',l);if(d&&v)d.open=n>0;
+    if(none){none.hidden=!v||n>0;$('.table-wrap',l).hidden=!none.hidden}});
+}
 async function uploadPhoto(file){
   const msg=$('#pmsg');if(!file)return;msg.textContent='';
   try{

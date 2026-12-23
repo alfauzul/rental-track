@@ -76,10 +76,6 @@
 .hr .hr-filters { display: grid; grid-template-columns: repeat(auto-fit,minmax(170px,1fr)); gap: 12px; margin-bottom: 16px; }
 .hr .stat small { display: block; }
 .hr .stat b { display: block; font-size: 26px; line-height: 1.2; font-variant-numeric: tabular-nums; }
-.hr .wrap { overflow-x: auto; }
-.hr table.t { width: 100%; border-collapse: collapse; }
-.hr .t th, .hr .t td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--line); vertical-align: middle; }
-.hr .t th { font-size: 13px; color: var(--muted); font-weight: 600; white-space: nowrap; }
 .hr .rec img { width: 36px; height: 36px; border-radius: 8px; object-fit: cover; vertical-align: middle; }
 .hr .rec { display: flex; gap: 12px; align-items: center; padding: 12px 2px; border-bottom: 1px solid var(--line); }
 .hr .rec>.rb { flex: 1; min-width: 0; display: grid; gap: 2px; }
@@ -360,3 +356,35 @@
 .hr .banner .acts { margin-top: 8px; }
 .hr .dchip .mark { position: absolute; top: 5px; right: 5px; width: 9px; height: 9px; border-radius: 50%; background: var(--wt); }
 .hr .dchip.on .mark { box-shadow: 0 0 0 2px #fff; }
+
+/* Leave, time off and HR Admin lists: the Rental page's table (table.jobs, .table-wrap in app.css) and filter pills (update-78) */
+.hr .chips>.chip { height: 36px; padding: 0 14px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.hr .chips>.chip.on { background: var(--brand); border-color: var(--brand); color: #fff; }
+.hr .nowrap { white-space: nowrap; }
+.hr table.jobs .tag { font-size: 12px; font-weight: 600; line-height: 24px; padding: 0 9px; border-radius: 12px; }
+.hr table.jobs .tag::before { display: none; }
+.hr table.jobs td a { color: var(--brand-ink); text-decoration: underline; }
+.hr table.jobs .status { white-space: nowrap; }
+.hr table.jobs .remarks { min-width: 200px; color: var(--muted); overflow-wrap: anywhere; }
+.hr table.jobs .acts-cell { width: 1%; white-space: nowrap; text-align: right; }
+.hr table.jobs .acts-cell .acts { flex-wrap: nowrap; justify-content: flex-end; }
+.hr table.jobs tr[data-act] { cursor: pointer; }
+.hr table.jobs tr[data-act]:hover td { background: var(--brand-tint); }
+.hr table.jobs .who { display: flex; align-items: center; gap: 10px; }
+.hr table.jobs .who small { overflow-wrap: anywhere; }
+@media (max-width: 760px) {
+  .hr table.jobs .status { text-align: right; }
+  .hr table.jobs .status .narrow-only { margin-top: 6px; }
+  .hr table.jobs .who { align-items: flex-start; }
+  .hr .staff-list .acts-cell .acts { flex-direction: column; }
+}
+.hr .staff-list { margin-top: 12px; }
+/* Same column widths in Upcoming and Past, so the two lists line up */
+@media (min-width: 761px) { .hr table.jobs td.c-a { white-space: nowrap; } .hr table.jobs .remarks { min-width: 150px; } }
+@media (min-width: 1200px) {
+  .hr table.jobs .c-a { width: 150px; }
+  .hr table.jobs .c-b { width: 215px; }
+  .hr table.jobs .c-b ~ .num { width: 70px; }
+  .hr table.jobs .c-b ~ .status { width: 125px; }
+  .hr table.jobs .c-b ~ .acts-cell { width: 90px; }
+}
