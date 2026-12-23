@@ -185,6 +185,44 @@ class RentalAndMovesTest extends TestCase
             ->assertSee('value="'.$start->toDateString().'"', false);
     }
 
+    public function test_rental_ready_only_and_hide_fully_booked(): void
+    {
+        $sales = $this->person('sales');
+        $model = 'RR-'.uniqid();
+        [$ready, $task, $onRent, $full] = array_map(fn ($p) => $this->machine($p, now()->subMonth()->toDateString()), ['RA', 'RT', 'RO', 'RF']);
+        foreach ([$ready, $task, $onRent, $full] as $m) {
+            $m->update(['model' => $model]);
+        }
+        DB::table('service_tasks')->insert(['machine_id' => $task->id, 'item' => 'Fix hose', 'done' => false]);
+        $day = fn (int $n) => today()->addDays($n)->toDateString();
+        $book = fn ($m, $s, $e) => $this->actingAs($sales)->post('/rental', $this->jobInput($m, ['start_date' => $s, 'end_date' => $e]))->assertSessionHasNoErrors();
+        $book($onRent, $day(0), $day(5));
+        // Booked back to back from today past the end of the window; free only in the week already gone.
+        $book($full, $day(0), $day(20));
+        $book($full, $day(21), $day(120));
+        $sees = function (string $url, array $query, array $units) use ($sales, $ready, $task, $onRent, $full) {
+            $res = $this->actingAs($sales)->get($url.'?'.http_build_query($query))->assertOk();
+            foreach ([$ready, $task, $onRent, $full] as $m) {
+                $tag = '<strong>'.$m->unit_id.'</strong>';
+                in_array($m, $units, true) ? $res->assertSee($tag, false) : $res->assertDontSee($tag, false);
+            }
+
+            return $res;
+        };
+
+        $sees('/schedule', ['model' => $model], [$ready, $task, $onRent, $full]);
+        $sees('/schedule', ['model' => $model, 'ready' => 1], [$ready])->assertSee('1 own fleet machines rental ready today')->assertSee('ready=1', false);
+        $sees('/schedule', ['model' => $model, 'free' => 1], [$ready, $task, $onRent])->assertSee('1 fully booked hidden');
+
+        // New job: rental ready for the period asked, in the list and in the calendar.
+        $now = ['start' => $day(0), 'end' => $day(3), 'model' => $model, 'ready' => 1];
+        $later = ['start' => $day(10), 'end' => $day(15), 'model' => $model, 'ready' => 1];
+        $sees('/rental/new', $now, [$ready])->assertSee('1 rental ready, 1 in service, 2 on rental. Showing rental ready only.');
+        $sees('/rental/new', $now + ['view' => 'calendar'], [$ready]);
+        $sees('/rental/new', $later, [$ready, $onRent]);
+        $sees('/rental/new', $later + ['view' => 'calendar'], [$ready, $onRent]);
+    }
+
     public function test_gap_before_next_rental_is_bookable_and_schedule_shows_bars(): void
     {
         $sales = $this->person('sales');

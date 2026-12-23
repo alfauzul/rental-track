@@ -495,6 +495,8 @@ table.jobs td a.btn:not(.ghost) { color: #fff; }
 .avail-form .field-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 .avail-form .field input { min-width: 0; width: 100%; box-sizing: border-box; }
 .avail-form .avail-model { grid-column: 1 / -1; }
+.avail-form .avail-ready { align-self: flex-end; align-items: center; font-size: 13px; font-weight: 600; }
+.avail-form .avail-ready input, .g-tools .check input { margin: 0; }
 .avail-sum { margin: 14px 4px 8px; font-size: 13px; }
 .avail-list { gap: 0; padding: 4px 16px; }
 .avail-row { display: flex; align-items: center; gap: 14px; padding: 12px 0; border-top: 1px solid var(--line-soft); }

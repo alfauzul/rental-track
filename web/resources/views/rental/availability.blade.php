@@ -1,9 +1,8 @@
 @extends('layouts.app', ['title' => 'New rental job'])
 @php
   use App\Support\Availability;
-  $q = fn (array $extra) => route('rental.create', array_filter($extra + ['start' => $start->toDateString(), 'end' => $end->toDateString(), 'model' => $model, 'category' => $category, 'unit' => $unit, 'owner' => $owner === 'own_fleet' ? null : $owner, 'view' => $view === 'calendar' ? 'calendar' : null, 'copy' => $copy?->id, 'client' => request('client')]));
+  $q = fn (array $extra) => route('rental.create', array_filter($extra + ['start' => $start->toDateString(), 'end' => $end->toDateString(), 'model' => $model, 'category' => $category, 'unit' => $unit, 'owner' => $owner === 'own_fleet' ? null : $owner, 'ready' => $ready ? 1 : null, 'view' => $view === 'calendar' ? 'calendar' : null, 'copy' => $copy?->id, 'client' => request('client')]));
   $days = $start->diffInDays($end);
-  $counts = $rows->countBy('state');
 @endphp
 
 @section('content')
@@ -40,6 +39,7 @@
             <label><input type="radio" name="owner" value="{{ $k }}" @checked($owner === $k) onchange="this.form.submit()"><span>{{ $l }}</span></label>
           @endforeach
         </div>
+      <label class="check avail-ready"><input type="checkbox" name="ready" value="1" @checked($ready) onchange="this.form.submit()"> Rental ready only</label>
       @if ($error)<p class="err" style="margin:0">{{ $error }}</p>@endif
       <div class="form-actions">
         @if ($model || $unit || $category)<a class="btn ghost" href="{{ $q(['model' => null, 'unit' => null, 'category' => null]) }}">Clear</a>@endif
@@ -55,11 +55,11 @@
     </div>
 
     @if ($searched && $view === 'calendar')
-      <p class="muted avail-sum">{{ $start->format('j M Y') }} – {{ $end->format('j M Y') }} ({{ $days + 1 }} days){{ $category ? ' · '.$category : '' }}{{ $model ? ' · '.$model : '' }}{{ $unit ? ' · machine '.$unit : '' }}{{ ! $model && ! $unit && ! $category ? ' · all models' : '' }} · {{ $rows->count() }} machines</p>
+      <p class="muted avail-sum">{{ $start->format('j M Y') }} – {{ $end->format('j M Y') }} ({{ $days + 1 }} days){{ $category ? ' · '.$category : '' }}{{ $model ? ' · '.$model : '' }}{{ $unit ? ' · machine '.$unit : '' }}{{ ! $model && ! $unit && ! $category ? ' · all models' : '' }} · {{ $rows->count() }} {{ $ready ? 'rental ready ' : '' }}machines</p>
       @include('schedule._gantt', ['period' => [$start, $end], 'bookParams' => array_filter(['copy' => $copy?->id, 'client' => request('client')])])
     @elseif ($searched)
       <p class="muted avail-sum">{{ $start->format('j M Y') }} – {{ $end->format('j M Y') }} ({{ $days + 1 }} days){{ $category ? ' · '.$category : '' }}{{ $model ? ' · '.$model : '' }}{{ $unit ? ' · machine '.$unit : '' }}{{ ! $model && ! $unit && ! $category ? ' · all models' : '' }}:
-        {{ $counts->get('ready', 0) }} rental ready, {{ $counts->get('service', 0) }} in service, {{ $counts->get('rented', 0) }} on rental.</p>
+        {{ $counts->get('ready', 0) }} rental ready, {{ $counts->get('service', 0) }} in service, {{ $counts->get('rented', 0) }} on rental.{{ $ready ? ' Showing rental ready only.' : '' }}</p>
       <div class="panel avail-list">
         @forelse ($rows as $r)
           @php
@@ -86,7 +86,7 @@
             </div>
           </div>
         @empty
-          <p class="muted">No machines{{ $category ? ' in '.$category : '' }}{{ $model ? ' of model '.$model : '' }}{{ $unit ? ' with ID '.$unit : '' }}.</p>
+          <p class="muted">No {{ $ready ? 'rental ready ' : '' }}machines{{ $category ? ' in '.$category : '' }}{{ $model ? ' of model '.$model : '' }}{{ $unit ? ' with ID '.$unit : '' }}.</p>
         @endforelse
       </div>
     @endif
