@@ -37,12 +37,12 @@
         <datalist id="clients">@foreach ($clients as $c)<option value="{{ $c }}">@endforeach</datalist>
 
         <label class="field">Machine
-          <select name="machine_id" required>
+          <select name="machine_id" required data-search="Type category, model or machine ID to search">
             <option value="">Choose a machine</option>
             @foreach ($machines as $m)
               @php $over = $m->serviceDue?->overdue; @endphp
               <option value="{{ $m->id }}" @selected((int) $v('machine_id') === $m->id) data-model="{{ $m->model }}" data-key="{{ \App\Support\Analysis::modelKey($m->model) }}">
-                {{ $m->label() }}{{ $m->ownership === 'cross_rent' ? ' (cross rent)' : '' }}{{ $over ? ' – PM overdue' : '' }}
+                {{ $m->label() }}{{ $m->ownership === 'cross_rent' ? ' (cross rent)' : '' }}{{ $m->category ? ' · '.$m->category : '' }}{{ $over ? ' – PM overdue' : '' }}
               </option>
             @endforeach
           </select>

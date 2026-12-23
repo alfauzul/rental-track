@@ -35,11 +35,18 @@ class Availability
         return Machine::rentable()->whereNotNull('model')->where('model', '!=', '')->distinct()->orderBy('model')->pluck('model');
     }
 
+    /** Machine categories in use, by kind, then power, then height (ScissorElectric19 before ScissorElectric100). */
+    public static function categories(): Collection
+    {
+        return Machine::rentable()->whereNotNull('category')->distinct()->pluck('category')->sort(SORT_NATURAL)->values();
+    }
+
     /** @return Collection<int, object{machine: Machine, state: string, jobs: Collection, freeFrom: ?CarbonImmutable, note: ?string}> */
-    public static function check(CarbonImmutable $start, CarbonImmutable $end, ?string $model, ?string $unit = null, ?string $owner = null): Collection
+    public static function check(CarbonImmutable $start, CarbonImmutable $end, ?string $model, ?string $unit = null, ?string $owner = null, ?string $category = null): Collection
     {
         $machines = Machine::rentable()->with('serviceDue')
             ->when($model, fn ($q) => $q->where('model', $model))
+            ->when($category, fn ($q) => $q->where('category', $category))
             ->when($owner, fn ($q) => $q->where('ownership', $owner))
             ->when($unit, fn ($q) => $q->where('unit_id', 'like', '%'.str_replace(['%', '_'], ['\\%', '\\_'], $unit).'%'))
             ->orderBy('unit_id')->get();

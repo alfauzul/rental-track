@@ -109,20 +109,21 @@ class RentalController extends Controller
             $error = $end->lt($start) ? 'The end date cannot be before the start date.' : null;
             $model = trim((string) $request->query('model', $copy && ! $request->has('start') ? ($copy->machine->model ?? '') : '')) ?: null;
             $unit = trim((string) $request->query('unit', '')) ?: null;
+            $category = trim((string) $request->query('category', '')) ?: null;
             $owner = Availability::owner($request->query('owner'));
             $searched = ($request->has('start') || $copy) && ! $error;
 
             $view = $request->query('view') === 'calendar' ? 'calendar' : 'list';
             $data = ['start' => $start, 'end' => $end, 'model' => $model, 'error' => $error, 'searched' => $searched, 'view' => $view,
-                'copy' => $copy, 'unit' => $unit, 'owner' => $owner, 'units' => Availability::units(), 'models' => Availability::models(), 'rows' => collect()];
+                'copy' => $copy, 'unit' => $unit, 'owner' => $owner, 'category' => $category, 'categories' => Availability::categories(), 'units' => Availability::units(), 'models' => Availability::models(), 'rows' => collect()];
             if ($searched && $view === 'list') {
-                $data['rows'] = Availability::check($start, $end, $model, $unit, $owner);
+                $data['rows'] = Availability::check($start, $end, $model, $unit, $owner, $category);
             } elseif ($searched) {
                 // Calendar: from the Monday a week before the start to two weeks after the end, whole weeks.
                 $from = $start->startOfWeek(CarbonImmutable::MONDAY)->subWeek();
                 $weeks = max(4, (int) ceil(($from->diffInDays($end->addWeeks(2)) + 1) / 7));
                 $data += ['from' => $from, 'to' => $from->addWeeks(min($weeks, 26))->subDay()];
-                $data['rows'] = \App\Http\Controllers\ScheduleController::rows($data['from'], $data['to'], $model, null, $unit, false, $owner);
+                $data['rows'] = \App\Http\Controllers\ScheduleController::rows($data['from'], $data['to'], $model, null, $unit, false, $owner, $category);
             }
 
             return view('rental.availability', $data);
@@ -140,7 +141,7 @@ class RentalController extends Controller
 
         return view('rental.form', ['job' => $job, 'copy' => $copy, 'clientName' => $copy?->client?->name ?? (trim((string) $request->query('client', '')) ?: null),
             'availabilityBack' => route('rental.create', array_filter([
-                'start' => $start?->toDateString(), 'end' => $end?->toDateString(), 'model' => $request->query('model'), 'copy' => $copy?->id,
+                'start' => $start?->toDateString(), 'end' => $end?->toDateString(), 'model' => $request->query('model'), 'category' => $request->query('category'), 'copy' => $copy?->id,
             ])), ...$this->formLists()]);
     }
 

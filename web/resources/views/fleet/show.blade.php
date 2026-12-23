@@ -60,6 +60,7 @@
           <dt>Model</dt><dd>{{ $machine->model ?? '–' }}</dd>
           <dt>Serial no.</dt><dd>{{ $machine->serial_no ?? '–' }}</dd>
           <dt>Type</dt><dd>{{ FleetController::TYPES[$machine->machine_type] ?? '–' }}@if ($machine->boom_type) · {{ $machine->boom_type }}@endif</dd>
+          <dt>Category</dt><dd>{{ $machine->category ?? '–' }}</dd>
           <dt>Engine</dt><dd>{{ $machine->engine_model ?? '–' }}</dd>
           <dt>Year made</dt><dd>{{ $machine->manufacture_year ?? '–' }}</dd>
           <dt>Ownership</dt><dd>{{ FleetController::OWNERSHIP[$machine->ownership] ?? '–' }}@if ($machine->own_date) · since {{ $machine->own_date->format('M Y') }}@endif</dd>

@@ -1,7 +1,7 @@
 @extends('layouts.app', ['title' => 'New rental job'])
 @php
   use App\Support\Availability;
-  $q = fn (array $extra) => route('rental.create', array_filter($extra + ['start' => $start->toDateString(), 'end' => $end->toDateString(), 'model' => $model, 'unit' => $unit, 'owner' => $owner === 'own_fleet' ? null : $owner, 'view' => $view === 'calendar' ? 'calendar' : null, 'copy' => $copy?->id, 'client' => request('client')]));
+  $q = fn (array $extra) => route('rental.create', array_filter($extra + ['start' => $start->toDateString(), 'end' => $end->toDateString(), 'model' => $model, 'category' => $category, 'unit' => $unit, 'owner' => $owner === 'own_fleet' ? null : $owner, 'view' => $view === 'calendar' ? 'calendar' : null, 'copy' => $copy?->id, 'client' => request('client')]));
   $days = $start->diffInDays($end);
   $counts = $rows->countBy('state');
 @endphp
@@ -21,6 +21,11 @@
       <div class="field-grid">
         <label class="field">Start date<input type="date" name="start" value="{{ $start->toDateString() }}" required></label>
         <label class="field">End date<input type="date" name="end" value="{{ $end->toDateString() }}" required></label>
+      </div>
+      <div class="field-grid avail-find">
+        <label class="field">Machine category
+          <select name="category"><option value="">All categories</option>@foreach ($categories->when($category && ! $categories->contains($category), fn ($c) => $c->push($category)) as $c)<option value="{{ $c }}" @selected($category === $c)>{{ $c }}</option>@endforeach</select>
+        </label>
         <label class="field">Model
           <input name="model" list="models" value="{{ $model }}" autocomplete="off" placeholder="All models (type to search)">
           <datalist id="models">@foreach ($models as $mo)<option value="{{ $mo }}">@endforeach</datalist>
@@ -37,7 +42,7 @@
         </div>
       @if ($error)<p class="err" style="margin:0">{{ $error }}</p>@endif
       <div class="form-actions">
-        @if ($model || $unit)<a class="btn ghost" href="{{ $q(['model' => null, 'unit' => null]) }}">Clear</a>@endif
+        @if ($model || $unit || $category)<a class="btn ghost" href="{{ $q(['model' => null, 'unit' => null, 'category' => null]) }}">Clear</a>@endif
         <button class="btn" type="submit">Check availability</button>
       </div>
     </form>
@@ -50,10 +55,10 @@
     </div>
 
     @if ($searched && $view === 'calendar')
-      <p class="muted avail-sum">{{ $start->format('j M Y') }} – {{ $end->format('j M Y') }} ({{ $days + 1 }} days){{ $model ? ' · '.$model : '' }}{{ $unit ? ' · machine '.$unit : '' }}{{ ! $model && ! $unit ? ' · all models' : '' }} · {{ $rows->count() }} machines</p>
+      <p class="muted avail-sum">{{ $start->format('j M Y') }} – {{ $end->format('j M Y') }} ({{ $days + 1 }} days){{ $category ? ' · '.$category : '' }}{{ $model ? ' · '.$model : '' }}{{ $unit ? ' · machine '.$unit : '' }}{{ ! $model && ! $unit && ! $category ? ' · all models' : '' }} · {{ $rows->count() }} machines</p>
       @include('schedule._gantt', ['period' => [$start, $end], 'bookParams' => array_filter(['copy' => $copy?->id, 'client' => request('client')])])
     @elseif ($searched)
-      <p class="muted avail-sum">{{ $start->format('j M Y') }} – {{ $end->format('j M Y') }} ({{ $days + 1 }} days){{ $model ? ' · '.$model : '' }}{{ $unit ? ' · machine '.$unit : '' }}{{ ! $model && ! $unit ? ' · all models' : '' }}:
+      <p class="muted avail-sum">{{ $start->format('j M Y') }} – {{ $end->format('j M Y') }} ({{ $days + 1 }} days){{ $category ? ' · '.$category : '' }}{{ $model ? ' · '.$model : '' }}{{ $unit ? ' · machine '.$unit : '' }}{{ ! $model && ! $unit && ! $category ? ' · all models' : '' }}:
         {{ $counts->get('ready', 0) }} rental ready, {{ $counts->get('service', 0) }} in service, {{ $counts->get('rented', 0) }} on rental.</p>
       <div class="panel avail-list">
         @forelse ($rows as $r)
@@ -67,7 +72,7 @@
             <span class="avail-dot" aria-hidden="true"><x-icon name="fleet" :size="22" color="#fff" /></span>
             <div class="avail-main">
               <small class="avail-state">{{ Availability::STATES[$r->state] }}</small>
-              <div><strong>{{ $m->unit_id }}</strong><x-pma :machine="$m" /> <span class="muted">{{ $m->model }}{{ $m->ownership === 'cross_rent' ? ' · cross rent' : '' }}</span></div>
+              <div><strong>{{ $m->unit_id }}</strong><x-pma :machine="$m" /> <span class="muted">{{ $m->model }}{{ $m->category ? ' · '.$m->category : '' }}{{ $m->ownership === 'cross_rent' ? ' · cross rent' : '' }}</span></div>
               @if ($r->note)<small class="muted">{{ $r->note }}</small>@endif
               @foreach ($r->jobs as $j)
                 <small><a class="link-inline" href="{{ route('rental.show', $j) }}">{{ $j->number() }}</a> · {{ $j->client->name ?? '–' }} · {{ $j->start_date->format('j M') }} – {{ $j->end_date->format('j M Y') }}</small>
@@ -81,7 +86,7 @@
             </div>
           </div>
         @empty
-          <p class="muted">No machines{{ $model ? ' of model '.$model : '' }}.</p>
+          <p class="muted">No machines{{ $category ? ' in '.$category : '' }}{{ $model ? ' of model '.$model : '' }}{{ $unit ? ' with ID '.$unit : '' }}.</p>
         @endforelse
       </div>
     @endif

@@ -18,6 +18,33 @@ class Machine extends Model
         return ['hidden' => 'boolean', 'in_fleet' => 'boolean', 'current_hourmeter' => 'float', 'pma_expiry' => 'date', 'own_date' => 'date', 'pma_renewal_submitted' => 'date'];
     }
 
+    /** Nominal platform heights in feet offered for the machine category (zul 23 Dec; 30 is in the example list). */
+    public const HEIGHTS = [19, 20, 26, 30, 32, 40, 45, 60, 65, 80, 85, 100, 120, 130];
+
+    public const BOOM_STYLES = ['telescopic' => 'Telescopic', 'articulating' => 'Articulating'];
+
+    public const POWERS = ['electric' => 'Electric', 'diesel' => 'Diesel'];
+
+    /** The stored category always follows the fields it is made from. */
+    protected static function booted(): void
+    {
+        static::saving(function (Machine $m) {
+            if ($m->isDirty(['machine_type', 'boom_style', 'power', 'platform_height'])) {
+                $m->category = self::categoryName($m->machine_type, $m->boom_style, $m->power, $m->platform_height);
+            }
+        });
+    }
+
+    /** E.g. ScissorElectric19, ArticulatingDiesel60, AWPElectric30; null until every part is known. */
+    public static function categoryName(?string $type, ?string $boomStyle, ?string $power, int|string|null $height): ?string
+    {
+        $kind = match ($type) {
+            'scissor_lift' => 'Scissor', 'awp' => 'AWP', 'boom_lift' => self::BOOM_STYLES[$boomStyle] ?? null, default => null,
+        };
+
+        return $kind && isset(self::POWERS[$power]) && $height ? $kind.self::POWERS[$power].(int) $height : null;
+    }
+
     /** Last quarterly PM, next due date and whether it is overdue (view machine_service_due). */
     public function serviceDue(): HasOne
     {

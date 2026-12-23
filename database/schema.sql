@@ -102,6 +102,10 @@ CREATE TABLE machines (
   serial_no        VARCHAR(255),
   machine_type     ENUM('boom_lift','scissor_lift','awp','other') NOT NULL DEFAULT 'other',
   boom_type        VARCHAR(255),                      -- IC / DC
+  boom_style       ENUM('telescopic','articulating'), -- boom lifts only (update-66)
+  power            ENUM('electric','diesel'),         -- prime mover (update-66)
+  platform_height  SMALLINT UNSIGNED,                 -- nominal platform height in feet (update-66)
+  category         VARCHAR(60),                       -- e.g. ScissorElectric19, set by the app from the four fields above (update-66)
   ownership        ENUM('own_fleet','cross_rent') NOT NULL DEFAULT 'own_fleet',
   depot_id         BIGINT UNSIGNED,
   engine_model     VARCHAR(255),
@@ -121,6 +125,7 @@ CREATE TABLE machines (
   current_hourmeter DECIMAL(10,1),                   -- latest reading from any report or movement
   glide_row_id     VARCHAR(64) UNIQUE,
   created_at       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY machines_category (category),
   FOREIGN KEY (depot_id) REFERENCES depots (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 

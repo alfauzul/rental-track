@@ -38,10 +38,11 @@ class ScheduleController extends Controller
     }
 
     /** One row per machine: its rentals in the window, open workshop task, PM due date. */
-    public static function rows(CarbonImmutable $from, CarbonImmutable $to, ?string $model, ?string $type = null, ?string $q = null, bool $free = false, ?string $owner = null)
+    public static function rows(CarbonImmutable $from, CarbonImmutable $to, ?string $model, ?string $type = null, ?string $q = null, bool $free = false, ?string $owner = null, ?string $category = null)
     {
         $machines = Machine::rentable()->with('serviceDue')
             ->when($model, fn ($w) => $w->where('model', $model))
+            ->when($category, fn ($w) => $w->where('category', $category))
             ->when($owner, fn ($w) => $w->where('ownership', $owner))
             ->when($type, fn ($w) => $w->where('machine_type', $type))
             ->when($q, fn ($w) => $w->where('unit_id', 'like', '%'.$q.'%'))

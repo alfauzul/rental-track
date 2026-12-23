@@ -25,7 +25,7 @@ class FleetController extends Controller
     public const DOCS = ['pma_certificate_url' => 'PMA certificate', 'operator_manual_url' => 'Operator manual',
         'parts_manual_url' => 'Parts manual', 'service_manual_url' => 'Service manual'];
 
-    private const SORT = ['unit', 'model', 'type', 'owner', 'status', 'hours', 'pma', 'pm'];
+    private const SORT = ['unit', 'model', 'category', 'type', 'owner', 'status', 'hours', 'pma', 'pm'];
 
     public function index(Request $request)
     {
@@ -34,6 +34,7 @@ class FleetController extends Controller
         // Own fleet by default (zul 17 Dec); the toggle switches to cross rent. Counts follow the toggle.
         $owner = Availability::owner($request->query('owner'));
         $model = trim((string) $request->query('model', '')) ?: null;
+        $category = trim((string) $request->query('category', '')) ?: null; // 'none' = not set yet
         $q = trim((string) $request->query('q', '')) ?: null;
         $today = CarbonImmutable::today();
 
@@ -48,7 +49,8 @@ class FleetController extends Controller
             ->when(! in_array($tab, ['all', 'inactive'], true), fn ($c) => $c->where('state', $tab))
             ->when($type, fn ($c) => $c->filter(fn ($r) => $r->machine->machine_type === $type))
             ->when($model, fn ($c) => $c->filter(fn ($r) => $r->machine->model === $model))
-            ->when($q, fn ($c) => $c->filter(fn ($r) => stripos($r->machine->unit_id.' '.$r->machine->model.' '.$r->machine->serial_no.' '.$r->machine->pma_no, $q) !== false));
+            ->when($category, fn ($c) => $c->filter(fn ($r) => $r->machine->category === ($category === 'none' ? null : $category)))
+            ->when($q, fn ($c) => $c->filter(fn ($r) => stripos($r->machine->unit_id.' '.$r->machine->model.' '.$r->machine->category.' '.$r->machine->serial_no.' '.$r->machine->pma_no, $q) !== false));
 
         $sort = in_array($request->query('sort'), self::SORT, true) ? $request->query('sort') : null;
         if ($sort) {
@@ -56,6 +58,8 @@ class FleetController extends Controller
             $key = fn ($r) => match ($sort) {
                 'unit' => strtolower($r->machine->unit_id),
                 'model' => strtolower((string) $r->machine->model),
+                // Natural order (19 before 100); machines without a category last.
+                'category' => $r->machine->category ? preg_replace_callback('/\d+$/', fn ($d) => str_pad($d[0], 4, '0', STR_PAD_LEFT), $r->machine->category) : '~',
                 'type' => $r->machine->machine_type,
                 'owner' => $r->machine->ownership,
                 'status' => $order[$r->state] ?? 9,
@@ -67,8 +71,8 @@ class FleetController extends Controller
         }
 
         return view('fleet.index', [
-            'rows' => $rows->values(), 'tab' => $tab, 'counts' => $counts, 'type' => $type, 'owner' => $owner, 'model' => $model, 'q' => $q,
-            'models' => Availability::models(),
+            'rows' => $rows->values(), 'tab' => $tab, 'counts' => $counts, 'type' => $type, 'owner' => $owner, 'model' => $model, 'category' => $category, 'q' => $q,
+            'models' => Availability::models(), 'categories' => Availability::categories(),
         ]);
     }
 
@@ -123,7 +127,16 @@ class FleetController extends Controller
 
     private function validated(Request $request, ?Machine $machine): array
     {
+        if ($request->input('platform_height') === 'other') {
+            $request->merge(['platform_height' => $request->input('platform_height_other')]);
+        }
+        // The category is made from type, boom style, power and height: none of them, or all of them.
+        $boom = $request->input('machine_type') === 'boom_lift';
+        $categorised = $request->input('machine_type') !== 'other' && ($request->filled('power') || $request->filled('platform_height') || ($boom && $request->filled('boom_style')));
         $data = $request->validate([
+            'boom_style' => [Rule::requiredIf($categorised && $boom), 'nullable', Rule::in(array_keys(Machine::BOOM_STYLES))],
+            'power' => [Rule::requiredIf($categorised), 'nullable', Rule::in(array_keys(Machine::POWERS))],
+            'platform_height' => [Rule::requiredIf($categorised), 'nullable', 'integer', 'min:10', 'max:250'],
             'unit_id' => ['required', 'string', 'max:190', Rule::unique('machines', 'unit_id')->ignore($machine?->id)],
             'model' => ['nullable', 'string', 'max:255'],
             'serial_no' => ['nullable', 'string', 'max:255'],
@@ -147,12 +160,20 @@ class FleetController extends Controller
             ...collect(self::DOCS)->keys()->mapWithKeys(fn ($f) => [$f.'_file' => ['nullable', 'file', 'max:51200',
                 'mimes:pdf,jpg,jpeg,png,doc,docx,xls,xlsx']])->all(),
             'active' => ['required', 'boolean'],
-        ], ['unit_id.unique' => 'Another machine already has this ID.', '*.url' => 'This must be a web link (https://...).',
+        ], ['unit_id.unique' => 'Another machine already has this ID.',
+            'boom_style.required' => 'Pick telescopic or articulating to complete the category.', 'power.required' => 'Pick electric or diesel to complete the category.',
+            'platform_height.required' => 'Pick the platform height to complete the category.', 'platform_height.*' => 'Enter the height in feet, 10 to 250.', '*.url' => 'This must be a web link (https://...).',
             '*_file.max' => 'The file is too big (50 MB at most).', '*_file.mimes' => 'Upload a PDF, picture, Word or Excel file.']);
         foreach (array_keys(self::DOCS) as $f) {
             unset($data[$f.'_file']);
         }
         $data['unit_id'] = trim($data['unit_id']);
+        if (! $boom) {
+            $data['boom_style'] = null;
+        }
+        if ($data['machine_type'] === 'other') {
+            $data['power'] = $data['platform_height'] = null;
+        }
         $data['in_fleet'] = $request->boolean('in_fleet');
         $data['hidden'] = ! $request->boolean('active');
         unset($data['active']);
@@ -194,6 +215,7 @@ class FleetController extends Controller
     {
         return [
             'depots' => DB::table('depots')->orderBy('name')->get(),
+            'heights' => collect(Machine::HEIGHTS)->merge(Machine::whereNotNull('platform_height')->distinct()->pluck('platform_height')),
             'models' => Machine::whereNotNull('model')->distinct()->orderBy('model')->pluck('model'),
         ];
     }
