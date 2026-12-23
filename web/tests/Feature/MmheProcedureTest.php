@@ -62,7 +62,7 @@ class MmheProcedureTest extends TestCase
         $this->get("/mmhe/{$j->id}")->assertNotFound();
     }
 
-    public function test_page_groups_by_project_and_keeps_ended_jobs_until_done_and_invoiced(): void
+    public function test_page_lists_jobs_and_keeps_ended_jobs_until_done_and_invoiced(): void
     {
         $p = 'PROJ '.uniqid();
         $a = $this->job(['mmhe_project' => $p]);
@@ -72,9 +72,10 @@ class MmheProcedureTest extends TestCase
         MmhePaperwork::create($done + ['job_id' => $b->id]);
         $this->line($b);
 
-        $r = $this->actingAs($this->person('accounts'))->get('/mmhe?q='.urlencode($p))->assertOk()
-            ->assertSee($a->machine->unit_id)->assertSee($b->machine->unit_id)->assertSee('To issue invoice')->assertDontSee($gone->machine->unit_id);
-        $this->assertSame(1, substr_count($r->getContent(), 'mmhe-group'));
+        $this->actingAs($this->person('accounts'))->get('/mmhe?q='.urlencode($p))->assertOk()
+            ->assertSee($a->machine->unit_id)->assertSee($b->machine->unit_id)->assertSee('bar waiting')->assertSee('5 of 5 steps')->assertSee('0 of 5 steps')->assertDontSee($gone->machine->unit_id);
+        $this->get('/mmhe?sort=steps&dir=desc&q='.urlencode($p))->assertSeeInOrder([$b->machine->unit_id, $a->machine->unit_id]);
+        $this->get('/mmhe?sort=steps&dir=asc&q='.urlencode($p))->assertSeeInOrder([$a->machine->unit_id, $b->machine->unit_id]);
 
         // Every line of the job, the ones the billing rules added included.
         BillingLine::where('job_id', $b->id)->update(['invoiced' => true, 'invoice_no' => 'X1', 'invoice_date' => today(), 'invoiced_amount' => 3000]);
@@ -117,8 +118,8 @@ class MmheProcedureTest extends TestCase
         $this->actingAs($this->person('service'))->put($url, $all)->assertForbidden();
     }
 
-    /** zul 23 Dec (update-75): no invoice before the steps are done; the 100% ring is orange until it is issued. */
-    public function test_invoice_waits_for_the_steps_and_ring_turns_green_once_issued(): void
+    /** zul 23 Dec (update-75): no invoice before the steps are done; the full bar is orange until it is issued. */
+    public function test_invoice_waits_for_the_steps_and_bar_turns_green_once_issued(): void
     {
         $j = $this->job(['start_date' => today()->addDays(3), 'end_date' => today()->addDays(9)]); // Upcoming: only the line made here.
         $l = $this->line($j);
@@ -130,12 +131,12 @@ class MmheProcedureTest extends TestCase
         $this->assertFalse((bool) $l->refresh()->invoiced);
 
         MmhePaperwork::create(array_fill_keys(array_keys(MmhePaperwork::STEPS), true) + ['job_id' => $j->id]);
-        $this->get("/mmhe/{$j->id}")->assertSee('ring-fill waiting')->assertSee('To issue invoice');
+        $this->get("/mmhe/{$j->id}")->assertSee('bar waiting')->assertSee('To issue invoice');
         $this->get("/accounts/{$l->id}")->assertDontSee($msg);
         $this->get("/accounts/{$l->id}/edit")->assertOk();
         $this->post("/accounts/{$l->id}/invoice", $post)->assertSessionHasNoErrors();
         $this->assertTrue((bool) $l->refresh()->invoiced);
-        $this->get("/mmhe/{$j->id}")->assertSee('ring-fill full')->assertDontSee('To issue invoice')->assertSee('View invoice');
+        $this->get("/mmhe/{$j->id}")->assertSee('bar full')->assertDontSee('To issue invoice')->assertSee('View invoice');
 
         // An invoice already issued stays editable even if a step is unticked later, and other jobs are not affected.
         MmhePaperwork::where('job_id', $j->id)->update(['cpc_submitted' => false]);

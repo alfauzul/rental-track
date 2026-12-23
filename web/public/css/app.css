@@ -968,25 +968,37 @@ button.sort-h { padding: 0; border: 0; background: none; font: inherit; cursor: 
 .epass-two { display: grid; gap: 12px; }
 .epass-two > * { min-width: 0; }
 @media (min-width: 1280px) { .epass-two { grid-template-columns: 1fr 1fr; align-items: start; } }
-/* MMHE: tag and project on a rental job, project groups, steps, and the All / Non-MMHE / MMHE switch on Invoices (update-74) */
+/* MMHE: tag and project on a rental job, step bar, steps, and the All / Non-MMHE / MMHE switch on Invoices (update-74) */
 .chip.teal { background: #dff3f1; color: #0b5f58; }
 [data-theme="dark"] .chip.teal { background: #12332f; color: #86dcd2; }
 table.jobs .client .project { color: var(--muted); }
 #mmhe-project[hidden], .mmhe-steps .field[hidden] { display: none; }
 #dlg-mmhe .form { display: grid; gap: 14px; }
-.ring { flex-shrink: 0; }
-.ring circle { fill: none; stroke-width: 4; }
-.ring .ring-back { stroke: var(--line); }
-.ring .ring-fill { stroke: var(--brand); }
-.ring .ring-fill.full { stroke: #2e8b4e; }
-.ring .ring-fill.waiting { stroke: #f08c00; }
-.ring text { font-size: 9px; font-weight: 600; fill: var(--ink); }
-.mmhe-group { gap: 4px; }
-.mmhe-row { justify-content: flex-start; gap: 14px; color: var(--ink); text-decoration: none; }
+.step-bar { min-width: 0; font-size: 13px; font-weight: 600; }
+.step-bar .bar { height: 7px; margin-top: 6px; border-radius: 4px; background: var(--line); overflow: hidden; }
+.step-bar .bar i { display: block; height: 100%; border-radius: 4px; background: var(--brand); }
+.step-bar .bar.waiting i { background: #f08c00; }
+.step-bar .bar.full i { background: #2e8b4e; }
+.mmhe-table .step-bar { max-width: 220px; }
+.mmhe-top .step-bar { flex-basis: 100%; }
+@media (min-width: 761px) { .mmhe-table th:last-child { width: 26%; } .mmhe-table .period { white-space: nowrap; } }
+@media (max-width: 760px) {
+  /* All four columns fit the phone: fixed widths, headers and dates may wrap. */
+  table.mmhe-table { table-layout: fixed; }
+  table.mmhe-table th, table.mmhe-table td { padding: 10px 6px; }
+  .mmhe-table th:nth-child(1) { width: 25%; }
+  .mmhe-table th:nth-child(2) { width: 29%; }
+  .mmhe-table th:nth-child(3) { width: 22%; }
+  .mmhe-table th { vertical-align: bottom; }
+  table.jobs.mmhe-table th .sort-h { white-space: normal; }
+  .mmhe-table .period span { white-space: nowrap; }
+  .mmhe-table td { overflow-wrap: anywhere; }
+  .mmhe-table .step-bar { font-size: 12px; }
+  .mmhe-table .period { font-size: 13px; }
+}
 .mmhe-main { flex: 1; min-width: 0; }
 .mmhe-main small { display: block; margin-top: 2px; font-size: 13px; color: var(--muted); }
 .mmhe-main h2 { margin: 6px 0 0; font-size: 18px; }
-.mmhe-go { color: var(--muted); font-size: 22px; }
 .mmhe-top { flex-direction: row; align-items: center; flex-wrap: wrap; }
 .mmhe-invoice { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
 .mmhe-steps { list-style: none; margin: 0; padding: 0; }

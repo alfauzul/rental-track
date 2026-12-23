@@ -107,7 +107,7 @@
         <label class="field">MMHE Project Name
           <input name="mmhe_project" value="{{ $v('mmhe_project') }}" list="mmhe-projects" maxlength="255" autocomplete="off" placeholder="e.g. LNG LAKOJA">
           @error('mmhe_project')<small class="err">{{ $message }}</small>@enderror
-          <small class="hint">Pick the same name for machines on the same project; the MMHE page groups them by it.</small>
+          <small class="hint">Use the same name for machines on the same project, so they are easy to find on the MMHE page.</small>
         </label>
         <datalist id="mmhe-projects">@foreach ($mmheProjects as $p)<option value="{{ $p }}">@endforeach</datalist>
       </div>

@@ -9,7 +9,6 @@
   <div class="section lift">
     <x-flash />
     <div class="panel mmhe-top">
-      <x-ring :percent="$steps->percent()" :size="84" :waiting="$toInvoice" />
       <div class="mmhe-main">
         <span class="chip {{ $done ? 'green' : 'orange' }}">{{ $done ? 'Completed' : 'Not completed' }}</span>
         <h2>{{ $job->mmhe_project ?: 'No project name' }}</h2>
@@ -21,6 +20,7 @@
       @elseif ($done && $toInvoice)
         <p class="notice mmhe-invoice">All steps are done. Accounts can issue the invoice.</p>
       @endif
+      <x-step-bar :steps="$steps" :waiting="$toInvoice" />
     </div>
 
     <form method="post" action="{{ route('mmhe.update', $job) }}" class="panel form" id="mmhe-form">

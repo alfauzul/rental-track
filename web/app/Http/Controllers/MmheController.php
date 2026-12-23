@@ -11,7 +11,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
-/** Rental jobs tagged MMHE, grouped by project, and the paperwork steps each must finish before its invoice (update-74). */
+/** Rental jobs tagged MMHE and the paperwork steps each must finish before its invoice (update-74). */
 class MmheController extends Controller
 {
     public const TABS = ['open' => 'In progress', 'completed' => 'Completed'];
@@ -39,10 +39,25 @@ class MmheController extends Controller
         }
         $lists = $jobs->groupBy(fn ($j) => $j->mmheSteps()->complete() && ! $toInvoice->has($j->id) ? 'completed' : 'open');
         $counts = collect(self::TABS)->map(fn ($l, $k) => $lists->get($k)?->count() ?? 0);
-        // Same project typed in capitals or not is one group; groups follow their newest job.
-        $groups = $lists->get($tab, collect())->groupBy(fn ($j) => Str::upper(trim((string) $j->mmhe_project)) ?: 'No project name');
+        $jobs = $lists->get($tab, collect());
+        // Newest rental first, until a column header is clicked. Client sorts by client, then project.
+        $by = self::sorts()[(string) $request->query('sort')] ?? null;
+        if ($by) {
+            $jobs = $jobs->sortBy($by, SORT_NATURAL | SORT_FLAG_CASE, $request->query('dir') === 'desc');
+        }
 
-        return view('mmhe.index', compact('tab', 'q', 'counts', 'groups', 'toInvoice'));
+        return view('mmhe.index', compact('tab', 'q', 'counts', 'jobs', 'toInvoice'));
+    }
+
+    /** @return array<string, \Closure> sortable columns of the list */
+    private static function sorts(): array
+    {
+        return [
+            'unit' => fn ($j) => (string) $j->machine?->unit_id,
+            'client' => fn ($j) => $j->client?->name.' '.$j->mmhe_project,
+            'period' => fn ($j) => $j->start_date->toDateString(),
+            'steps' => fn ($j) => (string) $j->mmheSteps()->doneCount(),
+        ];
     }
 
     public function show(Request $request, RentalJob $job)
