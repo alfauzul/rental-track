@@ -148,17 +148,27 @@
           </div>
         </div>
         @foreach (['model' => ['Model', $a['models']], 'category' => ['Category', $a['categories']]] as $by => [$label, $groups])
+          @php
+            $cols = ['name' => $label, 'units' => 'Units', 'util' => 'Utilization', 'firmed' => 'Firmed (RM)', 'dollar' => 'Dollar util.'];
+            // Place of each name in the A to Z list (models) or the usual category order.
+            $place = collect($groups)->pluck('name')->sortBy(fn ($n) => $by === 'category' ? \App\Models\Machine::categoryOrder($n) : strtolower($n), SORT_REGULAR)->values()->flip();
+          @endphp
           <div class="table-wrap flat" data-table="{{ $by }}" @if ($by !== 'model') hidden @endif>
             <table class="jobs">
-              <thead><tr><th>{{ $label }}</th><th class="num">Units</th><th class="num">Utilization</th><th class="num">Firmed (RM)</th><th class="num wide">Dollar util.</th></tr></thead>
+              <thead><tr>
+                @foreach ($cols as $key => $text)
+                  <th data-col="{{ $key }}" @class(['num' => $key !== 'name', 'wide' => $key === 'dollar', 'sorted' => $key === 'firmed']) @if ($key === 'firmed') aria-sort="descending" @endif><button type="button" class="sort-h">{{ $text }}<span class="sort-arrows" aria-hidden="true"><i class="up"></i><i @class(['down', 'on' => $key === 'firmed'])></i></span></button></th>
+                @endforeach
+              </tr></thead>
               <tbody>
                 @foreach (collect($groups)->sortByDesc('firmed') as $m)
-                  <tr>
+                  @php $util = $m['available'] ? $m['rented'] / $m['available'] : null; $dollar = $m['potential'] ? $m['rated_firmed'] / $m['potential'] : null; @endphp
+                  <tr data-name="{{ $place[$m['name']] }}" data-units="{{ $m['units'] }}" data-util="{{ $util }}" data-firmed="{{ $m['firmed'] }}" data-dollar="{{ $dollar }}">
                     <td @class(['nowrap' => $by === 'model'])>{!! $by === 'model' ? e($m['name']) : preg_replace('/(?=Electric|Diesel)/', '<wbr>', e($m['name'])) !!}@if ($m['no_rate'])<small class="due-text">{{ $m['no_rate'] === $m['units'] ? 'no End User rate' : $m['no_rate'].' of '.$m['units'].' without End User rate' }}</small>@endif</td>
                     <td class="num">{{ $m['units'] }}</td>
-                    <td class="num">{{ $pct($m['available'] ? $m['rented'] / $m['available'] : null) }}</td>
+                    <td class="num">{{ $pct($util) }}</td>
                     <td class="num">{{ number_format($m['firmed'], 0) }}</td>
-                    <td class="num wide">{{ $pct($m['potential'] ? $m['rated_firmed'] / $m['potential'] : null) }}</td>
+                    <td class="num wide">{{ $pct($dollar) }}</td>
                   </tr>
                 @endforeach
               </tbody>
@@ -173,7 +183,23 @@
               box.querySelectorAll('[data-by]').forEach((b) => { b.classList.toggle('on', b.dataset.by === by); b.setAttribute('aria-pressed', b.dataset.by === by); });
               box.querySelectorAll('[data-table]').forEach((t) => { t.hidden = t.dataset.table !== by; });
             };
+            // Click a header: low to high, click again: high to low. Both tables follow; rows without a figure stay last.
+            const sort = (col, dir) => {
+              box.querySelectorAll('th[data-col]').forEach((th) => {
+                const on = th.dataset.col === col;
+                th.classList.toggle('sorted', on);
+                on ? th.setAttribute('aria-sort', dir > 0 ? 'ascending' : 'descending') : th.removeAttribute('aria-sort');
+                th.querySelector('.up').classList.toggle('on', on && dir > 0);
+                th.querySelector('.down').classList.toggle('on', on && dir < 0);
+              });
+              box.querySelectorAll('tbody').forEach((body) => {
+                const val = (tr) => tr.dataset[col];
+                body.append(...[...body.rows].sort((x, y) => (val(x) === '') - (val(y) === '') || dir * (val(x) - val(y)) || x.dataset.name - y.dataset.name));
+              });
+            };
             box.addEventListener('click', (e) => {
+              const th = e.target.closest('.sort-h')?.closest('th');
+              if (th) return sort(th.dataset.col, th.getAttribute('aria-sort') === 'ascending' ? -1 : 1);
               const b = e.target.closest('[data-by]');
               if (!b) return;
               show(b.dataset.by);

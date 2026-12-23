@@ -75,6 +75,6 @@ class AnalysisTest extends TestCase
         $this->assertSame(1, $cats['No category']['units']);
 
         $this->actingAs($this->person('admin'))->get('/analysis')->assertOk()->assertSee('data-by="category"', false)
-            ->assertSee('Scissor<wbr>Electric32', false)->assertSee('1 of 2 without End User rate');
+            ->assertSee('data-col="dollar"', false)->assertSee('Scissor<wbr>Electric32', false)->assertSee('1 of 2 without End User rate');
     }
 }

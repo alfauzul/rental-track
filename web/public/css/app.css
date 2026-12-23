@@ -948,3 +948,12 @@ input[name=category_new][hidden] { display: none; }
 .view-toggle button.on { background: var(--brand); color: #fff; }
 .an-head .view-toggle { margin: 0; }
 .table-wrap[hidden] { display: none; }
+/* Sort headers that sort on the page itself (Analysis utilization, update-70) */
+button.sort-h { padding: 0; border: 0; background: none; font: inherit; cursor: pointer; }
+#util-by table.jobs th, #util-by table.jobs td { padding: 10px 8px; }
+@media (max-width: 760px) {
+  #util-by table.jobs th, #util-by table.jobs td { padding: 10px 6px; }
+  #util-by th { vertical-align: bottom; }
+  #util-by th .sort-h { white-space: normal; text-align: inherit; flex-direction: column; align-items: flex-start; gap: 5px; }
+  #util-by th.num .sort-h { align-items: flex-end; }
+}
