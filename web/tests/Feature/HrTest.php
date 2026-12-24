@@ -406,4 +406,96 @@ class HrTest extends TestCase
     {
         $this->app->instance('request', \Illuminate\Http\Request::create('/'));
     }
+
+    public function test_settings_page_shows_each_person_their_own_sections(): void
+    {
+        $admin = $this->person('Ad Min', 'staff', null, 'admin');
+        $this->get('/login');
+        // An admin without HR Admin Edit: no work time or activity types.
+        $this->actingAs($admin)->get('/settings')->assertRedirect('/settings/accounts');
+        $this->get('/settings/accounts')->assertOk()->assertSee('settings/access')->assertSee('settings/drive')->assertDontSee('settings/work-time');
+        $this->get('/settings/work-time')->assertForbidden();
+        $this->get('/services')->assertSee('>Settings</h2>', false);
+        $this->get('/profile')->assertSee(route('settings').'"', false);
+
+        // An HR admin who is not an admin: only those two.
+        $this->actingAs($this->hr)->get('/settings')->assertRedirect('/settings/work-time');
+        $this->get('/settings/work-time')->assertOk()->assertSee('data-page="work"', false)->assertDontSee('settings/access');
+        $this->get('/settings/activity-types')->assertOk()->assertSee('data-page="opts"', false);
+        foreach (['accounts', 'access', 'drive'] as $p) {
+            $this->get("/settings/$p")->assertForbidden();
+        }
+        $this->post('/settings/access', ['role' => 'service'])->assertForbidden();
+
+        // Everyone else: no Settings at all.
+        $this->actingAs($this->worker)->get('/settings')->assertForbidden();
+        $this->get('/settings/activity-types')->assertForbidden();
+        $this->get('/services')->assertDontSee('>Settings</h2>', false);
+        $this->get('/profile')->assertDontSee(route('settings').'"', false);
+    }
+
+    public function test_role_default_changes_reach_only_people_on_the_default(): void
+    {
+        $admin = $this->person('Ad Min', 'staff', null, 'admin');
+        DB::table('staff_access')->insert(['staff_id' => $this->other->id, 'module' => 'accounts', 'level' => 'view']);
+        $levels = fn (Staff $s) => \App\Support\Access::levelsFor($s->fresh());
+        $was = $levels($this->other);
+        $new = array_diff_key(\App\Support\Access::roleDefaults()['service'], ['hr_admin' => 1]);
+        $new['rental'] = 'none';
+        $this->get('/login');
+        $this->actingAs($admin)->get('/settings/access?role=service')->assertOk()->assertDontSee('m[hr_admin]', false);
+        $this->post('/settings/access', ['role' => 'service', 'm' => ['rental' => 'none']])->assertSessionHasErrors();
+        $this->post('/settings/access', ['role' => 'service', 'm' => $new + ['hr_admin' => 'edit']])->assertSessionHas('status');
+        $this->assertSame('none', $levels($this->worker)['rental']);
+        $this->assertSame('none', $levels($this->worker)['hr_admin']);
+        $this->assertEquals($was, $levels($this->other));
+        $this->assertSame('Service. Rental jobs: view to none', DB::table('hr_audit_log')->orderByDesc('id')->value('detail'));
+    }
+
+    public function test_staff_are_added_and_given_access_in_hr_admin(): void
+    {
+        $admin = $this->person('Ad Min', 'admin', null, 'admin');
+        $levels = fn (int $id) => \App\Support\Access::levelsFor(Staff::find($id));
+        $hr = ['role' => 'staff', 'work_type' => 'office', 'short_name' => 'Nina', 'supervisor_id' => $this->boss->id, 'in_hr' => 1, 'needs_timesheet' => 1];
+        $new = $hr + ['id' => 0, 'name' => 'Nina New', 'email' => ' Nina.New@Equip-Inc.com', 'phone' => '012', 'active' => 1, 'app_role' => 'sales', 'access' => 'default', 'm' => ['hr_admin' => 'none', 'rental' => 'none']];
+
+        $this->send($this->hr, 'user_save', $new)->assertForbidden(); // Edit on HR Admin alone does not hand out accounts
+        $n = Staff::count();
+        $this->send($admin, 'user_save', ['email' => 'nope'] + $new)->assertStatus(422);
+        $this->send($admin, 'user_save', ['app_role' => 'boss'] + $new)->assertStatus(422);
+        $this->send($admin, 'user_save', ['email' => $this->worker->email] + $new)->assertStatus(422)->assertJsonPath('error', 'Someone on the team already uses this email.');
+        $this->send($admin, 'user_save', ['work_type' => 'nope'] + $new)->assertStatus(422); // fails after the account step: nothing is left behind
+        $this->assertSame($n, Staff::count());
+
+        $id = $this->send($admin, 'user_save', $new)->assertOk()->json('id');
+        $p = Staff::find($id);
+        $this->assertSame(['Nina New', 'nina.new@equip-inc.com', 'sales', 'Boss'], [$p->name, $p->email, $p->role, $p->supervisor]);
+        $this->assertSame(\App\Support\Access::roleDefaults()['sales'], $levels($id)); // "default" ignores single levels
+        $row = fn (Staff $as) => collect($this->read($as, 'users_list')->json())->firstWhere('id', $id);
+        $this->assertSame([false, 'sales', $this->boss->id], [$row($admin)['custom'], $row($admin)['app_role'], $row($admin)['supervisor_id']]);
+        $this->assertArrayNotHasKey('levels', $row($this->hr));
+
+        // Custom, then back to the default.
+        $own = ['rental' => 'view', 'move' => 'none', 'service' => 'none', 'accounts' => 'edit', 'back_charge' => 'none', 'master' => 'none', 'reports' => 'none', 'hr_admin' => 'view'];
+        $this->send($admin, 'user_save', ['id' => $id, 'access' => 'custom', 'm' => $own] + $new)->assertOk();
+        $this->assertEquals($own, $levels($id));
+        $this->assertTrue($row($admin)['custom']);
+        $this->send($admin, 'user_save', ['id' => $id, 'access' => 'custom', 'm' => ['rental' => 'view']] + $new)->assertStatus(422);
+        $this->send($admin, 'user_save', ['id' => $id] + $new)->assertOk();
+        $this->assertSame(\App\Support\Access::roleDefaults()['sales'], $levels($id));
+
+        // HR admins keep the HR details, and cannot slip account changes in.
+        $this->send($this->hr, 'user_save', ['id' => $id, 'short_name' => 'Nin'] + $hr)->assertOk();
+        $this->send($this->hr, 'user_save', ['id' => $id, 'app_role' => 'admin'] + $hr)->assertForbidden();
+        $this->send($this->hr, 'user_save', ['id' => $admin->id, 'email' => 'mine@x.com'] + $hr)->assertForbidden();
+        $this->assertSame('sales', $p->fresh()->role);
+
+        // Admins cannot lock themselves out.
+        $me = ['id' => $admin->id, 'name' => $admin->name, 'email' => $admin->email, 'supervisor_id' => '', 'm' => ['hr_admin' => 'edit']];
+        $this->send($admin, 'user_save', ['app_role' => 'admin', 'active' => 0] + $me + $new)->assertStatus(422);
+        $this->send($admin, 'user_save', ['app_role' => 'sales'] + $me + $new)->assertStatus(422);
+        $this->assertSame('admin', $admin->fresh()->role);
+        $this->actingAs($this->hr)->get('/hr/admin')->assertDontSee('data-access', false);
+        $this->actingAs($admin)->get('/hr/admin')->assertSee('data-access', false);
+    }
 }

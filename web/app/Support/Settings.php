@@ -2,6 +2,8 @@
 
 namespace App\Support;
 
+use App\Hr\Hr;
+use App\Models\Staff;
 use Illuminate\Support\Facades\DB;
 
 /** Admin settings kept in the app_settings table (name => text value). */
@@ -9,6 +11,17 @@ class Settings
 {
     /** @var array<string, ?string>|null */
     private static ?array $cache = null;
+
+    /**
+     * The sections of the Settings page this person may open (update-82). Work time and activity types belong to HR,
+     * so they need Edit on HR Admin; the rest needs the Admin role. @return array<string, string> route => label
+     */
+    public static function pages(Staff $staff): array
+    {
+        return ($staff->isAdmin() ? ['settings.accounts' => 'Account settings', 'settings.access' => 'Access level'] : [])
+            + (Hr::isAdmin($staff) ? ['settings.work' => 'Work time', 'settings.activities' => 'Activity types'] : [])
+            + ($staff->isAdmin() ? ['settings.drive' => 'Google Drive'] : []);
+    }
 
     public static function get(string $name, ?string $default = null): ?string
     {

@@ -16,7 +16,7 @@ use Illuminate\Support\Facades\Mail;
  *
  * Everyone signs in with their Rental Track account. hr_profiles adds what HR needs (HR role, supervisor,
  * work time, join date). HR admins are the people with Edit on the HR Admin access level (update-81, set in
- * Team access); view hr_people gives them role 'admin'. No role has it by default, not even Rental Track
+ * HR Admin > Staff or Team access); view hr_people gives them role 'admin'. No role has it by default, not even Rental Track
  * admins, because HR admins see everyone's leave and medical records.
  */
 class Hr
@@ -26,11 +26,11 @@ class Hr
 
     public const OPTION_KINDS = ['activity', 'site', 'owner'];
 
-    /** The HR Admin tabs (as in hr.js), in order. */
-    public const ADMIN_TABS = ['staff', 'work', 'opts', 'sum', 'rep', 'end', 'mail', 'audit'];
+    /** The HR Admin tabs (as in hr.js), in order. Work time and Activity types are on the Settings page (update-82). */
+    public const ADMIN_TABS = ['staff', 'hol', 'sum', 'rep', 'end', 'mail', 'audit'];
 
     /** HR Admin tabs that people with View cannot open (zul, 23 Dec 2026). People with Edit open them all. */
-    public const EDIT_ONLY_TABS = ['staff', 'work', 'opts', 'mail'];
+    public const EDIT_ONLY_TABS = ['staff', 'hol', 'mail'];
 
     /** Leave years already worked out in this request. */
     private static array $years = [];
@@ -84,7 +84,7 @@ class Hr
 
     // ---- People ----------------------------------------------------------------------------------
 
-    /** Accounts added in Team access since the last look get an HR profile ("View only" ones start outside HR). */
+    /** Accounts added since the last look get an HR profile ("View only" ones start outside HR). */
     public static function syncPeople(): void
     {
         DB::statement("INSERT IGNORE INTO hr_profiles (staff_id, in_hr, work_type)

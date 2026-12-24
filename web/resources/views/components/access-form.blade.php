@@ -5,7 +5,7 @@
   <input type="hidden" name="role" value="{{ $person->role }}">
   <div>
     <h2 style="margin:0">Access level</h2>
-    <p class="muted" style="margin:4px 0 0">{{ $canEdit ? 'Pick a role to fill in the defaults, then adjust any module. HR Admin is not part of a role: set it yourself for each person.' : 'Only admins can change this.' }}</p>
+    <p class="muted" style="margin:4px 0 0">{{ $canEdit ? 'Pick a role to fill in its defaults (Settings > Access level), then adjust any module. HR Admin is not part of a role: set it yourself for each person.' : 'Only admins can change this.' }}</p>
   </div>
   @if (session('saved'))<p class="notice">Access saved.</p>@endif
   @if (session('notInHr'))<p class="notice warn">{{ $person->name }} is not in HR, so HR Admin does not show for them yet. An HR admin can tick "In HR" for them in HR Admin &gt; Staff.</p>@endif

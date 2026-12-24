@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Hr\Hr;
 use App\Hr\HrFiles;
 use App\Models\Staff;
+use App\Support\Access;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -25,7 +26,10 @@ class HrController extends Controller
         abort_if($page === 'ap' && ! Hr::isBoss($me), 403);
         abort_if($page === 'adm' && ! Hr::seesAdmin($me), 403);
 
-        return view('hr.page', ['page' => $page, 'title' => self::PAGES[$page], 'person' => Hr::person($me)]);
+        return view('hr.page', ['page' => $page, 'title' => self::PAGES[$page], 'person' => Hr::person($me),
+            // For the staff form: only admins add accounts and set access levels.
+            'access' => $page === 'adm' && $me->isAdmin() ? ['roles' => Access::ROLES, 'levels' => Access::LEVELS, 'defaults' => Access::roleDefaults(),
+                'modules' => array_map(fn ($m) => $m['name'], Access::roleModules())] : null]);
     }
 
     /** Profile photo: any HR member may see it (the calendar and lists show them). */

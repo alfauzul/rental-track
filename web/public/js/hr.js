@@ -1,6 +1,7 @@
 'use strict';
 /* The HR pages (update-64), taken over from the separate HR App. The server draws the frame (header, bottom bar)
-   and this file fills #hr-main; data comes from HrApiController. PAGES = the screens, SUB = the HR Admin tabs,
+   and this file fills #hr-main; data comes from HrApiController. PAGES = the screens, SUB = the HR Admin tabs (work and opts are
+   sections of the Settings page), ACC = roles and access levels for admins,
    A = what the buttons do (data-act). */
 (()=>{
 const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
@@ -28,7 +29,7 @@ const pn=(name,photo,cls='')=>`<span class="pn">${av(name,photo,cls)}<b>${esc(na
 const ini=s=>String(s).split(/\s+/).map(w=>w[0]).slice(0,2).join('').toUpperCase();
 const plural=(n,w)=>`${n} ${w}${n===1?'':'s'}`;
 const PAGES={},AFTER={};
-const root=$('#hr-main'),URLS=JSON.parse(root.dataset.urls),page=root.dataset.page;
+const root=$('#hr-main'),URLS=JSON.parse(root.dataset.urls),ACC=JSON.parse(root.dataset.access||'null'),page=root.dataset.page;
 let me;
 const st={late:{},tok:0,timer:0,week:monday(todayIso()),tsd:/^\d{4}-\d{2}-\d{2}$/.test(new URLSearchParams(location.search).get('d')||'')?new URLSearchParams(location.search).get('d'):todayIso(),ym:todayIso().slice(0,7),sel:todayIso(),calMine:false,rf:'all',apf:'all',at:'staff',
   sy:+todayIso().slice(0,4),sm:+todayIso().slice(5,7),suid:0,users:[],rep:[],edit:null,q:''};
@@ -63,7 +64,7 @@ function modal(title,body,submit,{label='Save',drawer=false,after,plain=false}={
 }
 
 /* ---------- shell ---------- */
-function paintMe(){const a=$('.hr-av');a.innerHTML=me.photo?`<img src="${esc(me.photo)}" alt="">`:esc(ini(me.name))}
+function paintMe(){const a=$('.hr-av');if(!a)return;a.innerHTML=me.photo?`<img src="${esc(me.photo)}" alt="">`:esc(ini(me.name))}
 async function start(){
   try{me=await api('me')}catch(x){root.innerHTML=`<p class="err">${esc(x.message)}</p><button class="btn" data-act="restart">Try again</button>`;return}
   paintMe();badge();render();
@@ -349,7 +350,7 @@ function decide(kind,id,dec){
 }
 
 /* ---------- Admin ---------- */
-const ADM=[['staff','Staff'],['work','Work time'],['opts','Activity types'],['sum','Monthly summary'],['rep','Report'],['end','Month-end'],['mail','Email'],['audit','Change log']];
+const ADM=[['staff','Staff'],['hol','Gazetted holidays'],['sum','Monthly summary'],['rep','Report'],['end','Month-end'],['mail','Email'],['audit','Change log']];
 /* The server says which tabs a person may open. With View access the tabs are drawn as usual, then readOnly takes out everything that changes something. */
 PAGES.adm=async()=>{
   const tabs=ADM.filter(([k])=>me.admin_tabs.includes(k)),edit=me.role==='admin';
@@ -361,16 +362,15 @@ const VIEW_ACTS=['csv'];
 function readOnly(html){
   const t=document.createElement('template');t.innerHTML=html;const c=t.content;
   $$('[data-act]',c).forEach(b=>{if(!VIEW_ACTS.includes(b.dataset.act))b.matches('tr')?b.removeAttribute('data-act'):b.remove()});
-  $$('#hf,.orow.add,[data-edit]',c).forEach(x=>x.remove());
-  $$('[data-wt] input,.optlist input',c).forEach(i=>i.setAttribute('disabled',''));
-  return t.innerHTML;
+  $$('#hf,[data-edit]',c).forEach(x=>x.remove());
+    return t.innerHTML;
 }
 const SUB={};
 SUB.staff=async()=>{
   st.users=await api('users_list');
   const inHr=st.users.filter(u=>+u.active),out=st.users.filter(u=>!+u.active);
-  return `<div class="ph" style="margin-bottom:8px"><input type="search" id="q" placeholder="Search name or email" value="${esc(st.q)}" style="flex:1;min-width:180px" aria-label="Search staff">${URLS.team?`<a class="btn" href="${esc(URLS.team)}">Add in Team access</a>`:''}</div>
-  <p class="muted" data-edit>People come from Team access. Set each person's supervisor, work time, join date and whether they submit timesheets here.</p>
+  return `<div class="ph" style="margin-bottom:8px"><input type="search" id="q" placeholder="Search name or email" value="${esc(st.q)}" style="flex:1;min-width:180px" aria-label="Search staff">${ACC?'<button type="button" class="btn pri" data-act="useradd">+ Add staff</button>':''}</div>
+  <p class="muted" data-edit>${ACC?'Tap a person to change their details, access level and HR settings.':"Tap a person to change their supervisor, work time, join date and whether they submit timesheets. Admins add people and set access levels."}</p>
   <div class="staff-list">${jobs(STAFF_COLS,inHr.map(staffRow),'No one here yet.')}<p class="empty" id="nostaff" hidden>No one found.</p></div>
   ${out.length?`<details class="sec"><summary>Not in HR or not active (${out.length})</summary><div class="staff-list">${jobs(STAFF_COLS,out.map(staffRow))}</div></details>`:''}`;
 };
@@ -386,6 +386,47 @@ const staffRow=u=>{
 };
 const ROLE={staff:'Staff',supervisor:'Supervisor',admin:'HR admin'};
 
+/* Add or edit a person. Admins (ACC) also set the account and the access level; other HR admins only see the HR details. */
+const seg=(name,opts,on,cls='',label='')=>`<div class="seg ${cls}" role="radiogroup" aria-label="${esc(label)}">${Object.entries(opts).map(([k,l])=>`<label><input type="radio" name="${name}" value="${k}" ${k===on?'checked':''}><span>${esc(l)}</span></label>`).join('')}</div>`;
+function staffForm(u){
+  const add=!u;u=u||{id:0,name:'',full_name:'',base_role:'staff',work_type:me.types[0].code,in_hr:1,needs_timesheet:1,can_sign_in:1,hr_admin:'none',custom:false};
+  const opt=(v,l,on)=>`<option value="${esc(v)}" ${on?'selected':''}>${esc(l)}</option>`;
+  const account=ACC?`${fld('Full name','name','text',`required maxlength="255" autocomplete="off" value="${esc(u.full_name)}"`)}
+    ${fld('Email','email','email',`required maxlength="190" autocomplete="off" value="${esc(u.email||'')}"`)}
+    <small>They sign in with this email.${add?' They set their own password with "Forgot your password?" on the sign-in page.':''}</small>
+    ${fld('Phone','phone','tel',`maxlength="50" autocomplete="off" value="${esc(u.phone||'')}"`)}
+    <label class="chk"><input type="checkbox" name="active" ${+u.can_sign_in?'checked':''}>Active (can sign in)</label>
+    <div class="acl"><h3>Access level</h3>
+      <label>Role<select name="app_role" required>${add?'<option value="">Choose a role</option>':''}${Object.entries(ACC.roles).map(([k,l])=>opt(k,l,k===u.app_role)).join('')}</select></label>
+      ${seg('access',{default:'Default for the role',custom:'Custom'},u.custom?'custom':'default','wide','Access')}
+      <small data-aclnote></small>
+      <div data-acl>${Object.entries(ACC.modules).map(([k,l])=>`<div class="acl-row"><span>${esc(l)}</span>${seg(`m[${k}]`,ACC.levels,(u.levels||{})[k]||'none','',l)}</div>`).join('')}</div>
+      <div class="acl-row"><span>HR Admin</span>${seg('m[hr_admin]',ACC.levels,u.hr_admin,'','HR Admin')}</div>
+      <small>HR Admin is set for each person, whatever their role. View: summaries and reports. Edit: everything, and they approve everyone's requests. They must also be in HR.</small></div>
+    <h3>HR details</h3>`:`<p class="muted">${esc(u.email||'')}. Only admins can change the name, email, phone, sign-in and access level.</p>`;
+  const m=modal(add?'Add staff':u.full_name,`${account}
+    <div class="row2">${fld('Short name','short_name','text',`required maxlength="30" value="${esc(u.name.slice(0,30))}"`)}${fld('Employee no','emp_no','text',`maxlength="30" value="${esc(u.emp_no||'')}"`)}</div>
+    <div class="row2"><label>HR role<select name="role">${['staff','supervisor'].map(k=>opt(k,ROLE[k],k===(u.base_role==='staff'?'staff':'supervisor'))).join('')}</select></label><label>Work time<select name="work_type">${me.types.map(t=>opt(t.code,t.label,t.code===u.work_type)).join('')}</select></label></div>
+    <small>Supervisors approve requests from their own team.</small>
+    <label>Supervisor (approves their requests)<select name="supervisor_id"><option value="">None (HR admins approve)</option>${st.users.filter(x=>x.role!=='staff'&&x.id!=u.id&&(+x.active||x.id==u.supervisor_id)).map(x=>opt(x.id,x.name,x.id==u.supervisor_id)).join('')}</select></label>
+    ${fld('Join date','join_date','date',`value="${esc(u.join_date||'')}"`)}<small>Sets entitled leave: 14 days under 5 years, 18 days from 5 to 10 years, 21 days over 10 years.</small>
+    <label class="chk"><input type="checkbox" name="in_hr" ${+u.in_hr?'checked':''}>In HR (sees the HR menu, and is in the HR lists)</label>
+    <label class="chk"><input type="checkbox" name="needs_timesheet" ${+u.needs_timesheet?'checked':''}>Submits timesheets</label>
+    <small>Untick for people who do not fill in timesheets. They lose the Timesheet page and its reminders, are not listed as missing at month-end, and service work is not added for them. Timesheets already sent are kept.</small>
+    ${ACC&&!add?`<p><a href="${esc(ACC.team)}/${u.id}">Reset password or remove this person</a></p>`:''}`,
+    async(f,close)=>{const d={id:u.id};new FormData(f).forEach((v,k)=>{const x=k.match(/^m\[(\w+)\]$/);if(x)(d.m=d.m||{})[x[1]]=v;else d[k]=v});
+      ['in_hr','needs_timesheet',...(ACC?['active']:[])].forEach(k=>d[k]=f[k].checked?1:0);
+      await api('user_save',d);close();toast(add?`${d.name} added. They set their password with "Forgot your password?" on the sign-in page.`:'Staff saved.');if(u.id==me.id)me=await api('me');render()},{drawer:true,label:add?'Add staff':'Save'});
+  if(!ACC)return;
+  const f=m.f,paint=()=>{
+    const role=f.app_role.value,own=f.access.value==='custom',box=$('[data-acl]',f);
+    box.hidden=!role;$$('input',box).forEach(i=>i.disabled=!own);
+    if(!own&&role)Object.keys(ACC.modules).forEach(k=>{const i=$(`input[name="m[${k}]"][value="${ACC.defaults[role][k]}"]`,box);if(i)i.checked=true});
+    $('[data-aclnote]',f).textContent=!role?'Choose a role to see what it opens.':own?'Own levels for this person. Changing the default in Settings does not change them.':`Follows the ${ACC.roles[role]} default in Settings, under Access level.`;
+  };
+  f.app_role.addEventListener('change',paint);$$('[name=access]',f).forEach(i=>i.addEventListener('change',paint));paint();
+  if(add){let typed=false;f.short_name.addEventListener('input',()=>typed=true);f.elements.name.addEventListener('input',()=>{if(!typed)f.short_name.value=f.elements.name.value.trim().split(/\s+/)[0].slice(0,30)})}
+}
 async function leaveModal(uid,y){
   const d=await api(`leave_get&user_id=${uid}&y=${y}`),cy=new Date().getFullYear(),yrs=[...new Set([cy-1,cy,cy+1,y])].sort();
   const inp=(n,l,key)=>`<label>${l}<input name="${n}" type="number" step="0.5" min="0" max="400" inputmode="decimal" placeholder="Automatic: ${n1(d.auto[key])}" value="${d.ov[key]?n1(d[key]):''}"><small>${d.ov[key]?`Adjusted. Automatic would be ${n1(d.auto[key])}.`:`Using the automatic figure, ${n1(d.auto[key])}.`}</small></label>`;
@@ -417,13 +458,17 @@ function wtCard(w){
 const WT_NEW={work_type:'',label:'',days:Object.fromEntries([1,2,3,4,5,6,7].map(n=>[n,{work:n<=5?1:0,start_time:'08:30',end_time:'17:30',break_min:60}]))};
 SUB.work=async()=>{
   const d=await api('wt_get');
-  return `<p class="muted">Set the normal working hours for each day. Tick a day to make it a working day. Hours beyond a day's normal hours count as 1.5x, hours on a day that is switched off count as 1.5x, and hours on a gazetted holiday count as 2.0x. Add a work time for any group of staff with different hours, then choose it for each person in Staff.</p>
+  return `<p class="muted">Set the normal working hours for each day. Tick a day to make it a working day. Hours beyond a day's normal hours count as 1.5x, hours on a day that is switched off count as 1.5x, and hours on a gazetted holiday count as 2.0x. Add a work time for any group of staff with different hours, then choose it for each person in HR Admin, under Staff.</p>
   <div class="grid" id="wtlist" style="margin:12px 0;gap:16px">${d.types.map(wtCard).join('')}</div>
   <button type="button" class="btn" data-act="wtadd">+ Add work time</button>
-  <p class="err" id="e" role="alert"></p><button class="btn pri" data-act="wtsave">Save work time settings</button>
-  <div class="sec"><h2>Gazetted holidays</h2><form id="hf" class="hr-filters" style="align-items:end;margin-top:10px">${fld('Date','hdate','date','required')}${fld('Name','name','text','required maxlength="120"')}<button class="btn pri">Add holiday</button></form>
-  ${jobs([['Date','nowrap'],['Holiday'],['','acts-cell']],d.holidays.map(h=>({cells:[`<strong>${D(h.hdate)}</strong>`,esc(h.name),`<button class="btn sm bad" data-act="holdel" data-d="${h.hdate}">Remove</button>`]})),'No holidays added yet.')}</div>`;
+  <p class="err" id="e" role="alert"></p><button class="btn pri" data-act="wtsave">Save work time settings</button>`;
 };
+SUB.hol=async()=>`<p class="muted">Hours worked on a gazetted holiday count as 2.0x, and no timesheet is needed that day. Staff see the holidays in the leave calendar.</p>
+  <form id="hf" class="hr-filters" style="align-items:end;margin-top:12px">${fld('Date','hdate','date','required')}${fld('Name','name','text','required maxlength="120"')}<button class="btn pri">Add holiday</button></form>
+  ${jobs([['Date','nowrap'],['Holiday'],['','acts-cell']],me.holidays.map(h=>({cells:[`<strong>${D(h.hdate)}</strong>`,esc(h.name),`<button class="btn sm bad" data-act="holdel" data-d="${h.hdate}">Remove</button>`]})),'No holidays added yet.')}`;
+/* Sections of the Settings page (update-82) */
+PAGES.work=()=>SUB.work();AFTER.work=()=>$$('[data-wt]').forEach(wtCalc);
+PAGES.opts=()=>SUB.opts();
 function wtCalc(card){
   let tot=0;$$('.wtd[data-dow]',card).forEach(r=>{const on=$('[name=work]',r).checked,ins=$$('input[type=time],input[type=number]',r),nh=$('[data-nh]',r);
     ins.forEach(i=>i.disabled=!on);r.classList.toggle('off',!on);
@@ -537,19 +582,8 @@ const A={
   apback:()=>{st.apd=null;render()},
   decide1:b=>decide(b.k,b.id,b.dec),
   leave:b=>leaveModal(+b.id,+(b.y||new Date().getFullYear())),
-  user:b=>{
-    const u=st.users.find(x=>x.id==b.id);
-    modal(u.full_name,`<p class="muted">${esc(u.email||'')}. Name, email, phone and sign-in are changed in Team access.</p>
-    <div class="row2">${fld('Short name','short_name','text',`required maxlength="30" value="${esc(u.name.slice(0,30))}"`)}${fld('Employee no','emp_no','text',`maxlength="30" value="${esc(u.emp_no||'')}"`)}</div>
-    <div class="row2"><label>HR role<select name="role">${['staff','supervisor'].map(k=>`<option value="${k}" ${k===(u.base_role==='staff'?'staff':'supervisor')?'selected':''}>${ROLE[k]}</option>`).join('')}</select></label><label>Work time<select name="work_type">${me.types.map(t=>`<option value="${esc(t.code)}" ${t.code===u.work_type?'selected':''}>${esc(t.label)}</option>`).join('')}</select></label></div>
-    <small>Supervisors approve requests from their own team. ${{edit:'This person is also an HR admin (HR Admin: Edit), so they see and approve everyone.',view:'This person can also view HR Admin.'}[u.hr_admin]||'HR Admin is off for this person.'} That is set in Team access, under Access level.</small>
-    <label>Supervisor (approves their requests)<select name="supervisor_id"><option value="">None (HR admins approve)</option>${st.users.filter(x=>x.role!=='staff'&&x.id!=u.id&&(+x.active||x.id==u.supervisor_id)).map(x=>`<option value="${x.id}" ${x.id==u.supervisor_id?'selected':''}>${esc(x.name)}</option>`).join('')}</select></label>
-    ${fld('Join date','join_date','date',`value="${esc(u.join_date||'')}"`)}<small>Sets entitled leave: 14 days under 5 years, 18 days from 5 to 10 years, 21 days over 10 years.</small>
-    <label class="chk"><input type="checkbox" name="in_hr" ${+u.in_hr?'checked':''}>In HR (sees the HR menu, and is in the HR lists)</label>
-    <label class="chk"><input type="checkbox" name="needs_timesheet" ${+u.needs_timesheet?'checked':''}>Submits timesheets</label>
-    <small>Untick for people who do not fill in timesheets. They lose the Timesheet page and its reminders, are not listed as missing at month-end, and service work is not added for them. Timesheets already sent are kept.</small>`,
-    async(f,close)=>{await api('user_save',{...Object.fromEntries(new FormData(f)),id:u.id,in_hr:f.in_hr.checked?1:0,needs_timesheet:f.needs_timesheet.checked?1:0});close();toast('Staff saved.');render()},{drawer:true});
-  },
+  user:b=>staffForm(st.users.find(x=>x.id==b.id)),
+  useradd:()=>staffForm(null),
   wtsave:async()=>{const types=[];
     $$('[data-wt]').forEach(c=>{const days={};$$('.wtd[data-dow]',c).forEach(r=>{days[r.dataset.dow]={work:$('[name=work]',r).checked,start_time:$('[name=start_time]',r).value,end_time:$('[name=end_time]',r).value,break_min:$('[name=break_min]',r).value}});types.push({code:c.dataset.wt,label:$('[name=wlabel]',c).value,days})});
     $('#e').textContent='';try{await api('wt_set',{types});me=await api('me');toast('Work time settings saved.');render()}catch(x){$('#e').textContent=x.message}},
@@ -577,7 +611,7 @@ const A={
   lock:async b=>{const lock=b.v==='1';if(!confirm(lock?`Lock ${b.ym}? Nobody can change its timesheets until you unlock it.`:`Unlock ${b.ym}?`))return;
     try{await api('lock_set',{ym:b.ym,lock:lock?1:0});toast(lock?'Month locked.':'Month unlocked.');render()}catch(x){toast(x.message)}}
 };
-AFTER.adm=()=>{const q=$('#q');if(q)filterStaff();$$('[data-wt]').forEach(wtCalc);if(me.role!=='admin')$$('[data-wt] input').forEach(i=>i.disabled=true)};
+AFTER.adm=()=>{if($('#q'))filterStaff()};
 function filterStaff(){
   const v=st.q.trim().toLowerCase();
   $$('.staff-list',root).forEach(l=>{let n=0;$$('.staff-row',l).forEach(r=>{r.hidden=!!v&&!r.dataset.s.includes(v);n+=!r.hidden});

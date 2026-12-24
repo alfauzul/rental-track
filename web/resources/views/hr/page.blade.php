@@ -2,7 +2,7 @@
 @extends('layouts.app', ['title' => $title])
 
 @push('head')
-  <link rel="stylesheet" href="{{ asset('css/hr.css') }}?v=79">
+  <link rel="stylesheet" href="{{ asset('css/hr.css') }}?v=82">
 @endpush
 
 @section('content')
@@ -16,8 +16,8 @@
     </x-page-header>
     <div class="hr" id="hr-main" tabindex="-1" data-page="{{ $page }}" data-api="{{ url('hr/api') }}"
       data-urls="{{ json_encode(['today' => route('hr'), 'lv' => route('hr.leave'), 'to' => route('hr.timeoff'), 'ts' => route('hr.timesheet'), 'att' => route('hr.attendance'),
-        'ap' => route('hr.approvals'), 'adm' => route('hr.admin'), 'team' => auth()->user()->isAdmin() ? route('team') : null]) }}"><p class="empty">Loading…</p></div>
+        'ap' => route('hr.approvals'), 'adm' => route('hr.admin')]) }}" @if ($access) data-access="{{ json_encode($access + ['team' => route('team')]) }}" @endif><p class="empty">Loading…</p></div>
     <div class="hr hr-toast" id="toast" role="status" aria-live="polite"></div>
   </div>
-  <script src="{{ asset('js/hr.js') }}?v=81" defer></script>
+  <script src="{{ asset('js/hr.js') }}?v=82" defer></script>
 @endsection

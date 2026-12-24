@@ -230,7 +230,14 @@ Route::middleware('auth')->group(function () {
 
     Route::get('/soon', fn () => app(HomeController::class)->soon())->name('soon');
 
+    // Settings (update-82): each person sees the sections they may open, see Settings::pages().
+    Route::get('/settings', [SettingsController::class, 'index'])->name('settings');
+    Route::get('/settings/work-time', [SettingsController::class, 'hr'])->defaults('page', 'work')->name('settings.work');
+    Route::get('/settings/activity-types', [SettingsController::class, 'hr'])->defaults('page', 'opts')->name('settings.activities');
+
     Route::middleware('can:admin')->group(function () {
+        Route::get('/settings/access', [SettingsController::class, 'access'])->name('settings.access');
+        Route::post('/settings/access', [SettingsController::class, 'saveAccess'])->name('settings.access.update');
         Route::get('/settings/accounts', [SettingsController::class, 'edit'])->name('settings.accounts');
         Route::post('/settings/accounts', [SettingsController::class, 'update'])->name('settings.accounts.update');
         Route::post('/settings/accounts/test/{which}', [SettingsController::class, 'test'])->whereIn('which', ['daily', 'monthly'])

@@ -4,13 +4,72 @@ namespace App\Http\Controllers;
 
 use App\Billing\DailySummary;
 use App\Billing\MonthlySummary;
+use App\Hr\Hr;
+use App\Models\Staff;
+use App\Support\Access;
 use App\Support\Settings;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
 
-/** Account settings (admins only): the invoice emails, on/off and who gets them. */
+/** The Settings page and its sections (update-82). Google Drive's own actions are in DriveController. */
 class SettingsController extends Controller
 {
+    /** Opens the first section this person may see. */
+    public function index(Request $request)
+    {
+        $first = array_key_first(Settings::pages($request->user()));
+        abort_unless($first, 403);
+
+        return redirect()->route($first);
+    }
+
+    /** What each role may see and change by default. */
+    public function access(Request $request)
+    {
+        $role = $request->query('role');
+        $role = is_string($role) && isset(Access::ROLES[$role]) ? $role : 'admin';
+        $people = Staff::where('active', true)->where('role', $role)->pluck('id');
+
+        return view('settings.access', [
+            'role' => $role, 'levels' => Access::roleDefaults()[$role], 'people' => $people->count(),
+            'custom' => DB::table('staff_access')->whereIn('staff_id', $people)->whereIn('module', array_keys(Access::roleModules()))->distinct()->count('staff_id'),
+            'active' => Staff::where('active', true)->count(), 'hrAdmin' => Hr::isAdmin($request->user()),
+        ]);
+    }
+
+    public function saveAccess(Request $request)
+    {
+        $rules = ['role' => ['required', Rule::in(array_keys(Access::ROLES))]];
+        foreach (Access::roleModules() as $key => $_) {
+            $rules["m.$key"] = ['required', Rule::in(array_keys(Access::LEVELS))];
+        }
+        $data = $request->validate($rules);
+        $before = Access::roleDefaults()[$data['role']];
+        Access::saveDefaults($data['role'], $data['m']);
+        $changes = [];
+        foreach ($data['m'] as $m => $level) {
+            if ($level !== $before[$m]) {
+                $changes[] = Access::MODULES[$m]['name'].": {$before[$m]} to $level";
+            }
+        }
+        if ($changes) {
+            Hr::audit((int) $request->user()->id, 'default_access', 'settings', null, Access::ROLES[$data['role']].'. '.implode(', ', $changes));
+        }
+
+        return redirect()->route('settings.access', ['role' => $data['role']])->with('status', 'Default access for '.Access::ROLES[$data['role']].' saved.');
+    }
+
+    /** Work time and Activity types: drawn by public/js/hr.js, like the HR pages. */
+    public function hr(Request $request, string $page)
+    {
+        abort_unless(Hr::isAdmin($request->user()), 403);
+
+        return view('settings.hr', ['page' => $page]);
+    }
+
+    /** Account settings: the invoice emails, on/off and who gets them. */
     public function edit()
     {
         return view('settings.accounts', [

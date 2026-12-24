@@ -85,11 +85,9 @@
         @can('module', ['reports'])
           <a href="{{ route('analysis') }}" @class(['on' => request()->routeIs('analysis', 'rates*')])><x-icon name="chart" :size="20" color="currentColor" />Analysis</a>
         @endcan
-        @can('admin')
-          <a href="{{ route('team') }}" @class(['on' => request()->routeIs('team*')])><x-icon name="team" :size="20" color="currentColor" />Team access</a>
-          <a href="{{ route('settings.accounts') }}" @class(['on' => request()->routeIs('settings.accounts*')])><x-icon name="settings" :size="20" color="currentColor" />Account settings</a>
-          <a href="{{ route('settings.drive') }}" @class(['on' => request()->routeIs('settings.drive*')])><x-icon name="settings" :size="20" color="currentColor" />Google Drive</a>
-        @endcan
+        @if (\App\Support\Settings::pages(auth()->user()))
+          <a href="{{ route('settings') }}" @class(['on' => request()->routeIs('settings*', 'team*')])><x-icon name="settings" :size="20" color="currentColor" />Settings</a>
+        @endif
         @php $unread = \App\Support\Notify::unread(auth()->user()); @endphp
         <a href="{{ route('notifications') }}" @class(['on' => request()->routeIs('notifications*')])><x-icon name="bell" :size="20" color="currentColor" />Notifications @if ($unread)<span class="side-count">{{ $unread > 99 ? '99+' : $unread }}</span>@endif</a>
         <a href="{{ route('profile') }}" @class(['on' => request()->routeIs('profile', 'password.*')])><x-icon name="user" :size="20" color="currentColor" />Profile</a>

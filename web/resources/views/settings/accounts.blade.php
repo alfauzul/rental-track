@@ -1,8 +1,8 @@
-@extends('layouts.app', ['title' => 'Account settings'])
+@extends('layouts.app', ['title' => 'Settings'])
 
 @section('content')
-  <x-page-header title="Account settings" sub="Invoice emails" :back="route('profile')" />
-  <div class="section lift">
+  <x-settings-head />
+  <div class="section">
     <form method="post" action="{{ route('settings.accounts.update') }}" class="panel form" novalidate>
       @csrf
       <x-flash />

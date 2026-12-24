@@ -2,7 +2,7 @@
 @php use App\Support\Access; @endphp
 
 @section('content')
-  <x-page-header title="Team access" :back="route('profile')" :sub="$counts['active'].' active · '.$counts['inactive'].' inactive'">
+  <x-page-header title="Team access" :back="route('settings.access')" :sub="$counts['active'].' active · '.$counts['inactive'].' inactive'">
     <a class="btn white small" href="{{ route('team.create') }}">+ Add person</a>
   </x-page-header>
   <div class="section lift">

@@ -1,10 +1,11 @@
-@extends('layouts.app', ['title' => 'Google Drive'])
+@extends('layouts.app', ['title' => 'Settings'])
 
 @section('content')
-  <x-page-header title="Google Drive" sub="Where uploaded machine documents are kept" :back="route('profile')" />
-  <div class="section lift">
+  <x-settings-head />
+  <div class="section">
     <div class="panel form">
       <x-flash />
+      <div><h2 style="margin:0">Google Drive</h2><p class="muted" style="margin:4px 0 0">Where uploaded documents and photos are kept.</p></div>
       @if (! $configured)
         <p class="notice warn">Google Drive is not set up on the server yet. Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET to the app's .env file
           (from the company Google Cloud project), with this redirect address on the OAuth client:</p>

@@ -68,6 +68,9 @@ class Shortcuts
             'analysis' => ['Analysis', 'chart', 'analysis'],
             'download' => ['Download', 'down', null],
         ],
+        'Settings' => [
+            'settings' => ['Settings', 'settings', 'settings'],
+        ],
     ];
 
     /** @return array<string, array{label:string, icon:string, href:string, group:string, route:?string}> every tile, by key */
@@ -126,6 +129,9 @@ class Shortcuts
             return false;
         }
         if (str_starts_with($route->uri(), 'hr') && ! Hr::isMember($staff)) {
+            return false;
+        }
+        if ($routeName === 'settings' && ! Settings::pages($staff)) {
             return false;
         }
         if ($routeName === 'hr.timesheet' && ! Hr::submitsTimesheets($staff)) {

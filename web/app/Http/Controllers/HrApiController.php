@@ -5,9 +5,13 @@ namespace App\Http\Controllers;
 use App\Hr\AutoEntries;
 use App\Hr\Hr;
 use App\Hr\HrFiles;
+use App\Models\Staff;
+use App\Support\Access;
+use App\Support\Team;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Data for the HR pages: /hr/api/{action}, answered as JSON for public/js/hr.js (update-64).
@@ -31,8 +35,8 @@ class HrApiController extends Controller
         'opt_del' => ['POST', 'admin'], 'opt_move' => ['POST', 'admin'], 'hol_add' => ['POST', 'admin'], 'hol_del' => ['POST', 'admin'],
     ];
 
-    /** GET action => the HR Admin tabs that use it. People with View need one of these tabs. */
-    private const ADMIN_READS = ['users_list' => ['staff', 'sum', 'mail'], 'leave_get' => ['staff', 'sum'], 'wt_get' => ['work'], 'opt_list' => ['opts'], 'summary' => ['sum'],
+    /** GET action => the HR Admin tabs that use it. People with View need one of these tabs; none = Edit only (Settings page). */
+    private const ADMIN_READS = ['users_list' => ['staff', 'sum', 'mail'], 'leave_get' => ['staff', 'sum'], 'wt_get' => [], 'opt_list' => [], 'summary' => ['sum'],
         'report' => ['rep'], 'checklist' => ['end'], 'lock_list' => ['end'], 'audit_list' => ['audit']];
 
     private const TABLES = ['ts' => 'hr_timesheets', 'lv' => 'hr_leaves', 'to' => 'hr_timeoffs'];
@@ -902,14 +906,85 @@ class HrApiController extends Controller
             return Hr::rows('SELECT id,name,needs_timesheet FROM hr_people ORDER BY name');
         }
 
-        return self::photos(Hr::rows('SELECT u.id,u.id AS pid,u.emp_no,u.full_name,u.name,u.photo,u.email,u.role,p.role AS base_role,u.hr_admin,u.work_type,u.supervisor_id,u.join_date,u.active,u.in_hr,u.needs_timesheet,u.can_sign_in,s.name AS supervisor
+        $rows = self::photos(Hr::rows('SELECT u.id,u.id AS pid,u.emp_no,u.full_name,u.name,u.photo,u.email,u.role,p.role AS base_role,u.hr_admin,u.work_type,u.supervisor_id,u.join_date,u.active,u.in_hr,u.needs_timesheet,u.can_sign_in,s.name AS supervisor
             FROM hr_people u JOIN hr_profiles p ON p.staff_id=u.id LEFT JOIN hr_people s ON s.id=u.supervisor_id ORDER BY u.name'));
+        if (! $this->request->user()->isAdmin()) {
+            return $rows;
+        }
+        // Admins also set the account and the access level in the staff form (update-82).
+        $staff = DB::table('staff')->get(['id', 'phone', 'role'])->keyBy('id');
+        $own = DB::table('staff_access')->whereIn('module', array_keys(Access::roleModules()))->get()->groupBy('staff_id');
+        $defaults = Access::roleDefaults();
+
+        return array_map(function ($r) use ($staff, $own, $defaults) {
+            $s = $staff[$r['id']];
+            $set = isset($own[$r['id']]) ? $own[$r['id']]->pluck('level', 'module')->all() : [];
+
+            return $r + ['phone' => $s->phone, 'app_role' => $s->role, 'custom' => $set !== [], 'levels' => $set + $defaults[$s->role]];
+        }, $rows);
     }
 
-    /** HR details only: name, email, phone and sign-in are kept in Team access. */
+    /**
+     * Saves the staff form (id 0 = a new person). HR admins set the HR details. Name, email, phone, sign-in and access
+     * level are only taken from Admins, because they decide who can open what (update-82).
+     */
     private function doUserSave(): array
     {
-        $id = $this->id();
+        $new = ! $this->id();
+        $account = $new || $this->request->has('email') || $this->request->has('app_role');
+        if ($account && ! $this->request->user()->isAdmin()) {
+            Hr::fail('Only admins can add people or change their account and access level.', 403);
+        }
+        try {
+            $id = DB::transaction(function () use ($new, $account) { // all of it is saved, or nothing
+                $id = $account ? $this->saveAccount($new) : $this->id();
+                $this->saveHrDetails($id, $new);
+
+                return $id;
+            });
+        } catch (ValidationException $e) {
+            Hr::fail($e->validator->errors()->first());
+        }
+
+        return ['ok' => true, 'id' => $id];
+    }
+
+    /** Name, email, phone, sign-in and access level. Access is 'default' (follows the role) or 'custom' (own level per module). */
+    private function saveAccount(bool $new): int
+    {
+        $by = $this->request->user();
+        $role = $this->need('app_role');
+        $levels = $this->request->input('m');
+        $levels = is_array($levels) ? $levels : [];
+        $custom = $this->text('access') === 'custom';
+        foreach (array_keys(Access::MODULES) as $m) {
+            if (isset($levels[$m]) ? ! is_string($levels[$m]) || ! isset(Access::LEVELS[$levels[$m]]) : $custom && ! in_array($m, Access::BY_HAND, true)) {
+                Hr::fail('Choose a level for '.Access::MODULES[$m]['name'].'.');
+            }
+        }
+        if (! isset(Access::ROLES[$role])) {
+            Hr::fail('Choose a role from the list.');
+        }
+        $staff = $new ? null : (Staff::find($this->id()) ?? Hr::fail('This person no longer exists.', 404));
+        $data = Team::account($this->request->only('name', 'email', 'phone'), $staff) + ['active' => $this->request->boolean('active')];
+        if ($staff?->is($by) && ! $data['active']) {
+            Hr::fail('You cannot set yourself to inactive. Ask another admin.');
+        }
+        if ($staff) {
+            Team::update($staff, $data);
+        } else {
+            $staff = Staff::forceCreate($data + ['role' => $role]);
+            Hr::syncPeople();
+        }
+        if ($problem = Team::setAccess($by, $staff, $role, $custom ? $levels : array_intersect_key($levels, array_flip(Access::BY_HAND)))) {
+            Hr::fail($problem);
+        }
+
+        return (int) $staff->id;
+    }
+
+    private function saveHrDetails(int $id, bool $new): void
+    {
         $this->who($id);
         // An HR Admin page opened before update-79 does not send this one: keep what is set.
         $sheets = $this->request->has('needs_timesheet') ? $this->request->boolean('needs_timesheet') : (bool) Hr::value('SELECT needs_timesheet FROM hr_profiles WHERE staff_id=?', [$id]);
@@ -937,11 +1012,12 @@ class HrApiController extends Controller
         if ($sup) { // stays their supervisor if their HR Admin access is taken away later
             DB::table('hr_profiles')->where('staff_id', $sup)->update(['role' => 'supervisor']);
         }
+        if ($sup && $sup !== (int) Hr::value('SELECT supervisor_id FROM hr_profiles WHERE staff_id=?', [$id])) { // the name shown in Team access
+            DB::table('staff')->where('id', $id)->update(['supervisor' => DB::table('staff')->where('id', $sup)->value('name')]);
+        }
         DB::table('hr_profiles')->where('staff_id', $id)->update(['emp_no' => mb_substr($this->text('emp_no'), 0, 30), 'short_name' => $short, 'role' => $role,
             'work_type' => $work, 'supervisor_id' => $sup ?: null, 'join_date' => $join ?: null, 'in_hr' => $in, 'needs_timesheet' => $sheets]);
-        Hr::audit($this->uid, 'staff_updated', 'staff', $id, "$short, $role, $work".($join ? ", joined $join" : '').($in ? '' : ', not in HR').($sheets ? '' : ', no timesheets'));
-
-        return ['ok' => true];
+        Hr::audit($this->uid, $new ? 'staff_added' : 'staff_updated', 'staff', $id, "$short, $role, $work".($join ? ", joined $join" : '').($in ? '' : ', not in HR').($sheets ? '' : ', no timesheets'));
     }
 
     /** @return int a sensible year from ?y= / year */
@@ -1149,7 +1225,7 @@ class HrApiController extends Controller
         $for = $staff ? $this->who($staff) : null;
         $sent = [];
         $error = null;
-        foreach (\App\Models\Staff::whereIn('id', $ids)->where('active', true)->get() as $to) {
+        foreach (Staff::whereIn('id', $ids)->where('active', true)->get() as $to) {
             try {
                 Hr::mail($to, $for ? "HR test: notification for $for" : 'HR test email', [$for ? "This is a test of the approval notification for $for." : 'If you can read this, HR emails can reach you.'], route('hr'));
                 $sent[] = $to->name.' <'.$to->email.'>';

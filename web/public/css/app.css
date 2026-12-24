@@ -1036,3 +1036,6 @@ table.jobs tr.picked td { background: var(--brand-tint); }
 .helpers-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 2px 12px; padding: 8px 4px; }
 .helpers-list .tick { min-height: 36px; }
 .visit-edit .form, .visit-new .form, .visited { display: grid; gap: 12px; }
+
+/* Settings page (update-82) */
+a.pill { display: inline-flex; align-items: center; text-decoration: none; }

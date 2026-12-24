@@ -76,6 +76,34 @@ class Access
         return false;
     }
 
+    /** The modules a role fills in, so everything but BY_HAND. @return array<string, array{name: string, hint: string}> */
+    public static function roleModules(): array
+    {
+        return array_diff_key(self::MODULES, array_flip(self::BY_HAND));
+    }
+
+    /**
+     * Changes what a role gives by default (Settings > Access level, update-82). People of that role on the default
+     * follow it. People with custom access keep exactly what they have, so their unset modules are written down first.
+     */
+    public static function saveDefaults(string $role, array $levels): void
+    {
+        $old = self::roleDefaults()[$role];
+        $modules = array_keys(self::roleModules());
+        DB::transaction(function () use ($role, $levels, $old, $modules) {
+            $custom = DB::table('staff_access')->join('staff', 'staff.id', '=', 'staff_access.staff_id')
+                ->where('staff.role', $role)->whereIn('module', $modules)->distinct()->pluck('staff_id');
+            foreach ($custom as $id) {
+                DB::table('staff_access')->insertOrIgnore(array_map(fn ($m) => ['staff_id' => $id, 'module' => $m, 'level' => $old[$m]], $modules));
+            }
+            foreach ($modules as $m) {
+                if (isset(self::LEVELS[$levels[$m] ?? ''])) {
+                    DB::table('role_defaults')->updateOrInsert(['role' => $role, 'module' => $m], ['level' => $levels[$m]]);
+                }
+            }
+        });
+    }
+
     /** Save a role and keep only the module levels that differ from that role's defaults. */
     public static function save(Staff $staff, string $role, array $levels): void
     {

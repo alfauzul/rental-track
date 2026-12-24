@@ -13,7 +13,7 @@ use Illuminate\Support\Facades\Mail;
 class DailySummary
 {
     /**
-     * Who gets it: the list an admin set under Account settings. Before anything is saved there,
+     * Who gets it: the list an admin set under Settings > Account settings. Before anything is saved there,
      * BILLING_SUMMARY_TO from .env, else every active person with Edit access to Accounts.
      *
      * @return list<string>

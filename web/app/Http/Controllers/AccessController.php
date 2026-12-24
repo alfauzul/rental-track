@@ -5,9 +5,9 @@ namespace App\Http\Controllers;
 use App\Hr\Hr;
 use App\Models\Staff;
 use App\Support\Access;
+use App\Support\Team;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
 class AccessController extends Controller
@@ -21,7 +21,6 @@ class AccessController extends Controller
             'levels' => Access::levelsFor($me),
             'defaults' => Access::roleDefaults(),
             'canEdit' => $me->isAdmin(),
-            'activeCount' => Staff::where('active', true)->count(),
         ]);
     }
 
@@ -60,11 +59,7 @@ class AccessController extends Controller
         if ($staff->is($request->user()) && ! $data['active']) {
             return back()->withInput()->with('error', 'You cannot set yourself to inactive. Ask another admin.');
         }
-        $emailChanged = $staff->email !== $data['email'];
-        $staff->forceFill($data)->save();
-        if ($emailChanged || ! $data['active']) {
-            DB::table('password_reset_tokens')->where('email', $staff->getOriginal('email'))->delete();
-        }
+        Team::update($staff, $data);
 
         return redirect()->route('team.show', $staff)->with('status', $data['active'] ? 'Details saved.' : $staff->name.' is now inactive and cannot sign in.');
     }
@@ -102,13 +97,9 @@ class AccessController extends Controller
     /** @return array{name: string, email: string, phone: ?string, supervisor: ?string, active: bool} */
     private function details(Request $request, ?Staff $staff): array
     {
-        $request->merge(['email' => Str::lower(trim((string) $request->input('email')))]);
-        $data = $request->validate([
-            'name' => ['required', 'string', 'max:255'],
-            'email' => ['required', 'email', 'max:190', Rule::unique('staff', 'email')->ignore($staff?->id)],
-            'phone' => ['nullable', 'string', 'max:50'],
+        $data = Team::account($request->only('name', 'email', 'phone'), $staff) + $request->validate([
             'supervisor' => ['nullable', 'string', 'max:255', Rule::in($this->supervisors($staff))],
-        ], ['email.unique' => 'Someone on the team already uses this email.', 'supervisor.in' => 'Pick the supervisor from the list of active staff.']);
+        ], ['supervisor.in' => 'Pick the supervisor from the list of active staff.']);
 
         return $data + ['active' => $request->boolean('active')];
     }
@@ -129,20 +120,11 @@ class AccessController extends Controller
             $rules["m.$key"] = ['nullable', Rule::in(array_keys(Access::LEVELS))];
         }
         $data = $request->validate($rules);
-        if ($staff->is($request->user()) && $data['role'] !== 'admin') {
-            return back()->with('error', 'You cannot remove your own admin role. Ask another admin.');
-        }
-        $before = Access::levelsFor($staff)['hr_admin'];
-        $after = $data['m']['hr_admin'] ?? $before;
-        if ($before === 'edit' && $after !== 'edit' && ! DB::table('hr_people')->where('active', 1)->where('hr_admin', 'edit')->where('id', '<>', $staff->id)->exists()) {
-            return back()->with('error', 'Nobody else can edit HR Admin. Give another person in HR Edit first.');
-        }
-        Access::save($staff, $data['role'], $data['m'] ?? []);
-        if ($after !== $before) {
-            Hr::audit((int) $request->user()->id, 'hr_admin_access', 'staff', $staff->id, "{$staff->name}: $before to $after");
+        if ($problem = Team::setAccess($request->user(), $staff, $data['role'], $data['m'] ?? [])) {
+            return back()->with('error', $problem);
         }
 
-        return back()->with('saved', true)->with('notInHr', $after !== 'none' && ! Hr::isMember($staff));
+        return back()->with('saved', true)->with('notInHr', Access::levelsFor($staff)['hr_admin'] !== 'none' && ! Hr::isMember($staff));
     }
 
     /**
