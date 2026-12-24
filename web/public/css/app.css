@@ -1039,3 +1039,25 @@ table.jobs tr.picked td { background: var(--brand-tint); }
 
 /* Settings page (update-82) */
 a.pill { display: inline-flex; align-items: center; text-decoration: none; }
+
+/* Settings > Email notifications (update-84) */
+.mail-group h3 { margin: 6px 0 0; font-size: 13px; color: var(--muted); }
+.mail-row { display: flex; gap: 12px; align-items: flex-start; border-bottom: 1px solid var(--line-soft); }
+.mail-row:last-child { border-bottom: 0; }
+.mail-row > input { width: 22px; height: 22px; margin: 17px 0 0; flex: none; accent-color: var(--brand); }
+.mail-row details, .mail-fixed { flex: 1; min-width: 0; }
+.mail-fixed { padding: 10px 0; }
+.mail-row summary { list-style: none; display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 8px 0; cursor: pointer; }
+.mail-row summary::-webkit-details-marker { display: none; }
+.mail-row summary > span:first-child { flex: 1; min-width: 0; }
+.mail-row strong { display: block; font-size: 15px; }
+.mail-row summary small, .mail-fixed small { display: block; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.mail-row .chev { display: inline-flex; color: var(--muted); transition: transform .15s; }
+.mail-row details[open] .chev { transform: rotate(180deg); }
+.mail-body { display: flex; flex-direction: column; gap: 14px; padding: 4px 0 18px; }
+.mail-body p { margin: 0; font-size: 13px; }
+.mail-body .chip { height: 30px; padding: 0 2px 0 12px; border-radius: 15px; max-width: 100%; }
+.mail-body .chip button { width: 30px; height: 30px; border: 0; background: none; color: inherit; font-size: 18px; line-height: 1; cursor: pointer; }
+.mail-body .mail-add { display: flex; gap: 8px; align-items: center; }
+.mail-body .mail-add input { flex: 1; min-width: 0; }
+.mail-body .field [hidden] { display: none; }

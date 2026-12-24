@@ -24,5 +24,5 @@
     </table>
   @endif
   <p style="margin:20px 0 0"><a href="{{ route('accounts', ['tab' => 'payment_overdue']) }}" style="color:#1f5bc8">Open Invoices in Rental Track</a></p>
-  <p style="margin:24px 0 0;color:#8a93a3;font-size:12px">Sent by Rental Track on the 1st of each month. Change who gets it under Settings &gt; Account settings.</p>
+  <p style="margin:24px 0 0;color:#8a93a3;font-size:12px">Sent by Rental Track on the 1st of each month. Change who gets it under Settings &gt; Email notifications.</p>
 </body></html>

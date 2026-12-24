@@ -240,10 +240,11 @@ Route::middleware('auth')->group(function () {
     Route::middleware('can:admin')->group(function () {
         Route::get('/settings/access', [SettingsController::class, 'access'])->name('settings.access');
         Route::post('/settings/access', [SettingsController::class, 'saveAccess'])->name('settings.access.update');
-        Route::get('/settings/accounts', [SettingsController::class, 'edit'])->name('settings.accounts');
-        Route::post('/settings/accounts', [SettingsController::class, 'update'])->name('settings.accounts.update');
-        Route::post('/settings/accounts/test/{which}', [SettingsController::class, 'test'])->whereIn('which', ['daily', 'monthly'])
-            ->middleware('throttle:6,1')->name('settings.accounts.test');
+        Route::redirect('/settings/accounts', '/settings/emails'); // its place before update-84
+        Route::get('/settings/emails', [SettingsController::class, 'emails'])->name('settings.emails');
+        Route::post('/settings/emails', [SettingsController::class, 'saveEmails'])->name('settings.emails.update');
+        Route::post('/settings/emails/test/{kind}', [SettingsController::class, 'testEmail'])->whereIn('kind', array_keys(\App\Support\EmailNotices::KINDS))
+            ->middleware('throttle:6,1')->name('settings.emails.test');
         Route::get('/settings/drive', [\App\Http\Controllers\DriveController::class, 'edit'])->name('settings.drive');
         Route::post('/settings/drive/connect', [\App\Http\Controllers\DriveController::class, 'connect'])->name('settings.drive.connect');
         Route::get('/settings/drive/callback', [\App\Http\Controllers\DriveController::class, 'callback'])->name('settings.drive.callback');

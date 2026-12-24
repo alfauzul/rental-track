@@ -4,7 +4,7 @@ namespace App\Billing;
 
 use App\Mail\MonthlyInvoiceSummary;
 use App\Models\InvoiceLine;
-use App\Support\Settings;
+use App\Support\EmailNotices;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
@@ -17,13 +17,13 @@ class MonthlySummary
 {
     public static function enabled(): bool
     {
-        return Settings::get('invoice_monthly_enabled', '0') === '1';
+        return EmailNotices::enabled('invoice_monthly');
     }
 
     /** @return list<string> */
     public static function recipients(): array
     {
-        return Settings::emails(Settings::get('invoice_monthly_to'));
+        return EmailNotices::recipients('invoice_monthly');
     }
 
     public static function data(CarbonImmutable $month): array
@@ -49,11 +49,11 @@ class MonthlySummary
         ];
     }
 
-    /** Sends the summary for the given month (default: last month). Returns the number of people it went to. */
-    public static function send(?CarbonImmutable $month = null, bool $evenIfOff = false): int
+    /** Sends the summary for the given month (default: last month). Returns the number of people it went to. $testTo: only to that address. */
+    public static function send(?CarbonImmutable $month = null, ?string $testTo = null): int
     {
-        $to = self::recipients();
-        if ((! $evenIfOff && ! self::enabled()) || ! $to) {
+        $to = $testTo ? [$testTo] : self::recipients();
+        if ((! $testTo && ! self::enabled()) || ! $to) {
             return 0;
         }
         $month ??= CarbonImmutable::today()->subMonthNoOverflow();

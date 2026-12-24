@@ -7,6 +7,7 @@ use App\Hr\Hr;
 use App\Hr\HrFiles;
 use App\Models\Staff;
 use App\Support\Access;
+use App\Support\EmailNotices;
 use App\Support\Team;
 use Closure;
 use Illuminate\Http\Request;
@@ -355,8 +356,10 @@ class HrApiController extends Controller
                 'remarks' => mb_substr($this->text('remarks'), 0, 255), 'address' => mb_substr($this->text('address'), 0, 255),
                 'attachment' => $file ? HrFiles::saveAttachment($file) : null]);
         });
-        Hr::tellApprovers($this->me, 'Leave request from '.$this->me['name'], $this->me['name'].' has requested '.Hr::LEAVE_LABEL[$type].' leave: '
-            .Hr::niceDate($s).($e !== $s ? ' to '.Hr::niceDate($e) : '').' ('.Hr::num($days).' day'.($days == 1 ? '' : 's').').');
+        $when = Hr::niceDate($s).($e !== $s ? ' to '.Hr::niceDate($e) : '').' ('.Hr::num($days).' day'.($days == 1 ? '' : 's').').';
+        $asked = fn (string $what) => $this->me['name'].' has requested '.$what.': '.$when;
+        Hr::tellApprovers($this->me, 'leave', 'Leave request from '.$this->me['name'], $asked(Hr::LEAVE_LABEL[$type].' leave'),
+            $asked(Hr::maskType($type) === 'other' ? 'leave' : Hr::LEAVE_LABEL[$type].' leave'));
 
         return ['ok' => true];
     }
@@ -390,7 +393,7 @@ class HrApiController extends Controller
                 'remarks' => mb_substr($this->text('remarks'), 0, 255)]);
             Hr::syncDay($this->uid, $d);
         });
-        Hr::tellApprovers($this->me, 'Time off request from '.$this->me['name'], $this->me['name'].' has requested time off on '.Hr::niceDate($d).', '
+        Hr::tellApprovers($this->me, 'timeoff', 'Time off request from '.$this->me['name'], $this->me['name'].' has requested time off on '.Hr::niceDate($d).', '
             .Hr::niceTime($s).' to '.Hr::niceTime($e).' ('.Hr::num($h).' h).');
 
         return ['ok' => true];
@@ -589,7 +592,7 @@ class HrApiController extends Controller
 
             return (float) DB::table('hr_timesheets')->where('id', $id)->value('hours');
         });
-        Hr::tellApprovers($this->me, 'Timesheet from '.$this->me['name'], $this->me['name'].' has submitted the timesheet for '.Hr::niceDate($d).' ('.Hr::num($hours).' h).');
+        Hr::tellApprovers($this->me, 'timesheet', 'Timesheet from '.$this->me['name'], $this->me['name'].' has submitted the timesheet for '.Hr::niceDate($d).' ('.Hr::num($hours).' h).');
 
         return ['ok' => true];
     }
@@ -754,7 +757,15 @@ class HrApiController extends Controller
         if ($dec === 'rejected' && $k === 'ts' && Hr::needsTimesheet($r)) {
             $lines[] = 'Please fix it and send the day again.';
         }
-        Hr::tell((int) $r['user_id'], 'hr_decision', "$what $dec", $lines, route($page, $k === 'ts' ? ['d' => $r[$date]] : []), $this->uid);
+        $url = route($page, $k === 'ts' ? ['d' => $r[$date]] : []);
+        Hr::tell((int) $r['user_id'], 'hr_decision', "$what $dec", $lines, $url, $this->uid);
+        try {
+            $kind = ['lv' => 'leave', 'to' => 'timeoff', 'ts' => 'timesheet'][$k].'_decision';
+            EmailNotices::hrDecision($kind, Staff::findOrFail($r['user_id']), "$what $dec", $lines, $url,
+                $what.' of '.$r['name']." ($detail) has been $dec by ".$this->me['name'].'.');
+        } catch (\Throwable $e) {
+            report($e); // the decision itself is saved
+        }
 
         return ['ok' => true];
     }

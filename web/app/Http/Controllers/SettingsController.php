@@ -7,11 +7,12 @@ use App\Billing\MonthlySummary;
 use App\Hr\Hr;
 use App\Models\Staff;
 use App\Support\Access;
+use App\Support\EmailNotices;
 use App\Support\Settings;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
-use Illuminate\Validation\Validator;
+use Illuminate\Validation\ValidationException;
 
 /** The Settings page and its sections (update-82). Google Drive's own actions are in DriveController. */
 class SettingsController extends Controller
@@ -69,61 +70,77 @@ class SettingsController extends Controller
         return view('settings.hr', ['page' => $page]);
     }
 
-    /** Account settings: the invoice emails, on/off and who gets them. */
-    public function edit()
+    /** Email notifications (update-84): every email the app sends, on or off, and who gets it. */
+    public function emails()
     {
-        return view('settings.accounts', [
-            'dailyOn' => DailySummary::enabled(),
-            'dailyTo' => implode('; ', DailySummary::recipients()),
-            'monthlyOn' => MonthlySummary::enabled(),
-            'monthlyTo' => implode('; ', MonthlySummary::recipients()),
-        ]);
+        $staff = Staff::where('active', true)->whereNotNull('email')->orderBy('name')->get(['name', 'email']);
+        $names = [];
+        foreach (array_unique(array_merge(...array_column(EmailNotices::KINDS, 3))) as $group) {
+            $names[$group] = EmailNotices::members($group)->pluck('name')->all();
+        }
+
+        return view('settings.emails', ['kinds' => collect(EmailNotices::KINDS)->groupBy(fn ($k) => $k[0], true), 'names' => $names,
+            'staff' => $staff->mapWithKeys(fn ($s) => [strtolower($s->email) => $s->name])]);
     }
 
-    public function update(Request $request)
+    public function saveEmails(Request $request)
     {
-        $request->validate(['daily_to' => ['nullable', 'string', 'max:2000'], 'monthly_to' => ['nullable', 'string', 'max:2000']]);
-        $daily = Settings::emails($request->input('daily_to'));
-        $monthly = Settings::emails($request->input('monthly_to'));
-
-        validator($request->all())->after(function (Validator $v) use ($request, $daily, $monthly) {
-            foreach (['daily' => $daily, 'monthly' => $monthly] as $key => $list) {
-                foreach ($list as $email) {
-                    if (! filter_var($email, FILTER_VALIDATE_EMAIL)) {
-                        $v->errors()->add($key.'_to', '"'.$email.'" is not a valid email address.');
-                    }
-                }
-                if ($request->boolean($key.'_on') && ! $list) {
-                    $v->errors()->add($key.'_to', 'Enter at least one email address, or untick the box.');
-                }
-                if (count($list) > 30) {
-                    $v->errors()->add($key.'_to', 'At most 30 addresses.');
-                }
+        $request->validate(['e' => ['required', 'array'], 'e.*.to' => ['nullable', 'string', 'max:2000']]);
+        $rows = $errors = [];
+        foreach (EmailNotices::KINDS as $kind => [, $name, , $groups]) {
+            $in = $request->input("e.$kind");
+            if (! is_array($in)) {
+                continue; // not on the page that was sent
             }
-        })->validate();
+            $to = Settings::emails($in['to'] ?? null);
+            $group = $in['default'] ?? null;
+            $on = (bool) ($in['on'] ?? false);
+            $bad = array_filter($to, fn ($e) => ! filter_var($e, FILTER_VALIDATE_EMAIL));
+            if (! in_array($group, $groups, true)) {
+                $errors["e.$kind.to"] = $name.': choose the default recipient.';
+            } elseif ($bad) {
+                $errors["e.$kind.to"] = $name.': "'.reset($bad).'" is not a valid email address.';
+            } elseif (count($to) > 30) {
+                $errors["e.$kind.to"] = $name.': at most 30 extra recipients.';
+            } elseif ($on && $group === 'none' && ! $to) {
+                $errors["e.$kind.to"] = $name.': add at least one recipient, or switch it off.';
+            }
+            $rows[$kind] = [$on, $group, $to];
+        }
+        if ($errors) {
+            throw ValidationException::withMessages($errors);
+        }
 
-        $by = $request->user()->name;
-        Settings::set('invoice_daily_enabled', $request->boolean('daily_on') ? '1' : '0', $by);
-        Settings::set('invoice_daily_to', implode('; ', $daily), $by);
-        Settings::set('invoice_monthly_enabled', $request->boolean('monthly_on') ? '1' : '0', $by);
-        Settings::set('invoice_monthly_to', implode('; ', $monthly), $by);
+        $changed = [];
+        foreach ($rows as $kind => [$on, $group, $to]) {
+            if ([$on, $group, $to] !== [EmailNotices::enabled($kind), EmailNotices::defaultGroup($kind), EmailNotices::extras($kind)]) {
+                EmailNotices::save($kind, $on, $group, $to, $request->user()->name);
+                $changed[] = EmailNotices::KINDS[$kind][1].' ('.($on ? 'on' : 'off').')';
+            }
+        }
+        if ($changed) {
+            Hr::audit((int) $request->user()->id, 'email_settings', 'settings', null, implode(', ', $changed));
+        }
 
-        return redirect()->route('settings.accounts')->with('status', 'Settings saved.');
+        return redirect()->route('settings.emails')->with('status', $changed ? 'Email notifications saved.' : 'Nothing was changed.');
     }
 
-    /** Sends one now to the saved list, so the admin can check it arrives (even if switched off). */
-    public function test(string $which)
+    /** Sends one now, only to the admin who asks. The form comes along, so changes not saved yet stay on the page. */
+    public function testEmail(Request $request, string $kind)
     {
+        $me = $request->user();
         try {
-            $n = $which === 'daily' ? DailySummary::send(true, true) : MonthlySummary::send(null, true);
+            match ($kind) {
+                'invoice_daily' => DailySummary::send($me->email),
+                'invoice_monthly' => MonthlySummary::send(null, $me->email),
+                default => EmailNotices::test($kind, $me),
+            };
         } catch (\Throwable $e) {
             report($e);
 
-            return back()->with('error', 'The email could not be sent right now. Please try again later.');
+            return back()->withInput()->with('error', 'The email could not be sent right now. Please try again later.');
         }
 
-        return back()->with($n ? 'status' : 'error', $n
-            ? 'Test email sent to '.$n.' '.str('address')->plural($n).'.'
-            : 'Nothing sent. Save at least one email address first.');
+        return back()->withInput()->with('status', 'Test of "'.EmailNotices::KINDS[$kind][1].'" sent to you at '.$me->email.'. Changes on this page still need Save.');
     }
 }

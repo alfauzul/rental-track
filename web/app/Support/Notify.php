@@ -5,6 +5,7 @@ namespace App\Support;
 use App\Hr\Hr;
 use App\Models\Machine;
 use App\Models\Staff;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
@@ -82,6 +83,14 @@ class Notify
      */
     public static function send(string $type, string $title, ?string $body, ?string $url, ?Staff $actor = null, ?string $ref = null): int
     {
+        try {
+            // Emails have their own settings (update-84). The PMA countdown goes out as one list: see EmailNotices::pmaExpiring().
+            if ($type !== 'pma_expiring') {
+                EmailNotices::event($type, $title, $body, $url, $actor);
+            }
+        } catch (\Throwable $e) {
+            Log::error('Email for '.$type.' failed: '.$e->getMessage());
+        }
         try {
             $people = Staff::where('active', true)->where('notify_enabled', true)
                 ->when($actor, fn ($q) => $q->where('id', '!=', $actor->id))->get()
@@ -173,6 +182,25 @@ class Notify
             route('fleet.show', $machine), $by, 'pma'.$machine->id);
     }
 
+    /** Machines of the own fleet whose PMA expires within 7 days, soonest first. */
+    public static function pmaSoon(): Collection
+    {
+        return Machine::query()->where('hidden', false)->where('ownership', 'own_fleet')->whereNotNull('pma_expiry')
+            ->whereBetween('pma_expiry', [today()->toDateString(), today()->addDays(7)->toDateString()])
+            ->orderBy('pma_expiry')->orderBy('unit_id')->get();
+    }
+
+    public static function pmaWhen(Machine $m): string
+    {
+        $days = (int) today()->diffInDays($m->pma_expiry, false);
+
+        return match (true) {
+            $days <= 0 => 'today',
+            $days === 1 => 'tomorrow',
+            default => "in $days days",
+        };
+    }
+
     /**
      * Daily run: one alert per machine whose PMA expires within 7 days (7, 6, ... 1, today).
      * Runs once a day even if the daily task is started twice. Also clears old bell entries.
@@ -185,17 +213,9 @@ class Notify
         }
         Settings::set('notify_pma_last_run', today()->toDateString(), 'system');
 
-        $machines = Machine::query()->where('hidden', false)->where('ownership', 'own_fleet')->whereNotNull('pma_expiry')
-            ->whereBetween('pma_expiry', [today()->toDateString(), today()->addDays(7)->toDateString()])
-            ->orderBy('pma_expiry')->orderBy('unit_id')->get();
+        $machines = self::pmaSoon();
         foreach ($machines as $m) {
-            $days = (int) today()->diffInDays($m->pma_expiry, false);
-            $when = match (true) {
-                $days <= 0 => 'today',
-                $days === 1 => 'tomorrow',
-                default => "in $days days",
-            };
-            self::send('pma_expiring', $m->unit_id.': PMA is expiring '.$when,
+            self::send('pma_expiring', $m->unit_id.': PMA is expiring '.self::pmaWhen($m),
                 'Expires '.$m->pma_expiry->format('D, j M Y').($m->pma_no ? ' · PMA no. '.$m->pma_no : ''),
                 route('fleet.show', $m), null, 'pma'.$m->id);
         }

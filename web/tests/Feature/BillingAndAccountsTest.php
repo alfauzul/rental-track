@@ -274,41 +274,6 @@ class BillingAndAccountsTest extends TestCase
         Mail::assertSent(Mailable::class, fn ($mail) => $mail->hasTo('accounts@equip-inc.com'));
     }
 
-    public function test_admin_sets_invoice_emails_and_others_cannot(): void
-    {
-        Mail::fake();
-        Settings::flush();
-        $admin = $this->person('admin');
-        $this->actingAs($admin)->get('/settings/accounts')->assertOk()->assertSee('Daily invoice notification')->assertSee('Monthly invoice summary');
-
-        $this->actingAs($admin)->from('/settings/accounts')->post('/settings/accounts', ['daily_on' => '1', 'daily_to' => 'a@equip-inc.com; not-an-email'])
-            ->assertSessionHasErrors('daily_to');
-        $this->actingAs($admin)->from('/settings/accounts')->post('/settings/accounts', ['monthly_on' => '1', 'monthly_to' => ''])
-            ->assertSessionHasErrors('monthly_to');
-        $this->actingAs($admin)->post('/settings/accounts', [
-            'daily_on' => '1', 'daily_to' => ' A@equip-inc.com ;b@equip-inc.com;', 'monthly_on' => '1', 'monthly_to' => 'boss@equip-inc.com',
-        ])->assertRedirect('/settings/accounts');
-        Settings::flush();
-        $this->assertSame(['a@equip-inc.com', 'b@equip-inc.com'], DailySummary::recipients());
-        $this->assertSame(['boss@equip-inc.com'], MonthlySummary::recipients());
-
-        $this->actingAs($admin)->from('/settings/accounts')->post('/settings/accounts/test/monthly')->assertSessionHas('status');
-        Mail::assertSent(MonthlyInvoiceSummary::class, fn ($m) => $m->hasTo('boss@equip-inc.com'));
-        $this->actingAs($admin)->from('/settings/accounts')->post('/settings/accounts/test/daily')->assertSessionHas('status');
-        Mail::assertSent(InvoiceSummary::class, fn ($m) => $m->hasTo('a@equip-inc.com') && $m->hasTo('b@equip-inc.com'));
-
-        // Switched off: the morning run sends neither.
-        $this->actingAs($admin)->post('/settings/accounts', ['daily_to' => 'a@equip-inc.com', 'monthly_to' => 'boss@equip-inc.com']);
-        Settings::flush();
-        Mail::fake();
-        $this->artisan('billing:daily --monthly')->assertSuccessful();
-        Mail::assertNothingSent();
-
-        $acc = $this->person('accounts');
-        $this->actingAs($acc)->get('/settings/accounts')->assertForbidden();
-        $this->actingAs($acc)->post('/settings/accounts', ['daily_to' => 'x@y.com'])->assertForbidden();
-    }
-
     public function test_monthly_summary_counts_last_month(): void
     {
         $job = $this->job(['start_date' => '2027-01-05', 'end_date' => '2027-03-04']);

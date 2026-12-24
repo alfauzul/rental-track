@@ -9,5 +9,5 @@
   <x-settings-head />
   <div class="hr" id="hr-main" tabindex="-1" data-page="{{ $page }}" data-api="{{ url('hr/api') }}" data-urls="{}"><p class="empty">Loading…</p></div>
   <div class="hr hr-toast" id="toast" role="status" aria-live="polite"></div>
-  <script src="{{ asset('js/hr.js') }}?v=82" defer></script>
+  <script src="{{ asset('js/hr.js') }}?v=84" defer></script>
 @endsection

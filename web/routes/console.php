@@ -12,7 +12,7 @@ Artisan::command('inspire', function () {
 })->purpose('Display an inspiring quote');
 
 // Every morning (Plesk scheduled task at 8:00 AM): make the day's billing lines, the PMA expiry alerts, then the emails
-// that Account settings has switched on: the daily summary, and on the 1st the monthly summary.
+// that Settings > Email notifications has switched on: the PMA list, the daily summary, and on the 1st the monthly summary.
 Artisan::command('billing:daily {--no-email : Only make the billing lines} {--monthly : Send the monthly summary today too}', function () {
     $added = Billing::syncAll();
     Cache::put('billing-sync:'.today()->toDateString(), true, now()->endOfDay());
@@ -23,6 +23,9 @@ Artisan::command('billing:daily {--no-email : Only make the billing lines} {--mo
     $this->info("PMA expiry alerts: $pma machine(s)");
     if ($this->option('no-email')) {
         return;
+    }
+    if ($pma) { // 0 when the alerts already went out today, so the email goes once a day too
+        $this->info('PMA expiry email sent to '.\App\Support\EmailNotices::pmaExpiring().' people.');
     }
     $sent = DailySummary::send();
     $this->info($sent ? "Invoice summary sent to $sent people." : 'No daily summary sent (switched off, nothing to invoice, or nobody to send to).');

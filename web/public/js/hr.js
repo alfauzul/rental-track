@@ -478,10 +478,10 @@ function wtCalc(card){
   $('[data-week]',card).textContent=n1(tot)+' h';
 }
 SUB.mail=async()=>`<div class="card" style="max-width:640px;padding:18px;display:grid;gap:12px"><h2 style="margin:0">Email notifications</h2>
-  <p class="muted">Emails are sent when someone submits leave, time off or a timesheet, and when it is approved or rejected. They also go to the bell and to phones with alerts on.<span data-edit> Send yourself a test to check that email arrives.</span></p>
+  <p class="muted">HR emails go out when someone submits leave, time off or a timesheet, and when it is approved or rejected. An admin can switch each one on or off and choose who gets it in Settings &gt; Email notifications. The bell and phone alerts are separate.<span data-edit> Send yourself a test to check that email arrives.</span></p>
   <div data-edit><button type="button" class="btn pri" data-act="mailtest">Send test email to me</button></div><div id="mailres" role="status" aria-live="polite"></div>
   <hr data-edit style="border:0;border-top:1px solid var(--line,#e5e7eb);width:100%"><h3 data-edit style="margin:0">Check a supervisor notification</h3>
-  <p class="muted" data-edit>Choose a staff member to see who would be emailed when they submit something. A test email is sent to that person.</p>
+  <p class="muted" data-edit>Choose a staff member to see who approves their requests. A test email is sent to that person.</p>
   <div data-edit style="display:flex;gap:8px;flex-wrap:wrap"><select id="mailstaff" class="in">${(await api('users_list')).filter(u=>+u.active).map(u=>`<option value="${u.id}">${esc(u.name)}</option>`).join('')}</select><button type="button" class="btn" data-act="mailsup">Send supervisor test</button></div><div id="mailsupres" role="status" aria-live="polite"></div></div>`;
 SUB.opts=async()=>{
   const d=await api('opt_list');

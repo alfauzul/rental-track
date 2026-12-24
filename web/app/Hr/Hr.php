@@ -3,6 +3,7 @@
 namespace App\Hr;
 
 use App\Models\Staff;
+use App\Support\EmailNotices;
 use App\Support\Notify;
 use DateTime;
 use Illuminate\Http\Exceptions\HttpResponseException;
@@ -477,29 +478,18 @@ class Hr
 
     // ---- Telling people --------------------------------------------------------------------------
 
-    /** Tells one person: bell list, phone alert and email, following their own notification choices. */
+    /** Tells one person on the bell list and by phone alert, following their own choices. Emails: App\Support\EmailNotices. */
     public static function tell(int $id, string $type, string $title, array $lines, string $url, int $by): void
     {
         $to = Staff::where('active', true)->find($id);
-        if (! $to || $id === $by || ! Notify::wants($to, $type)) {
-            return;
+        if ($to && $id !== $by && Notify::wants($to, $type)) {
+            Notify::sendTo([$to], $type, $title, implode(' ', $lines), $url);
         }
-        Notify::sendTo([$to], $type, $title, implode(' ', $lines), $url);
-        if (! filter_var($to->email, FILTER_VALIDATE_EMAIL)) {
-            return;
-        }
-        app()->terminating(function () use ($to, $title, $lines, $url) {
-            try {
-                self::mail($to, $title, $lines, $url);
-            } catch (\Throwable $e) {
-                Log::error('HR email failed: '.$e->getMessage());
-            }
-        });
     }
 
     public static function mail(Staff $to, string $subject, array $lines, string $url): void
     {
-        $body = 'Hi '.$to->name.",\n\n".implode("\n", $lines)."\n\nOpen HR: $url\n";
+        $body = EmailNotices::body('Hi '.$to->name, $lines, $url, true);
         Mail::raw($body, fn ($m) => $m->to($to->email)->subject(preg_replace('/\s+/', ' ', $subject)));
     }
 
@@ -514,10 +504,17 @@ class Hr
         return array_column(self::rows("SELECT id FROM hr_people WHERE role='admin' AND active=1 AND id<>?", [$id]), 'id');
     }
 
-    public static function tellApprovers(array $me, string $title, string $line): void
+    /** $kind: leave, timeoff or timesheet. $masked replaces $line in emails to extra addresses, when $line says something private. */
+    public static function tellApprovers(array $me, string $kind, string $title, string $line, ?string $masked = null): void
     {
-        foreach (self::approversOf((int) $me['id']) as $id) {
-            self::tell((int) $id, 'hr_request', $title, [$line, 'It is waiting for your approval.'], route('hr.approvals'), (int) $me['id']);
+        $approvers = array_map('intval', self::approversOf((int) $me['id']));
+        foreach ($approvers as $id) {
+            self::tell($id, 'hr_request', $title, [$line, 'It is waiting for your approval.'], route('hr.approvals'), (int) $me['id']);
+        }
+        try {
+            EmailNotices::hrRequest($kind.'_request', $me, $approvers, $title, $line, $masked ?? $line);
+        } catch (\Throwable $e) {
+            Log::error('HR email failed: '.$e->getMessage()); // the request itself is saved
         }
     }
 }

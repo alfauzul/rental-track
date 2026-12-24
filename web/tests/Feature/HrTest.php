@@ -412,8 +412,8 @@ class HrTest extends TestCase
         $admin = $this->person('Ad Min', 'staff', null, 'admin');
         $this->get('/login');
         // An admin without HR Admin Edit: no work time or activity types.
-        $this->actingAs($admin)->get('/settings')->assertRedirect('/settings/accounts');
-        $this->get('/settings/accounts')->assertOk()->assertSee('settings/access')->assertSee('settings/drive')->assertDontSee('settings/work-time');
+        $this->actingAs($admin)->get('/settings')->assertRedirect('/settings/emails');
+        $this->get('/settings/emails')->assertOk()->assertSee('settings/access')->assertSee('settings/drive')->assertDontSee('settings/work-time');
         $this->get('/settings/work-time')->assertForbidden();
         $this->get('/services')->assertSee('>Settings</h2>', false);
         $this->get('/profile')->assertSee(route('settings').'"', false);
@@ -422,7 +422,7 @@ class HrTest extends TestCase
         $this->actingAs($this->hr)->get('/settings')->assertRedirect('/settings/work-time');
         $this->get('/settings/work-time')->assertOk()->assertSee('data-page="work"', false)->assertDontSee('settings/access');
         $this->get('/settings/activity-types')->assertOk()->assertSee('data-page="opts"', false);
-        foreach (['accounts', 'access', 'drive'] as $p) {
+        foreach (['emails', 'access', 'drive'] as $p) {
             $this->get("/settings/$p")->assertForbidden();
         }
         $this->post('/settings/access', ['role' => 'service'])->assertForbidden();
