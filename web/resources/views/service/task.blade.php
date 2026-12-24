@@ -12,6 +12,8 @@
     .task-edit[open] summary { margin-bottom: 8px; }
     .task-update { border-top: 1px solid var(--line); padding: 10px 0; }
     .task-updates { margin-top: 10px; }
+    .task-col { display: grid; gap: 14px; align-content: start; min-width: 0; }
+    .task-finish { display: grid; gap: 12px; }
     .thumbs { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; margin: 6px 0; }
     .thumbs img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 10px; background: var(--seg); display: block; }
   </style>
@@ -19,6 +21,7 @@
   <div class="section lift">
     <x-flash />
     <div class="grid-2">
+      <div class="task-col">
       <div class="panel">
         <h2>{{ $task->item }}</h2>
         <dl class="facts">
@@ -90,6 +93,7 @@
           <datalist id="staff">@foreach ($team as $p)<option value="{{ $p->name }}">@endforeach</datalist>
         @endif
       </div>
+      </div>
 
       <div class="panel">
         <h2>Updates</h2>
@@ -135,7 +139,7 @@
     </div>
     @if ($canEdit)
       <div class="panel" style="margin-top:14px">
-          <form method="post" action="{{ route('service.tasks.done', $task) }}" class="form">
+          <form method="post" action="{{ route('service.tasks.done', $task) }}" class="form task-finish">
             @csrf
             @if ($task->done)
               <h3>Reopen</h3>
