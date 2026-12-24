@@ -25,7 +25,7 @@
         </dl>
         <h2 style="margin-top:12px">Issue</h2>
         <p class="pre">{{ $call->issue ?: '–' }}</p>
-        @include('service._call-photos', ['slot' => 'before', 'old' => $call->photo_before_url])
+        @include('service._call-photos', ['slot' => 'before', 'old' => $call->glidePhoto('before')])
       </div>
 
       <div class="panel">
@@ -75,7 +75,7 @@
         @if ($call->service_remarks)<h2 style="margin-top:12px">What was done</h2><p class="pre">{{ $call->service_remarks }}</p>@endif
 
         @if ($canEdit && ! $call->closed)
-          @include('service._call-photos', ['slot' => 'after', 'old' => $call->photo_after_url])
+          @include('service._call-photos', ['slot' => 'after', 'old' => $call->glidePhoto('after')])
           <form method="post" action="{{ route('service.calls.close', $call) }}" class="form sub-form">
             @csrf
             <h3>Close call</h3>
@@ -112,7 +112,7 @@
           </form>
           <datalist id="staff">@foreach ($team as $p)<option value="{{ $p->name }}">@endforeach</datalist>
         @else
-          @include('service._call-photos', ['slot' => 'after', 'old' => $call->photo_after_url])
+          @include('service._call-photos', ['slot' => 'after', 'old' => $call->glidePhoto('after')])
         @endif
         @if ($canEdit && $call->closed)
           <form method="post" action="{{ route('service.calls.reopen', $call) }}" onsubmit="return confirm('Reopen {{ $call->number() }}?')">

@@ -26,5 +26,30 @@
         </form>
       @endif
     </div>
+    @if ($glide && $glide['total'])
+      @php $all = $glide['moved'] === $glide['total']; @endphp
+      <div class="panel form" style="margin-top:16px" data-glide-move data-url="{{ route('settings.drive.glide') }}" @if (request('go')) data-go @endif>
+        <div><h2 style="margin:0">Documents still in Glide</h2>
+          <p class="muted" style="margin:4px 0 0">Copies certificates, manuals, signatures, service call photos and videos, and vehicle photos from Glide's storage to this Drive.
+            Each record switches to the new copy once it is checked. Nothing is deleted in Glide.</p></div>
+        <progress data-bar max="{{ $glide['total'] }}" value="{{ $glide['moved'] }}" style="width:100%;height:14px;accent-color:var(--brand)" aria-label="Files moved"></progress>
+        <p style="margin:0" data-count>{{ number_format($glide['moved']) }} of {{ number_format($glide['total']) }} files moved ({{ number_format($glide['mb']) }} MB)@if ($glide['failed']), {{ $glide['failed'] }} with a problem @endif</p>
+        @if ($all)
+          <p class="notice">All documents are on Google Drive. The app no longer uses Glide's storage.</p>
+        @else
+          <p class="notice" data-msg role="status" @if (! $glide['waiting']) hidden @endif>Press Start and keep this page open. You can stop at any time and go on later, and others can keep using the app.</p>
+          <div class="form-actions plain">
+            @if ($glide['waiting'])<button type="button" class="btn" data-start>{{ $glide['moved'] ? 'Continue' : 'Start' }}</button>@endif
+          </div>
+        @endif
+        @if ($glide['failed'])
+          <div class="notice warn">Could not be moved:
+            <ul>@foreach ($glide['problems'] as $p)<li><a class="link-inline" href="{{ $p->url }}" target="_blank" rel="noopener">{{ $p->name }}</a>: {{ $p->error }}</li>@endforeach</ul>
+          </div>
+          <form method="post" action="{{ route('settings.drive.glide.retry') }}">@csrf<div class="form-actions plain"><button class="btn ghost" type="submit">Try these again</button></div></form>
+        @endif
+      </div>
+      <script src="{{ asset('js/glide-move.js') }}?v=93" defer></script>
+    @endif
   </div>
 @endsection

@@ -177,12 +177,12 @@
           <div>
             <label class="field">Inspected by<input name="inspected_by_name" list="staff" value="{{ $v('inspected_by_name') }}" required></label>
             <x-helpers-pick :team="$team" :picked="old('helpers', $errors->any() ? [] : ($report->helpers ?? []))">When a PM, PDI or RI is completed, each person who submits timesheets gets a 1-hour activity, to review.</x-helpers-pick>
-            <x-signature-pad name="inspected_signature" :value="$report->inspected_signature_url" label="Inspector's signature" />
+            <x-signature-pad name="inspected_signature" :value="$report->signatureSrc('inspected')" label="Inspector's signature" />
           </div>
           <div>
             <label class="field">Checked by (customer)<input name="checked_by_name" value="{{ $v('checked_by_name') }}"></label>
             <label class="field">Date<input type="date" name="checked_by_date" value="{{ $v('checked_by_date') }}"></label>
-            <x-signature-pad name="checked_signature" :value="$report->checked_signature_url" label="Customer's signature" />
+            <x-signature-pad name="checked_signature" :value="$report->signatureSrc('checked')" label="Customer's signature" />
           </div>
         </div>
         <datalist id="staff">@foreach ($team as $p)<option value="{{ $p->name }}">@endforeach</datalist>

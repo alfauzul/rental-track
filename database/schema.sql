@@ -536,6 +536,27 @@ CREATE TABLE app_settings (
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Documents that were stored in Glide, and the Drive file each one became (update-93).
+CREATE TABLE glide_files (
+  id            BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  url           VARCHAR(500) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  folder        TEXT NOT NULL,                -- JSON list of folder names under "Rental Track" on Drive
+  name          VARCHAR(255) NOT NULL,        -- file name on Drive
+  status        ENUM('waiting','moved','failed') NOT NULL DEFAULT 'waiting',
+  mime          VARCHAR(100),
+  bytes         BIGINT UNSIGNED,
+  drive_id      VARCHAR(80),
+  upload_url    TEXT,                         -- Google's address for an upload that is not finished yet
+  attempts      TINYINT UNSIGNED NOT NULL DEFAULT 0,
+  error         VARCHAR(500),
+  claim         VARCHAR(40),                  -- taken by one worker until claimed_until
+  claimed_until DATETIME,
+  moved_at      DATETIME,
+  UNIQUE KEY (url),
+  KEY (status, claimed_until),
+  KEY (drive_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE audit_log (
   id         BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   at         DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,

@@ -59,6 +59,19 @@ class ServiceCall extends Model
         $this->update(['attended_at' => $first?->visited_at, 'attended_by' => $first?->attended_by]);
     }
 
+    /** The one photo or video per slot kept from Glide, or null. @return array{url: string, video: bool}|null */
+    public function glidePhoto(string $slot): ?array
+    {
+        $url = $this->{'photo_'.$slot.'_url'};
+        if (! $url) {
+            return null;
+        }
+        $id = \App\Support\GoogleDrive::idFrom($url);
+
+        return ['url' => $id ? route('files.drive', $id) : $url,
+            'video' => $id ? \App\Support\GlideMove::isVideo($id) : (bool) preg_match('/\.(mp4|mov)$/i', $url)];
+    }
+
     public function number(): string
     {
         return 'SC-'.str_pad((string) $this->id, 5, '0', STR_PAD_LEFT);

@@ -72,6 +72,15 @@ class InspectionReport extends Model
         return $this->client_machine ? trim('Client '.($this->client_model ?? '')) : ($this->machine->unit_id ?? 'machine');
     }
 
+    /** Where the browser gets a signature ('inspected' or 'checked'): a drawn one as is, one on Drive through the app. */
+    public function signatureSrc(string $who): ?string
+    {
+        $url = $this->{$who.'_signature_url'};
+        $id = \App\Support\GoogleDrive::idFrom($url);
+
+        return $id ? route('files.drive', $id) : $url;
+    }
+
     /** What was done, in words: "Quarterly service", "Annual service", "Pre-delivery inspection"... (notifications, popup). */
     public function workName(): string
     {

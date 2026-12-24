@@ -22,3 +22,12 @@ Uploaded machine documents (PMA certificate, manuals) are saved in the company G
 7. In the app: Settings > **Google Drive** > Connect Google Drive, choose the company Gmail, allow.
 
 After that, the machine edit page shows **Upload file** for each document.
+
+## Moving the documents out of Glide's storage (update-93)
+
+Settings > Google Drive shows how many files still sit in Glide's storage and moves them while the page is open
+(`App\Support\GlideMove`, table `glide_files`). A record's link changes only after its copy is on Drive and has the same
+checksum. The table stays as the record of which Glide link became which Drive file. Glide's storage is only read.
+
+Files that no record points to (report photos without a Cloudinary copy, earlier PMA certificates, time off attachments)
+are added to the list with SQL made by `scripts/import/glide_extras.py`.

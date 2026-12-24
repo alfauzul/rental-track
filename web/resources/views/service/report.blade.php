@@ -58,8 +58,8 @@
         @if ($report->inspected_signature_url || $report->checked_signature_url)
           <h2 style="margin-top:12px">Signatures</h2>
           <div class="sigs">
-            @if ($report->inspected_signature_url)<figure><img src="{{ $report->inspected_signature_url }}" alt="Inspected by signature" loading="lazy"><figcaption>Inspected by</figcaption></figure>@endif
-            @if ($report->checked_signature_url)<figure><img src="{{ $report->checked_signature_url }}" alt="Checked by signature" loading="lazy"><figcaption>Checked by</figcaption></figure>@endif
+            @if ($report->inspected_signature_url)<figure><img src="{{ $report->signatureSrc('inspected') }}" alt="Inspected by signature" loading="lazy"><figcaption>Inspected by</figcaption></figure>@endif
+            @if ($report->checked_signature_url)<figure><img src="{{ $report->signatureSrc('checked') }}" alt="Checked by signature" loading="lazy"><figcaption>Checked by</figcaption></figure>@endif
           </div>
         @endif
       </div>

@@ -41,7 +41,8 @@ class ReportPdf
             }
         }
 
-        $sig = fn ($v) => ! $v ? null : (str_starts_with($v, 'data:image/') ? $v : self::image(fn () => Http::timeout(30)->get($v)->throw()->body(), 400));
+        $sig = fn ($v) => ! $v ? null : (str_starts_with($v, 'data:image/') ? $v : self::image(
+            fn () => ($id = GoogleDrive::idFrom($v)) ? GoogleDrive::content($id) : Http::timeout(30)->get($v)->throw()->body(), 400));
         $asset = fn ($f) => 'data:image/png;base64,'.base64_encode((string) file_get_contents(resource_path('pdf/'.$f)));
 
         $html = view('pdf.report', [

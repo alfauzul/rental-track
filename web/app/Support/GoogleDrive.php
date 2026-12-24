@@ -114,18 +114,40 @@ class GoogleDrive
     /** Rental Track / Machines / <unit ID>; the first two are remembered. */
     public static function machineFolder(string $unitId): string
     {
+        return self::folder($unitId, self::machinesFolder());
+    }
+
+    private static function rootFolder(): string
+    {
         $root = Settings::get('drive_root_folder');
         if (! $root) {
             $root = self::folder('Rental Track');
             Settings::set('drive_root_folder', $root, 'system');
         }
+
+        return $root;
+    }
+
+    private static function machinesFolder(): string
+    {
         $machines = Settings::get('drive_machines_folder');
         if (! $machines) {
-            $machines = self::folder('Machines', $root);
+            $machines = self::folder('Machines', self::rootFolder());
             Settings::set('drive_machines_folder', $machines, 'system');
         }
 
-        return self::folder($unitId, $machines);
+        return $machines;
+    }
+
+    /** The folder at this path under "Rental Track", e.g. ['Machines', 'EB1', 'Signatures']; missing ones are made. @param string[] $names */
+    public static function path(array $names): string
+    {
+        $id = self::rootFolder();
+        foreach (array_values($names) as $i => $name) {
+            $id = $i === 0 && $name === 'Machines' ? self::machinesFolder() : self::folder($name, $id);
+        }
+
+        return $id;
     }
 
     /** Uploads a file (resumable upload, so large manuals work too); returns the file id. */
@@ -150,6 +172,41 @@ class GoogleDrive
         return $id;
     }
 
+    /** Throws when Drive is not connected or no longer accepts the saved sign-in. */
+    public static function check(): void
+    {
+        self::token();
+    }
+
+    /** Opens an upload that is sent in parts (see putPart); returns Google's address for it, good for a week. */
+    public static function startUpload(string $name, string $mime, int $size, string $folderId): string
+    {
+        $url = self::api()->withHeaders(['X-Upload-Content-Type' => $mime, 'X-Upload-Content-Length' => (string) $size])
+            ->post(self::UPLOAD.'?uploadType=resumable&fields=id,md5Checksum', ['name' => $name, 'parents' => [$folderId]])->throw()->header('Location');
+
+        return $url ?: throw new RuntimeException('Google Drive did not start the upload.');
+    }
+
+    /**
+     * Sends one part (every part but the last must be a multiple of 256 KB), or asks how far the upload got when $bytes is ''.
+     *
+     * @return array{next: int}|array{id: string, md5: ?string}|null where to go on from, the finished file, or null when Google dropped the upload
+     */
+    public static function putPart(string $uploadUrl, string $bytes, int $from, int $size): ?array
+    {
+        $range = $bytes === '' ? "bytes */$size" : sprintf('bytes %d-%d/%d', $from, $from + strlen($bytes) - 1, $size);
+        $res = Http::withToken(self::token())->withoutRedirecting()->timeout(120)->withHeaders(['Content-Range' => $range])
+            ->withBody($bytes, 'application/octet-stream')->put($uploadUrl);
+        if ($res->status() === 308) { // more to send; no Range header = nothing received yet
+            return ['next' => preg_match('/-(\d+)$/', $res->header('Range'), $m) ? (int) $m[1] + 1 : 0];
+        }
+        if (in_array($res->status(), [404, 410], true)) {
+            return null;
+        }
+
+        return ['id' => $res->throw()->json('id'), 'md5' => $res->json('md5Checksum')];
+    }
+
     /** Uploads bytes held in memory (photos, report PDFs); returns the file id. */
     public static function uploadBytes(string $bytes, string $name, string $mime, string $folderId): string
     {
@@ -172,25 +229,13 @@ class GoogleDrive
     /** Rental Track / Client machines / <report no.> for reports on a client's own machine (update-46). */
     public static function clientReportFolder(string $reportNo): string
     {
-        $root = Settings::get('drive_root_folder');
-        if (! $root) {
-            $root = self::folder('Rental Track');
-            Settings::set('drive_root_folder', $root, 'system');
-        }
-
-        return self::folder($reportNo, self::folder('Client machines', $root));
+        return self::folder($reportNo, self::folder('Client machines', self::rootFolder()));
     }
 
     /** Rental Track / Vehicles / <plate no.> for vehicle photos (update-59). */
     public static function vehicleFolder(string $plateNo): string
     {
-        $root = Settings::get('drive_root_folder');
-        if (! $root) {
-            $root = self::folder('Rental Track');
-            Settings::set('drive_root_folder', $root, 'system');
-        }
-
-        return self::folder($plateNo, self::folder('Vehicles', $root));
+        return self::folder($plateNo, self::folder('Vehicles', self::rootFolder()));
     }
 
     /** A file's bytes (small files only, e.g. photos for a PDF). */
@@ -213,10 +258,10 @@ class GoogleDrive
         return $res->ok() ? $res->json() : null;
     }
 
-    /** The file's bytes as a stream response from Google. */
-    public static function download(string $id)
+    /** The file's bytes as a stream response from Google; $range is an HTTP Range value for a part of it. */
+    public static function download(string $id, ?string $range = null)
     {
-        return Http::withToken(self::token())->withOptions(['stream' => true])->timeout(300)
+        return Http::withToken(self::token())->withHeaders($range ? ['Range' => $range] : [])->withOptions(['stream' => true])->timeout(300)
             ->get(self::API.'/files/'.rawurlencode($id), ['alt' => 'media'])->throw();
     }
 

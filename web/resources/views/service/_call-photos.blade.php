@@ -1,4 +1,4 @@
-{{-- Before / after repair photos on a service call. $slot = before|after, $old = the single photo link kept from Glide. --}}
+{{-- Before / after repair photos on a service call. $slot = before|after, $old = ServiceCall::glidePhoto(), the single photo or video kept from Glide. --}}
 @php
   use App\Models\ServiceCall;
   $label = ServiceCall::PHOTO_SLOTS[$slot];
@@ -8,7 +8,10 @@
   <h2>{{ $label }}</h2>
   <div class="slot-grid" data-photos>
     @if ($old)
-      <div class="slot"><a class="slot-img" href="{{ $old }}" target="_blank" rel="noopener"><img src="{{ $old }}" alt="{{ $label }} photo" loading="lazy"></a></div>
+      <div class="slot">
+        @if ($old['video'])<video class="slot-img" src="{{ $old['url'] }}" controls playsinline preload="metadata" style="display:block;width:100%" aria-label="{{ $label }} video"></video>
+        @else<a class="slot-img" href="{{ $old['url'] }}" target="_blank" rel="noopener"><img src="{{ $old['url'] }}" alt="{{ $label }} photo" loading="lazy"></a>@endif
+      </div>
     @endif
     @foreach ($list as $ph)
       <div class="slot">
