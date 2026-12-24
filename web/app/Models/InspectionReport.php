@@ -100,6 +100,12 @@ class InspectionReport extends Model
         return $this->client_machine ? trim("Client's machine ".($this->client_model ?? '')) : ($this->machine->unit_id ?? 'Machine');
     }
 
+    /** Where "Open PDF" goes: always through the app, never straight to the Drive copy (it is private to the company account). */
+    public function pdfLink(): ?string
+    {
+        return $this->pdf_url ? route('service.reports.pdf', $this) : null;
+    }
+
     public function isDraft(): bool
     {
         return $this->status === 'draft';

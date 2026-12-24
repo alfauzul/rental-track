@@ -234,6 +234,9 @@ class ServiceReportTest extends TestCase
             ->assertRedirect("/service/reports/{$r->id}")->assertSessionHas('completed', $r->report_no);
         $res = $this->actingAs($svc)->get("/service/reports/{$r->id}/pdf");
         $res->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        // "Open PDF" goes through the app, not to the company's private Drive file (zul 24 Dec).
+        $this->actingAs($svc)->get("/service/reports/{$r->id}")->assertSee("/service/reports/{$r->id}/pdf", false)->assertDontSee('drive.google.com', false);
+        $this->actingAs($svc)->withSession(['completed' => $r->report_no])->get("/service/reports/{$r->id}")->assertDontSee('drive.google.com', false);
 
         // Completed: no more edits; admin can reopen.
         $this->actingAs($svc)->get("/service/reports/{$r->id}/edit")->assertRedirect("/service/reports/{$r->id}");
@@ -241,6 +244,43 @@ class ServiceReportTest extends TestCase
         $this->actingAs($this->person('admin'))->post("/service/reports/{$r->id}/reopen")->assertRedirect("/service/reports/{$r->id}/edit");
         $this->assertSame('draft', $r->fresh()->status);
         Cache::forget('drive_access_token');
+    }
+
+    public function test_report_pdf_opens_for_service_or_fleet_access_without_drive(): void
+    {
+        Storage::fake('local');
+        Storage::disk('local')->put('reports/PM-B-T1.pdf', '%PDF-stored');
+        $m = $this->machine('boom_lift');
+        $row = fn (array $a) => InspectionReport::create($a + ['machine_id' => $m->id, 'machine_type' => 'boom_lift', 'kind' => 'pdi', 'status' => 'completed', 'report_date' => now()]);
+        $new = $row(['report_no' => 'PM-B-T1', 'pdf_file' => 'reports/PM-B-T1.pdf', 'pdf_url' => 'https://drive.google.com/file/d/PRIVATE12345/view']);
+        $old = $row(['report_no' => 'PM-B-T2', 'glide_row_id' => 'g-'.uniqid(), 'pdf_url' => 'https://drive.google.com/file/d/GLIDE1234567/view?usp=drivesdk']);
+        $lost = $row(['report_no' => 'PM-B-T3', 'pdf_file' => 'reports/gone.pdf', 'pdf_url' => 'https://drive.google.com/file/d/PRIVATE67890/view']);
+        $draft = $row(['report_no' => 'PM-B-T4', 'status' => 'draft']);
+        $with = function (array $levels) {
+            $p = $this->person('view_only');
+            foreach ($levels + ['service' => 'none', 'master' => 'none'] as $module => $level) {
+                DB::table('staff_access')->updateOrInsert(['staff_id' => $p->id, 'module' => $module], ['level' => $level]);
+            }
+
+            return $p;
+        };
+
+        $service = $with(['service' => 'view']);
+        $this->assertSame('%PDF-stored', $this->actingAs($service)->get("/service/reports/{$new->id}/pdf")->assertOk()->getContent());
+        // The original PDF of a Glide report opens on Drive (those are shared by link).
+        $this->actingAs($service)->get("/service/reports/{$old->id}/pdf")->assertRedirect($old->pdf_url);
+        // Stored copy missing: made again from the report, not sent to the private Drive file.
+        $this->assertStringStartsWith('%PDF', $this->actingAs($service)->get("/service/reports/{$lost->id}/pdf")->assertOk()->getContent());
+        $this->actingAs($service)->get("/service/reports/{$draft->id}/pdf")->assertOk();
+
+        // Fleet access only: the PDF links on the machine page open, drafts don't.
+        $fleet = $with(['master' => 'view']);
+        $this->actingAs($fleet)->get("/fleet/{$m->id}")->assertOk()->assertSee("/service/reports/{$new->id}/pdf", false)->assertDontSee('drive.google.com', false);
+        $this->actingAs($fleet)->get("/service/reports/{$new->id}/pdf")->assertOk();
+        $this->actingAs($fleet)->get("/service/reports/{$draft->id}/pdf")->assertForbidden();
+        $this->actingAs($with([]))->get("/service/reports/{$new->id}/pdf")->assertForbidden();
+        auth()->logout();
+        $this->get("/service/reports/{$new->id}/pdf")->assertRedirect('/login');
     }
 
     public function test_receiving_has_no_maintenance_and_scissor_pdf_renders(): void

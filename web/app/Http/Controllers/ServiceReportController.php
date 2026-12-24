@@ -9,6 +9,7 @@ use App\Models\Machine;
 use App\Models\Photo;
 use App\Models\RentalJob;
 use App\Models\Staff;
+use App\Support\Access;
 use App\Support\Checklists;
 use App\Support\GoogleDrive;
 use App\Support\Notify;
@@ -336,10 +337,18 @@ class ServiceReportController extends Controller
         return null;
     }
 
-    /** The PDF: the stored copy, or made now (drafts get a fresh preview each time). */
-    public function pdf(InspectionReport $report)
+    /**
+     * The PDF, served by the app so nobody needs their own Google Drive access: the stored copy, or made now
+     * (drafts get a fresh preview each time). Reports from Glide have no stored copy: their original PDF opens
+     * on Drive, where those files are already shared by link.
+     */
+    public function pdf(Request $request, InspectionReport $report)
     {
         abort_if($report->deleted_at, 404);
+        abort_if($report->isDraft() && ! Access::allows($request->user(), 'service'), 403);
+        if (! $report->isDraft() && $report->glide_row_id && ! $report->pdf_file && GoogleDrive::idFrom($report->pdf_url)) {
+            return redirect()->away($report->pdf_url);
+        }
         abort_unless(Checklists::supports($report->machine_type), 404);
         $bytes = ! $report->isDraft() && $report->pdf_file && Storage::disk('local')->exists($report->pdf_file)
             ? Storage::disk('local')->get($report->pdf_file)

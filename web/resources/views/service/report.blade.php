@@ -5,7 +5,7 @@
   <x-page-header :title="($report->report_no ?? 'Report').' · '.$report->unitLabel()" :sub="(InspectionReport::KINDS[$report->kind] ?? $report->kind).($report->inspection_type ? ' · '.$report->inspection_type : '')" :back="route('service.reports', ['kind' => $report->kind])">
     @if ($report->isDraft())
       @can('module', ['service', 'edit'])<a href="{{ route('service.reports.edit', $report) }}" class="btn white">Resume draft</a>@endcan
-    @elseif ($report->pdf_url)<a href="{{ $report->pdf_url }}" class="btn white" target="_blank" rel="noopener">Open PDF</a>@endif
+    @elseif ($report->pdf_url)<a href="{{ $report->pdfLink() }}" class="btn white" target="_blank" rel="noopener">Open PDF</a>@endif
     @if (! $report->isDraft() && auth()->user()->isAdmin() && Checklists::supports($report->machine_type))
       <form method="post" action="{{ route('service.reports.reopen', $report) }}" class="inline" onsubmit="return confirm('Reopen {{ $report->report_no }} as a draft? The PDF is made again when it is completed.')">@csrf<button class="btn white ghostish" type="submit">Reopen</button></form>
     @endif
@@ -20,7 +20,7 @@
         <p style="margin:0"><strong>{{ $report->machineName() }}</strong> {{ $report->workName() }} is completed by {{ $report->inspected_by_name ?: auth()->user()->name }}.</p>
         <p class="muted" style="margin:0">{{ $report->report_no }} · the PDF is ready and the team has been notified.</p>
         <div class="done-actions">
-          @if ($report->pdf_url)<a href="{{ $report->pdf_url }}" class="btn ghost" target="_blank" rel="noopener">Open PDF</a>@endif
+          @if ($report->pdf_url)<a href="{{ $report->pdfLink() }}" class="btn ghost" target="_blank" rel="noopener">Open PDF</a>@endif
           <button class="btn" type="button" onclick="this.closest('dialog').close()">OK</button>
         </div>
       </dialog>

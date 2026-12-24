@@ -35,6 +35,7 @@ class Shortcuts
         'Service' => [
             'service' => ['Service', 'service', 'service'],
             'service_call' => ['Service Call', 'call', 'service.calls'],
+            'pm_reports' => ['PM Reports', 'report', ['service.reports', ['kind' => 'all']]],
             'pm_due' => ['PM due', 'pm', 'service.due'],
             'pdi' => ['PDI', 'pdi', ['service.reports', ['kind' => 'pdi']]],
             'ri' => ['RI', 'ri', ['service.reports', ['kind' => 'receiving']]],

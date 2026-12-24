@@ -118,7 +118,7 @@
         @forelse ($reports as $r)
           <div class="row">
             <div>@can('module', ['service'])<a class="link" href="{{ route('service.reports.show', $r->id) }}"><strong>{{ $r->report_no }}</strong></a>{!! ($r->status ?? null) === 'draft' ? ' <span class="chip orange">Draft</span>' : '' !!}@else<strong>{{ $r->report_no }}</strong>@endcan<small>{{ $kinds[$r->kind] ?? $r->kind }}{{ $r->inspection_type ? ' · '.$r->inspection_type : '' }}{{ $r->hourmeter !== null ? ' · '.number_format($r->hourmeter, 1).' h' : '' }}</small></div>
-            <div class="right"><small>{{ \Carbon\Carbon::parse($r->report_date)->format('j M Y') }}</small>@if ($r->pdf_url)<small><a class="link-inline" href="{{ $r->pdf_url }}" target="_blank" rel="noopener">PDF ›</a></small>@endif</div>
+            <div class="right"><small>{{ \Carbon\Carbon::parse($r->report_date)->format('j M Y') }}</small>@if ($r->pdf_url && $r->status !== 'draft')<small><a class="link-inline" href="{{ route('service.reports.pdf', $r->id) }}" target="_blank" rel="noopener">PDF ›</a></small>@endif</div>
           </div>
         @empty
           <p class="muted">No service reports.</p>

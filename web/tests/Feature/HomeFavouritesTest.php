@@ -42,6 +42,11 @@ class HomeFavouritesTest extends TestCase
         $this->assertCount(11, json_decode($me->fresh()->home_favourites, true));
     }
 
+    public function test_pm_reports_is_on_all_services(): void
+    {
+        $this->actingAs($this->person('service'))->get('/services')->assertOk()->assertSeeInOrder(['Service Call', '/service/reports?kind=all', 'PM Reports', 'PM due'], false);
+    }
+
     public function test_pages_you_cannot_open_are_not_offered_or_saved(): void
     {
         $me = $this->person('view_only');

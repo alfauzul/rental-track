@@ -47,6 +47,9 @@ Route::middleware('auth')->group(function () {
     // Drive files (documents, photos) open for any signed-in person who can see the page linking them.
     Route::get('/files/drive/{id}', [\App\Http\Controllers\DriveController::class, 'show'])->name('files.drive');
 
+    // Report PDFs: also linked from the machine page, so service or fleet access is enough (drafts need service).
+    Route::get('/service/reports/{report}/pdf', [\App\Http\Controllers\ServiceReportController::class, 'pdf'])->middleware('module:service|master')->whereNumber('report')->name('service.reports.pdf');
+
     // Fleet (module "master")
     Route::middleware('module:master')->group(function () {
         Route::get('/fleet', [\App\Http\Controllers\FleetController::class, 'index'])->name('fleet');
@@ -195,7 +198,6 @@ Route::middleware('auth')->group(function () {
         Route::get('/service/reports/new', [\App\Http\Controllers\ServiceReportController::class, 'create'])->middleware('module:service,edit')->name('service.reports.create');
         Route::post('/service/reports', [\App\Http\Controllers\ServiceReportController::class, 'store'])->middleware('module:service,edit')->name('service.reports.store');
         Route::get('/service/reports/{report}', [\App\Http\Controllers\ServiceReportController::class, 'show'])->whereNumber('report')->name('service.reports.show');
-        Route::get('/service/reports/{report}/pdf', [\App\Http\Controllers\ServiceReportController::class, 'pdf'])->whereNumber('report')->name('service.reports.pdf');
         Route::get('/service/reports/{report}/edit', [\App\Http\Controllers\ServiceReportController::class, 'edit'])->middleware('module:service,edit')->name('service.reports.edit');
         Route::put('/service/reports/{report}', [\App\Http\Controllers\ServiceReportController::class, 'update'])->middleware('module:service,edit')->name('service.reports.update');
         Route::delete('/service/reports/{report}', [\App\Http\Controllers\ServiceReportController::class, 'destroy'])->middleware('module:service,edit')->name('service.reports.destroy');
