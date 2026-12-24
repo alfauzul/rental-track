@@ -9,6 +9,7 @@ use App\Models\Staff;
 use App\Support\Access;
 use App\Support\EmailNotices;
 use App\Support\Settings;
+use App\Support\SideMenu;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -60,6 +61,24 @@ class SettingsController extends Controller
         }
 
         return redirect()->route('settings.access', ['role' => $data['role']])->with('status', 'Default access for '.Access::ROLES[$data['role']].' saved.');
+    }
+
+    /** The side menu everyone gets until they make their own (update-91). */
+    public function menu()
+    {
+        return view('settings.menu', ['items' => SideMenu::editable(null), 'custom' => Staff::where('active', true)->whereNotNull('side_menu')->count()]);
+    }
+
+    public function saveMenu(Request $request)
+    {
+        if ($request->boolean('reset')) {
+            SideMenu::resetDefault($request->user()->name);
+
+            return redirect()->route('settings.menu')->with('status', 'The default side menu is back to the original.');
+        }
+        SideMenu::saveDefault($request->input('order'), $request->input('hidden'), $request->user()->name);
+
+        return redirect()->route('settings.menu')->with('status', 'Default side menu saved.');
     }
 
     /** Accounts and access for admins without HR Admin Edit; with it, the staff list is in HR Admin. */

@@ -1076,3 +1076,23 @@ a.pill { display: inline-flex; align-items: center; text-decoration: none; }
 .photo-edit { display: flex; align-items: center; gap: 14px; }
 .photo-edit small { display: block; margin-top: 6px; }
 .field[hidden] { display: none; }
+
+/* Side menu editor: own menu and the default in Settings (update-91) */
+.me-list { list-style: none; margin: 0; padding: 0; }
+.me-list li { border-top: 1px solid var(--line-soft); background: var(--card); }
+.me-list li:first-child { border-top: 0; }
+.me-list li.dragging { opacity: .45; }
+.me-list li.off > .me-row b, .me-list li.off > .me-row svg { opacity: .45; }
+.me-row { display: flex; align-items: center; gap: 8px; min-height: 48px; }
+.me-row label { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 14px; cursor: pointer; }
+.me-row label b { font-weight: 600; }
+.me-row input { width: 18px; height: 18px; margin: 0; flex: none; accent-color: var(--brand); }
+.me-row label svg { flex: none; }
+.me-grip { color: var(--muted); cursor: grab; font-size: 16px; line-height: 1; }
+.me-btn, .me-more { height: 36px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--ink); cursor: pointer; }
+.me-btn { width: 36px; flex: none; font-size: 15px; }
+.me-btn:disabled { opacity: .3; cursor: default; }
+.me-more { display: inline-flex; align-items: center; gap: 4px; padding: 0 10px; font-size: 13px; white-space: nowrap; }
+.me-more[aria-expanded="true"] svg { transform: rotate(180deg); }
+.me-sub { margin-left: 38px; border-top: 1px solid var(--line-soft); }
+@media (max-width: 760px) { .me-grip { display: none; } .me-sub { margin-left: 24px; } }

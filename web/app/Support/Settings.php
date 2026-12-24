@@ -19,7 +19,7 @@ class Settings
      */
     public static function pages(Staff $staff): array
     {
-        return ($staff->isAdmin() ? ['settings.emails' => 'Email notifications', 'settings.access' => 'Access level'] : [])
+        return ($staff->isAdmin() ? ['settings.emails' => 'Email notifications', 'settings.access' => 'Access level', 'settings.menu' => 'Side menu'] : [])
             + ($staff->isAdmin() && ! Hr::isAdmin($staff) ? ['settings.staff' => 'Staff'] : [])
             + (Hr::isAdmin($staff) ? ['settings.work' => 'Work time', 'settings.activities' => 'Activity types'] : [])
             + ($staff->isAdmin() ? ['settings.drive' => 'Google Drive'] : []);

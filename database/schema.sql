@@ -24,6 +24,7 @@ CREATE TABLE staff (
   notify_enabled BOOLEAN NOT NULL DEFAULT TRUE, -- notifications on/off (update-47)
   notify_off    VARCHAR(500),                -- notification kinds switched off, comma list (update-47)
   home_favourites TEXT,                      -- own "My favourites" tile keys, JSON list in order; NULL = standard set (update-63)
+  side_menu     TEXT,                        -- own side menu, JSON {order, hidden}; NULL = Admin's default (update-91)
   glide_row_id  VARCHAR(64) UNIQUE,
   created_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

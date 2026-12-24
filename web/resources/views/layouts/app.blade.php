@@ -1,138 +1,30 @@
 @extends('layouts.base')
 
-@php
-  $side = [
-    ['home', 'Home', 'home'], ['rental', 'Rental', 'rental'], ['schedule', 'Schedule', 'cal'], ['fleet', 'Fleet', 'fleet'], ['mob', 'MOB', 'mob'], ['demob', 'DEMOB', 'demob'],
-    ['services', 'All services', 'more'],
-  ];
-  // Side menu tooltips (update-90): route or group => what the page is for. Shown by public/js/side-tips.js.
-  $tips = [
-    'home' => 'Fleet numbers, today\'s work and your favourites.',
-    'rental' => 'All rental jobs. Add, edit and follow each job.',
-    'schedule' => 'See which machines are booked, and when.',
-    'fleet' => 'All machines with their details, status and documents.',
-    'mob' => 'Machines to deliver to site.',
-    'demob' => 'Machines to collect from site.',
-    'services' => 'Every page of the app in one place.',
-    'mmhe' => 'MMHE jobs and the steps to finish before invoicing.',
-    'group.service' => 'Service calls, PM, inspections and workshop tasks.',
-    'service' => 'Service numbers at a glance and the latest open calls.',
-    'service.calls' => 'Breakdowns and issues reported by clients.',
-    'service.pma' => 'PMA expiry dates and machines to renew.',
-    'service.new' => 'Start a new PM, PDI or receiving inspection report.',
-    'service.reports' => 'PM, PDI and receiving inspection reports.',
-    'service.due' => 'Machines with PM overdue or due soon.',
-    'service.tasks' => 'Repair and maintenance work at the workshop.',
-    'group.accounts' => 'Invoices, payments, credit notes and backcharges.',
-    'accounts' => 'Invoices to issue and invoices already issued.',
-    'credit-notes' => 'Credit for days not used after an early end date.',
-    'payments' => 'Payments received from clients.',
-    'back-charges' => 'Extra charges billed to clients.',
-    'group.master' => 'Client, driver and vehicle records.',
-    'clients' => 'Client companies and their details.',
-    'drivers' => 'Drivers who deliver and collect machines.',
-    'vehicles' => 'Lorries and their details.',
-    'group.hr' => 'Leave, time off, timesheets and attendance.',
-    'hr' => 'Your HR summary for today.',
-    'hr.leave' => 'Apply for leave and check your balance.',
-    'hr.timeoff' => 'Apply for time off and see your requests.',
-    'hr.timesheet' => 'Timesheets by month with their approval status.',
-    'hr.attendance' => 'Clock in, clock out and see this month\'s records.',
-    'hr.approvals' => 'Requests waiting for your decision.',
-    'hr.admin' => 'Staff records, monthly summary and HR reports.',
-    'analysis' => 'Machine utilization, rental income and rental rates.',
-    'settings' => 'App settings.',
-    'notifications' => 'Your alerts, and which ones you want to get.',
-    'profile' => 'Your phone, email, photo and password.',
-  ];
-@endphp
-
 @section('frame')
   <div class="app">
     {{-- Desktop: side menu --}}
     <aside class="side" aria-label="Menu">
       <x-brand :href="route('home')" />
       <nav class="side-nav">
-        @foreach ($side as [$route, $label, $icon])
-          <a href="{{ route($route) }}" data-tip="{{ $tips[$route] }}" @class(['on' => request()->routeIs($route, $route.'.*')])><x-icon :name="$icon" :size="20" color="currentColor" />{{ $label }}</a>
+        {{-- Pages, texts and each person's own order: App\Support\SideMenu (update-91). --}}
+        @foreach (\App\Support\SideMenu::for(auth()->user()) as $item)
+          @php $on = request()->routeIs(...$item['match']); @endphp
+          @if ($item['children'])
+            <details class="side-group" @if ($on) open @endif>
+              <summary data-tip="{{ $item['tip'] }}" @class(['on' => $on])><x-icon :name="$item['icon']" :size="20" color="currentColor" />{{ $item['label'] }}<span class="chev"><x-icon name="chev" :size="16" color="currentColor" /></span></summary>
+              <div class="side-sub">
+                @foreach ($item['children'] as $c)
+                  <a href="{{ route($c['key']) }}" data-tip="{{ $c['tip'] }}" @class(['on' => request()->routeIs(...$c['match'])])>{{ $c['label'] }}<x-side-count :item="$c['key']" /></a>
+                @endforeach
+              </div>
+            </details>
+          @else
+            <a href="{{ route($item['key']) }}" data-tip="{{ $item['tip'] }}" @class(['on' => $on])><x-icon :name="$item['icon']" :size="20" color="currentColor" />{{ $item['label'] }}<x-side-count :item="$item['key']" /></a>
+          @endif
         @endforeach
-        @can('module', ['rental|accounts'])
-          <a href="{{ route('mmhe') }}" data-tip="{{ $tips['mmhe'] }}" @class(['on' => request()->routeIs('mmhe', 'mmhe.*')])><x-icon name="ship" :size="20" color="currentColor" />MMHE</a>
-        @endcan
-        @can('module', ['service'])
-          @php $svcOpen = request()->routeIs('service', 'service.*'); @endphp
-          <details class="side-group" @if ($svcOpen) open @endif>
-            <summary data-tip="{{ $tips['group.service'] }}" @class(['on' => $svcOpen])><x-icon name="service" :size="20" color="currentColor" />Service<span class="chev"><x-icon name="chev" :size="16" color="currentColor" /></span></summary>
-            <div class="side-sub">
-              @foreach ([['service', 'Overview', ['service']], ['service.calls', 'Service Call', ['service.calls*']], ['service.pma', 'PMA', ['service.pma']], ['service.new', '+PM (new job)', ['service.new', 'service.reports.create']], ['service.reports', 'PM reports', ['service.reports', 'service.reports.show']], ['service.due', 'Service Due', ['service.due']], ['service.tasks', 'Workshop tasks', ['service.tasks*']]] as [$r, $l, $on])
-                <a href="{{ route($r) }}" data-tip="{{ $tips[$r] }}" @class(['on' => request()->routeIs(...$on)])>{{ $l }}</a>
-              @endforeach
-            </div>
-          </details>
-        @endcan
-        @php
-          $accLinks = array_filter([
-            Gate::allows('module', ['accounts']) ? ['accounts', 'Invoices', 'invoice', ['accounts', 'accounts.*']] : null,
-            Gate::allows('module', ['accounts']) ? ['credit-notes', 'Credit Notes', 'cn', ['credit-notes']] : null,
-            Gate::allows('module', ['accounts']) ? ['payments', 'Payments', 'pay', ['payments']] : null,
-            Gate::allows('module', ['back_charge']) ? ['back-charges', 'Backcharge', 'back', ['back-charges']] : null,
-          ]);
-          $accOpen = request()->routeIs('accounts', 'accounts.*', 'credit-notes', 'payments', 'back-charges');
-        @endphp
-        @if ($accLinks)
-          <details class="side-group" @if ($accOpen) open @endif>
-            <summary data-tip="{{ $tips['group.accounts'] }}" @class(['on' => $accOpen])><x-icon name="invoice" :size="20" color="currentColor" />Accounts<span class="chev"><x-icon name="chev" :size="16" color="currentColor" /></span></summary>
-            <div class="side-sub">
-              @foreach ($accLinks as [$route, $label, $icon, $match])
-                <a href="{{ route($route) }}" data-tip="{{ $tips[$route] }}" @class(['on' => request()->routeIs(...$match)])>{{ $label }}</a>
-              @endforeach
-            </div>
-          </details>
-        @endif
-        @php
-          $masterLinks = array_filter([
-            Gate::allows('module', ['master|rental']) ? ['clients', 'Clients', ['clients', 'clients.*']] : null,
-            Gate::allows('module', ['master|move']) ? ['drivers', 'Drivers', ['drivers', 'drivers.*']] : null,
-            Gate::allows('module', ['master|move']) ? ['vehicles', 'Vehicles', ['vehicles', 'vehicles.*']] : null,
-          ]);
-          $masterOpen = request()->routeIs('clients', 'clients.*', 'drivers', 'drivers.*', 'vehicles', 'vehicles.*');
-        @endphp
-        @if ($masterLinks)
-          <details class="side-group" @if ($masterOpen) open @endif>
-            <summary data-tip="{{ $tips['group.master'] }}" @class(['on' => $masterOpen])><x-icon name="client" :size="20" color="currentColor" />Clients &amp; transport<span class="chev"><x-icon name="chev" :size="16" color="currentColor" /></span></summary>
-            <div class="side-sub">
-              @foreach ($masterLinks as [$route, $label, $match])
-                <a href="{{ route($route) }}" data-tip="{{ $tips[$route] }}" @class(['on' => request()->routeIs(...$match)])>{{ $label }}</a>
-              @endforeach
-            </div>
-          </details>
-        @endif
-        @if (\App\Hr\Hr::isMember(auth()->user()))
-          @php
-            $hrOpen = request()->routeIs('hr', 'hr.*');
-            $hrWaiting = $hrOpen ? \App\Hr\Hr::approvals(\App\Hr\Hr::person(auth()->user())) : 0;
-          @endphp
-          <details class="side-group" @if ($hrOpen) open @endif>
-            <summary data-tip="{{ $tips['group.hr'] }}" @class(['on' => $hrOpen])><x-icon name="hr" :size="20" color="currentColor" />HR<span class="chev"><x-icon name="chev" :size="16" color="currentColor" /></span></summary>
-            <div class="side-sub">
-              @foreach (array_filter([['hr', 'Dashboard'], ['hr.leave', 'Leave'], ['hr.timeoff', 'Time Off'], \App\Hr\Hr::opensTimesheets(auth()->user()) ? ['hr.timesheet', 'Timesheet'] : null, ['hr.attendance', 'Attendance'],
-                  \App\Hr\Hr::isBoss(auth()->user()) ? ['hr.approvals', 'Approvals'] : null, \App\Hr\Hr::seesAdmin(auth()->user()) ? ['hr.admin', 'HR Admin'] : null]) as [$r, $l])
-                <a href="{{ route($r) }}" data-tip="{{ $tips[$r] }}" @class(['on' => request()->routeIs($r)])>{{ $l }}@if ($r === 'hr.approvals')<span class="side-count" data-hr-waiting @if (! $hrWaiting) hidden @endif>{{ $hrWaiting }}</span>@endif</a>
-              @endforeach
-            </div>
-          </details>
-        @endif
-        @can('module', ['reports'])
-          <a href="{{ route('analysis') }}" data-tip="{{ $tips['analysis'] }}" @class(['on' => request()->routeIs('analysis', 'rates*')])><x-icon name="chart" :size="20" color="currentColor" />Analysis</a>
-        @endcan
-        @if (\App\Support\Settings::pages(auth()->user()))
-          <a href="{{ route('settings') }}" data-tip="{{ $tips['settings'] }}" @class(['on' => request()->routeIs('settings*')])><x-icon name="settings" :size="20" color="currentColor" />Settings</a>
-        @endif
-        @php $unread = \App\Support\Notify::unread(auth()->user()); @endphp
-        <a href="{{ route('notifications') }}" data-tip="{{ $tips['notifications'] }}" @class(['on' => request()->routeIs('notifications*')])><x-icon name="bell" :size="20" color="currentColor" />Notifications @if ($unread)<span class="side-count">{{ $unread > 99 ? '99+' : $unread }}</span>@endif</a>
-        <a href="{{ route('profile') }}" data-tip="{{ $tips['profile'] }}" @class(['on' => request()->routeIs('profile', 'password.*')])><x-icon name="user" :size="20" color="currentColor" />Profile</a>
       </nav>
       <div class="side-foot">
+        <a href="{{ route('menu') }}" class="side-link" data-tip="Choose what this menu shows, and in what order."><x-icon name="sliders" :size="20" color="currentColor" />Customize menu</a>
         <x-theme-toggle :label="true" class="side-link" data-tip="Switch between day and night colours." />
         <form method="post" action="{{ route('logout') }}">
           @csrf

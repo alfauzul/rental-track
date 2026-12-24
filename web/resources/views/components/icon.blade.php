@@ -1,6 +1,7 @@
 @props(['name', 'size' => 26, 'color' => 'var(--brand)'])
 @php
 $paths = [
+  'sliders' => 'M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4',
   'rental' => 'M9 3h6v3H9zM7 4.5H5V21h14V4.5h-2M8 11h8M8 15h5',
   'add' => 'M12 5v14M5 12h14',
   'bell' => 'M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0',

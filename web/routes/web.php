@@ -35,6 +35,9 @@ Route::middleware('auth')->group(function () {
     // Each person's own "My favourites" tiles on Home (update-63).
     Route::get('/favourites', [HomeController::class, 'favourites'])->name('favourites');
     Route::post('/favourites', [HomeController::class, 'saveFavourites'])->name('favourites.save');
+    // Each person's own side menu: order, and which items show (update-91).
+    Route::get('/menu', [HomeController::class, 'menu'])->name('menu');
+    Route::post('/menu', [HomeController::class, 'saveMenu'])->name('menu.save');
     Route::get('/profile', [\App\Http\Controllers\ProfileController::class, 'show'])->name('profile');
     Route::post('/profile', [\App\Http\Controllers\ProfileController::class, 'update'])->middleware('throttle:10,1')->name('profile.update');
     Route::get('/profile/photo', [\App\Http\Controllers\ProfileController::class, 'photo'])->name('profile.photo');
@@ -251,6 +254,8 @@ Route::middleware('auth')->group(function () {
         Route::get('/settings/staff', [SettingsController::class, 'staff'])->name('settings.staff');
         Route::get('/settings/access', [SettingsController::class, 'access'])->name('settings.access');
         Route::post('/settings/access', [SettingsController::class, 'saveAccess'])->name('settings.access.update');
+        Route::get('/settings/side-menu', [SettingsController::class, 'menu'])->name('settings.menu');
+        Route::post('/settings/side-menu', [SettingsController::class, 'saveMenu'])->name('settings.menu.update');
         Route::redirect('/settings/accounts', '/settings/emails'); // its place before update-84
         Route::get('/settings/emails', [SettingsController::class, 'emails'])->name('settings.emails');
         Route::post('/settings/emails', [SettingsController::class, 'saveEmails'])->name('settings.emails.update');

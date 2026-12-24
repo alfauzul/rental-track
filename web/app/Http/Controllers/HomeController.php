@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Billing\Billing;
 use App\Support\Access;
 use App\Support\Shortcuts;
+use App\Support\SideMenu;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -55,6 +56,25 @@ class HomeController extends Controller
         $staff->forceFill(['home_favourites' => json_encode($keys)])->save();
 
         return redirect()->route('home')->with('status', 'My favourites saved.');
+    }
+
+    /** Order your own side menu and choose what it shows (update-91). */
+    public function menu()
+    {
+        return view('pages.menu', ['items' => SideMenu::editable(auth()->user()), 'own' => SideMenu::isOwn(auth()->user())]);
+    }
+
+    public function saveMenu(Request $request)
+    {
+        $staff = auth()->user();
+        if ($request->boolean('reset')) {
+            SideMenu::resetOwn($staff);
+
+            return redirect()->route('menu')->with('status', 'Your side menu is back to the default.');
+        }
+        SideMenu::saveOwn($staff, $request->input('order'), $request->input('hidden'));
+
+        return redirect()->route('menu')->with('status', 'Side menu saved.');
     }
 
     public function services()
