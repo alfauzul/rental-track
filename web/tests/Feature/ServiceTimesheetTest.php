@@ -198,18 +198,94 @@ class ServiceTimesheetTest extends TestCase
         $this->assertSame(['x', 0], [$old->fresh()->work_done, count($this->items($this->ali))]);
     }
 
-    public function test_workshop_task_done_adds_once(): void
+    private function newTask(): ServiceTask
     {
-        $m = $this->machine();
-        $t = ServiceTask::create(['machine_id' => $m->id, 'item' => 'Replace hose', 'done' => false, 'added_at' => now()]);
-        $url = "/service/tasks/{$t->id}/done";
-        $this->actingAs($this->ali)->post($url, ['helpers' => [$this->abu->id]])->assertRedirect();
-        $this->get("/service/tasks/{$t->id}")->assertOk()->assertSee('Helped by');
-        $this->post($url); // reopened
-        $this->post($url)->assertRedirect(); // done again, without Abu
-        $this->assertCount(1, $it = $this->items($this->ali));
-        $this->assertSame(['Workshop task: Replace hose', 'Own'], [$it[0]->description, $it[0]->owner_name]);
+        return ServiceTask::create(['machine_id' => $this->machine()->id, 'item' => 'Replace hose', 'done' => false, 'added_at' => now()]);
+    }
+
+    public function test_workshop_task_takes_an_attendance_each_day_until_done(): void
+    {
+        $t = $this->newTask();
+        $url = "/service/tasks/{$t->id}";
+        $day1 = ['visited_at' => now()->subDay()->format('Y-m-d').'T09:00', 'attended_by' => $this->ali->name, 'work_done' => 'Removed old hose', 'helpers' => [$this->abu->id]];
+        $this->actingAs($this->ali)->post("$url/visits", $day1)->assertRedirect($url)->assertSessionHas('status', fn ($s) => str_contains($s, $this->abu->name));
+        $this->post("$url/visits", $day1); // double tap
+        $this->post("$url/visits", ['visited_at' => now()->format('Y-m-d').'T00:00', 'attended_by' => $this->ali->name, 'work_done' => 'Fitted new hose']);
+        $this->assertFalse($t->fresh()->done);
+        $this->get($url)->assertOk()->assertSee('Attendance 2')->assertSee('helped by '.$this->abu->name)->assertDontSee('No attendance needed');
+        $this->get('/service/tasks?machine='.$t->machine_id)->assertOk()->assertSee('2 attendances');
+
+        $it = $this->items($this->ali);
+        $this->assertSame([[now()->subDay()->toDateString(), 'Workshop task: Replace hose. Removed old hose', 'Own'], [now()->toDateString(), 'Workshop task: Replace hose. Fitted new hose', 'Own']],
+            array_map(fn ($i) => [$i->work_date, $i->description, $i->owner_name], $it));
         $this->assertCount(1, $this->items($this->abu));
+
+        // Done: the attendances say it all, nothing more is added, and they can no longer be changed.
+        $v = $t->visits()->first();
+        $this->post("$url/done", ['note' => 'Tested OK', 'helpers' => [$this->abu->id]])->assertRedirect();
+        $this->assertSame([true, 2, 2, 1], [$t->fresh()->done, $t->visits()->count(), count($this->items($this->ali)), count($this->items($this->abu))]);
+        $this->post("$url/visits", $day1)->assertNotFound();
+        $this->put("$url/visits/{$v->id}", $day1)->assertNotFound();
+
+        // Reopened: a correction and a removal follow through to what nobody has reviewed.
+        $this->post("$url/done");
+        $this->put("$url/visits/{$v->id}", ['helpers' => []] + $day1)->assertRedirect();
+        $this->assertCount(0, $this->items($this->abu));
+        $this->delete("$url/visits/{$v->id}")->assertRedirect();
+        $this->assertCount(1, $this->items($this->ali));
+        $this->put($url, ['machine_id' => $t->machine_id, 'item' => 'Replace hydraulic hose'])->assertRedirect();
+        $this->assertSame('Workshop task: Replace hydraulic hose. Fitted new hose', $this->items($this->ali)[0]->description);
+    }
+
+    public function test_attendances_stay_with_their_own_task(): void
+    {
+        [$a, $b] = [$this->newTask(), $this->newTask()];
+        $c = $this->newCall($this->machine());
+        $this->visit($c);
+        $in = ['visited_at' => now()->format('Y-m-d').'T00:00', 'attended_by' => $this->ali->name];
+        $this->post("/service/tasks/{$a->id}/visits", $in)->assertRedirect();
+        $v = $a->visits()->first();
+        $this->put("/service/tasks/{$b->id}/visits/{$v->id}", $in)->assertNotFound();
+        $this->delete("/service/calls/{$c->id}/visits/{$v->id}")->assertNotFound();
+        $this->delete("/service/tasks/{$a->id}/visits/{$c->visits()->first()->id}")->assertNotFound();
+        $this->post("/service/tasks/{$a->id}/visits", ['visited_at' => now()->addDays(2)->format('Y-m-d\TH:i')] + $in)
+            ->assertSessionHasErrors(['visited_at' => 'An attendance cannot be in the future.']);
+    }
+
+    public function test_task_done_without_an_attendance_records_one(): void
+    {
+        $t = $this->newTask();
+        $url = "/service/tasks/{$t->id}/done";
+        $this->actingAs($this->ali)->post($url, ['visited' => '1', 'attended_by' => $this->ali->name, 'helpers' => [$this->abu->id]])->assertRedirect();
+        $this->post($url); // reopened
+        $this->post($url)->assertRedirect(); // done again
+        $this->assertSame(1, $t->visits()->count());
+        $this->assertCount(1, $it = $this->items($this->ali));
+        $this->assertSame('Workshop task: Replace hose', $it[0]->description);
+        $this->assertCount(1, $this->items($this->abu));
+
+        $none = $this->newTask();
+        $this->post("/service/tasks/{$none->id}/done", ['visited' => '0', 'attended_by' => $this->ali->name])->assertRedirect();
+        $this->assertSame([true, 0], [$none->fresh()->done, $none->visits()->count()]);
+        $this->assertCount(1, $this->items($this->ali));
+    }
+
+    public function test_who_helped_lists_only_service_staff(): void
+    {
+        $boss = $this->person('Boss');
+        $boss->forceFill(['role' => 'admin'])->save();
+        $gone = $this->person('Gone');
+        $gone->forceFill(['active' => false])->save();
+        $box = fn (Staff $s) => 'data-name="'.$s->name.'"';
+        $c = $this->newCall($this->machine());
+        $r = InspectionReport::create(['report_no' => 'PM-S-'.uniqid(), 'kind' => 'pm', 'machine_id' => $c->machine_id, 'machine_type' => 'scissor_lift', 'status' => 'draft', 'report_date' => today()]);
+        foreach (["/service/calls/{$c->id}", '/service/tasks/'.$this->newTask()->id, "/service/reports/{$r->id}/edit"] as $url) {
+            $this->actingAs($this->ali)->get($url)->assertOk()->assertSee($box($this->abu), false)->assertDontSee($box($boss), false)->assertDontSee($box($gone), false)
+                ->assertSee('<option value="'.$boss->name.'">', false); // still suggested as the person who did the work
+        }
+        // Someone ticked before the list was narrowed stays on that visit.
+        $this->visit($c, ['helpers' => [$boss->id]]);
+        $this->get("/service/calls/{$c->id}")->assertSee($box($boss), false);
     }
 
     public function test_completed_reports_add_service_pdi_once(): void

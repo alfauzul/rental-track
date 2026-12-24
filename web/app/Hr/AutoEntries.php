@@ -4,7 +4,6 @@ namespace App\Hr;
 
 use App\Models\InspectionReport;
 use App\Models\Machine;
-use App\Models\ServiceTask;
 use App\Models\ServiceVisit;
 use App\Models\Staff;
 use Illuminate\Database\Query\Builder;
@@ -13,8 +12,8 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
 /**
- * Service work on timesheets (update-77, zul 23 Dec): a completed PM / PDI / RI, a service call visit and a completed
- * workshop task each add one 1-hour activity for the person who did it and one for each helper. The activity counts at
+ * Service work on timesheets (update-77, zul 23 Dec): a completed PM / PDI / RI, a service call visit and an
+ * attendance to a workshop task (update-86) each add one 1-hour activity for the person who did it and one for each helper. The activity counts at
  * once and keeps its "please review" label (needs_review) until the person opens and saves it.
  *
  * hr_auto_entries remembers what was added for whom, so completing something again never adds it twice and an activity
@@ -37,6 +36,7 @@ class AutoEntries
         return self::sync('report', $r->id, $r->report_date->toDateString(), ...$people);
     }
 
+    /** A visit to a service call or an attendance to a workshop task. */
     public static function visit(ServiceVisit $v): string
     {
         if ($v->isImported()) {
@@ -45,12 +45,6 @@ class AutoEntries
         $people = $v->deleted_at ? [null, []] : [$v->attended_by, $v->helpers];
 
         return self::sync('visit', $v->id, $v->visited_at->toDateString(), ...$people);
-    }
-
-    /** Add only: a task that is reopened and done again keeps the activities from the first time. */
-    public static function task(ServiceTask $t): string
-    {
-        return self::sync('task', $t->id, ($t->done_at ?? now())->toDateString(), $t->done_by, $t->helpers, true);
     }
 
     public static function known(string $source, int $id): bool
@@ -102,10 +96,10 @@ class AutoEntries
     // ---- The work ------------------------------------------------------------------------------------------------
 
     /** Brings the activities of one piece of service work in line with who did it and when. */
-    private static function sync(string $source, int $id, string $date, ?string $main, ?array $helpers, bool $addOnly = false): string
+    private static function sync(string $source, int $id, string $date, ?string $main, ?array $helpers): string
     {
         try {
-            return DB::transaction(function () use ($source, $id, $date, $main, $helpers, $addOnly) {
+            return DB::transaction(function () use ($source, $id, $date, $main, $helpers) {
                 [$people, $unknown] = self::people($main, $helpers ?? []);
                 $row = $people->isEmpty() ? null : self::activity($source, $id);
                 $entries = fn () => DB::table('hr_auto_entries')->where('source', $source)->where('source_id', $id)->get()->keyBy('user_id');
@@ -113,15 +107,13 @@ class AutoEntries
                 DB::table('hr_profiles')->whereIn('staff_id', $people->pluck('id')->merge($entries()->keys()))->orderBy('staff_id')->lockForUpdate()->get();
                 $have = $entries();
 
-                if (! $addOnly) {
-                    foreach ($have->except($people->pluck('id')->all()) as $e) {
-                        self::withdraw($e);
-                    }
+                foreach ($have->except($people->pluck('id')->all()) as $e) {
+                    self::withdraw($e);
                 }
                 $added = $held = [];
                 foreach ($people as $p) {
                     $e = $have->get($p->id);
-                    if ($e && ! $e->held && ($addOnly || self::refresh($e, $date, $row))) {
+                    if ($e && ! $e->held && self::refresh($e, $date, $row)) {
                         continue;
                     }
                     $sheet = self::sheetFor($p->id, $date);
@@ -134,7 +126,7 @@ class AutoEntries
                 return self::note($added, $held, $unknown);
             }, 3);
         } catch (\Throwable $e) {
-            // The report, visit or task is already saved: a timesheet problem must not lose it.
+            // The report or visit is already saved: a timesheet problem must not lose it.
             Log::error('Timesheet entry for '.$source.' '.$id.': '.$e->getMessage());
 
             return 'It could not be added to the timesheets, so please add the activity there yourself.';
@@ -267,17 +259,18 @@ class AutoEntries
             [$kind, $machine, $text] = ['service', $r->machine, $r->workName().', '.$r->report_no];
             $client = $r->client_machine ? trim($r->client_model.' '.$r->client_serial_no) : '';
         } elseif ($source === 'visit') {
-            if (! ($v = ServiceVisit::live()->with('call.machine')->find($id))) {
+            if (! ($v = ServiceVisit::live()->with('call.machine', 'task.machine')->find($id))) {
                 return null;
             }
-            [$kind, $machine, $issue] = ['repair', $v->call->machine, $v->call->number()];
-            $text = $issue.': '.($v->work_done ?: $v->call->issue);
-            $loc = $v->call->in_house ? 'in_house' : null;
+            if ($v->task) {
+                [$kind, $machine, $text] = ['repair', $v->task->machine, 'Workshop task: '.$v->task->item.($v->work_done ? '. '.$v->work_done : '')];
+            } else {
+                [$kind, $machine, $issue] = ['repair', $v->call->machine, $v->call->number()];
+                $text = $issue.': '.($v->work_done ?: $v->call->issue);
+                $loc = $v->call->in_house ? 'in_house' : null;
+            }
         } else {
-            if (! ($t = ServiceTask::live()->with('machine')->find($id))) {
-                return null;
-            }
-            [$kind, $machine, $text] = ['repair', $t->machine, 'Workshop task: '.$t->item];
+            return null;
         }
 
         return ['activity' => self::option($kind), 'loc' => $loc, 'issue_no' => $issue, 'owner_name' => self::owner($machine),

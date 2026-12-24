@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-/** One visit to a service call (update-77). A call takes as many as it needs until the issue is fixed. */
+/** One visit to a service call (update-77) or one attendance to a workshop task (update-86). Each takes as many as it needs until it is closed. */
 class ServiceVisit extends Model
 {
     use HasHelpers;
@@ -24,6 +24,12 @@ class ServiceVisit extends Model
     public function call(): BelongsTo
     {
         return $this->belongsTo(ServiceCall::class, 'call_id');
+    }
+
+    /** The workshop task, when it is an attendance to one (update-86) and not a visit to a service call. */
+    public function task(): BelongsTo
+    {
+        return $this->belongsTo(ServiceTask::class, 'task_id');
     }
 
     /** Made from the attendance recorded before update-77: stays off the timesheets. */

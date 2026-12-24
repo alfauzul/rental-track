@@ -37,6 +37,12 @@ class ServiceTask extends Model
         return $this->hasMany(ServiceTaskUpdate::class, 'task_id')->whereNull('deleted_at')->orderByDesc('added_at')->orderByDesc('id');
     }
 
+    /** Attendances, oldest first: a task can take more than one day (update-86). */
+    public function visits(): HasMany
+    {
+        return $this->hasMany(ServiceVisit::class, 'task_id')->whereNull('deleted_at')->orderBy('visited_at')->orderBy('id');
+    }
+
     public function latestUpdate(): \Illuminate\Database\Eloquent\Relations\HasOne
     {
         return $this->hasOne(ServiceTaskUpdate::class, 'task_id')->ofMany(['id' => 'max'], fn ($q) => $q->whereNull('deleted_at'));

@@ -396,10 +396,12 @@ CREATE TABLE service_calls (
   FOREIGN KEY (machine_id) REFERENCES machines (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- Each time someone went to a service call (update-77); attended_at / attended_by above follow the first visit.
+-- Each time someone went to a service call (update-77) or worked on a workshop task (update-86).
+-- attended_at / attended_by of the call follow the first visit.
 CREATE TABLE service_visits (
   id          BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  call_id     BIGINT UNSIGNED NOT NULL,
+  call_id     BIGINT UNSIGNED,            -- either the call
+  task_id     BIGINT UNSIGNED,            -- or the workshop task (foreign key below)
   visited_at  DATETIME NOT NULL,
   attended_by VARCHAR(255),
   helpers     TEXT,                       -- JSON list of staff ids
@@ -421,12 +423,14 @@ CREATE TABLE service_tasks (               -- workshop to-do and findings (was "
   done        BOOLEAN NOT NULL DEFAULT FALSE,
   added_by    VARCHAR(255), added_at DATETIME,
   done_by     VARCHAR(255), done_at  DATETIME,
-  helpers     TEXT,                       -- who helped: JSON list of staff ids (update-77)
+  helpers     TEXT,                       -- who helped, tasks done before update-86; now on the attendances (service_visits)
   target_date DATE,
   deleted_at  DATETIME,
   FOREIGN KEY (job_id) REFERENCES rental_jobs (id),
   FOREIGN KEY (machine_id) REFERENCES machines (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+ALTER TABLE service_visits ADD KEY service_visits_task (task_id, visited_at), ADD CONSTRAINT service_visits_task_fk FOREIGN KEY (task_id) REFERENCES service_tasks (id);
 
 -- Progress notes on a workshop task (update-50).
 CREATE TABLE service_task_updates (
@@ -723,7 +727,7 @@ CREATE TABLE hr_timesheet_items (
 -- One row per person and piece of service work put on a timesheet, so nothing is added twice (update-77).
 CREATE TABLE hr_auto_entries (
   id         INT AUTO_INCREMENT PRIMARY KEY,
-  source     ENUM('report','visit','task') NOT NULL,
+  source     ENUM('report','visit','task') NOT NULL,  -- 'visit' = service_visits; 'task' is no longer used (update-86)
   source_id  BIGINT UNSIGNED NOT NULL,
   user_id    BIGINT UNSIGNED NOT NULL,
   work_date  DATE NOT NULL,

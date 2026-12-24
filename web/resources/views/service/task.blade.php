@@ -27,7 +27,8 @@
           <dt>Rental job</dt><dd>@if ($task->job)<a class="link" href="{{ route('rental.show', $task->job) }}">{{ $task->job->number() }}</a> · {{ $task->job->client->name ?? '–' }}@else – @endif</dd>
           <dt>Added</dt><dd>{{ $task->added_at?->format('j M Y, g:i A') ?? '–' }}@if ($task->added_by) · {{ $task->added_by }}@endif</dd>
           <dt>Target</dt><dd><span @class(['due-text' => $late])>{{ $task->target_date?->format('j M Y') ?? '–' }}</span></dd>
-          @if ($task->done)<dt>Done</dt><dd>{{ $task->done_at?->format('j M Y, g:i A') ?? 'Yes' }}@if ($task->done_by) · {{ $task->done_by }}@endif</dd>@if ($task->helpers && ($names = $task->helperNames()))<dt>Helped by</dt><dd>{{ $names }}</dd>@endif @endif
+          <dt>Attendances</dt><dd>{{ $task->visits->count() ?: '–' }}</dd>
+          @if ($task->done)<dt>Done</dt><dd>{{ $task->done_at?->format('j M Y, g:i A') ?? 'Yes' }}@if ($task->done_by) · {{ $task->done_by }}@endif</dd>@if ($task->visits->isEmpty() && $task->helpers && ($names = $task->helperNames()))<dt>Helped by</dt><dd>{{ $names }}</dd>@endif @endif
         </dl>
         @if ($task->description)<h2 style="margin-top:12px">Details</h2><p class="pre">{{ $task->description }}</p>@endif
 
@@ -48,7 +49,45 @@
               <div class="form-actions plain"><button class="btn" type="submit">Save task</button></div>
             </form>
           </details>
+        @endif
+      </div>
 
+      <div class="panel">
+        <h2>Attendances</h2>
+        @forelse ($task->visits as $n => $v)
+          @php $back = $errors->any() && old('_visit') === (string) $v->id; @endphp
+          <div class="visit">
+            <div class="visit-head"><strong>Attendance {{ $n + 1 }}</strong><span>{{ $v->when() }}</span></div>
+            <small class="muted">{{ $v->attended_by ?: 'Technician not recorded' }}@if ($v->helpers && ($names = $v->helperNames())) · helped by {{ $names }}@endif</small>
+            @if ($v->work_done)<p class="pre">{{ $v->work_done }}</p>@endif
+            @if ($canEdit && ! $task->done)
+              <details class="visit-edit" @if ($back) open @endif>
+                <summary><span class="link small-link" style="margin-left:0">Edit</span></summary>
+                <form method="post" action="{{ route('service.tasks.visits.update', [$task, $v]) }}" class="form">
+                  @csrf @method('PUT')<input type="hidden" name="_visit" value="{{ $v->id }}">
+                  @include('service._visit-fields', ['visit' => $v, 'old' => $back])
+                  <div class="form-actions plain"><button class="btn small" type="submit">Save attendance</button></div>
+                </form>
+                <form method="post" action="{{ route('service.tasks.visits.destroy', [$task, $v]) }}" onsubmit="return confirm('Remove attendance {{ $n + 1 }}? Timesheet activities from it that nobody has reviewed are removed too.')">
+                  @csrf @method('DELETE')<button class="btn ghost small danger" type="submit">Remove attendance</button>
+                </form>
+              </details>
+            @endif
+          </div>
+        @empty
+          <p class="muted" style="margin:0">No attendances {{ $task->done ? 'recorded' : 'yet. Add one each day someone works on the task, and mark it done when it is finished' }}.</p>
+        @endforelse
+        @if ($canEdit && ! $task->done)
+          @php $back = $errors->any() && old('_visit') === 'new'; @endphp
+          <details class="visit-new" @if ($back) open @endif>
+            <summary class="btn ghost small">+ Add attendance</summary>
+            <form method="post" action="{{ route('service.tasks.visits.store', $task) }}" class="form">
+              @csrf<input type="hidden" name="_visit" value="new">
+              @include('service._visit-fields', ['visit' => null, 'old' => $back])
+              <div class="form-actions plain"><button class="btn" type="submit">Save attendance</button></div>
+            </form>
+          </details>
+          <datalist id="staff">@foreach ($team as $p)<option value="{{ $p->name }}">@endforeach</datalist>
         @endif
       </div>
 
@@ -105,7 +144,20 @@
             @else
               <h3>Finish</h3>
               <label class="field">What was done (optional)<textarea name="note" rows="2" placeholder="e.g. Hose replaced, tested OK"></textarea></label>
-              <x-helpers-pick :team="$team" :picked="old('helpers', $task->helpers ?? [])">You and everyone ticked get a 1-hour activity on the timesheet, to review (only people who submit timesheets).</x-helpers-pick>
+              @if ($task->visits->isEmpty())
+                <div class="field">Did someone work on it?
+                  <div class="owner-toggle" role="radiogroup">
+                    <label><input type="radio" name="visited" value="1" checked onchange="this.closest('form').querySelector('.visited').hidden = false"><span>Yes, record today's attendance</span></label>
+                    <label><input type="radio" name="visited" value="0" onchange="this.closest('form').querySelector('.visited').hidden = true"><span>No attendance needed</span></label>
+                  </div>
+                </div>
+                <div class="visited">
+                  <label class="field">Attended by<input name="attended_by" list="staff" value="{{ $me->name }}"></label>
+                  <x-helpers-pick :team="$team" />
+                </div>
+              @else
+                <p class="muted" style="margin:0">Worked on it today too? Add the attendance above first, so it goes on the timesheet.</p>
+              @endif
               <div class="form-actions plain"><button class="btn" type="submit">Mark done</button></div>
             @endif
           </form>

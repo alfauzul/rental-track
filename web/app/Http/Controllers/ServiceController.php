@@ -156,14 +156,20 @@ class ServiceController extends Controller
         // The same visit sent twice (a double tap) counts once.
         $same = $call->visits()->where('visited_at', $data['visited_at'])->where('attended_by', $data['attended_by'])->first();
 
-        return $this->visitSaved($call, 'Visit saved.', $this->saveVisit($request, $same ?? $call->visits()->make(), $data));
+        $note = $this->saveVisit($request, $same ?? $call->visits()->make(), $data);
+        $call->syncAttended();
+
+        return $this->visitSaved($call, 'Visit saved.', $note);
     }
 
     public function updateVisit(Request $request, ServiceCall $call, ServiceVisit $visit)
     {
         $this->openVisit($call, $visit);
 
-        return $this->visitSaved($call, 'Visit saved.', $this->saveVisit($request, $visit, $this->validateVisit($request)));
+        $note = $this->saveVisit($request, $visit, $this->validateVisit($request));
+        $call->syncAttended();
+
+        return $this->visitSaved($call, 'Visit saved.', $note);
     }
 
     public function destroyVisit(ServiceCall $call, ServiceVisit $visit)
@@ -186,26 +192,25 @@ class ServiceController extends Controller
         return redirect()->route('service.calls.show', $call)->with('status', trim($done.' '.$note));
     }
 
-    private function validateVisit(Request $request): array
+    private function validateVisit(Request $request, string $what = 'A visit'): array
     {
         $data = $request->validate([
             'visited_at' => ['required', 'date', 'before_or_equal:'.now()->endOfDay()->toDateTimeString()],
             'attended_by' => ['required', 'string', 'max:255'],
             'work_done' => ['nullable', 'string', 'max:5000'],
             ...self::helperRules(),
-        ], ['visited_at.before_or_equal' => 'A visit cannot be in the future.']);
+        ], ['visited_at.before_or_equal' => $what.' cannot be in the future.']);
         $data['visited_at'] = \Carbon\Carbon::parse($data['visited_at'])->toDateTimeString();
 
         return $data;
     }
 
-    /** Saves the visit and puts it on the timesheets; returns the sentence about the timesheets. */
+    /** Saves the visit (to a call or a workshop task) and puts it on the timesheets; returns the sentence about the timesheets. */
     private function saveVisit(Request $request, ServiceVisit $visit, array $data): string
     {
         $visit->fill(['visited_at' => $data['visited_at'], 'attended_by' => $data['attended_by'], 'work_done' => $data['work_done'] ?? null,
             'helpers' => self::helperIds($request) ?: null]);
         $visit->fill($visit->exists ? ['updated_at' => now()] : ['created_by' => $request->user()->name, 'created_at' => now()])->save();
-        $visit->call->syncAttended();
 
         return AutoEntries::visit($visit);
     }
@@ -244,6 +249,7 @@ class ServiceController extends Controller
         if ($request->boolean('visited', true) && $call->visits()->doesntExist()) {
             $visit = $this->saveVisit($request, $call->visits()->make(), ['visited_at' => $data['closed_at'], 'work_done' => $data['service_remarks'],
                 'attended_by' => $data['attended_by'] ?? $request->user()->name]);
+            $call->syncAttended();
         }
         $call->update(\Illuminate\Support\Arr::except($data, ['visited', 'attended_by', 'helpers']) + ['closed' => true, 'closed_by' => $request->user()->name]);
 
@@ -340,7 +346,7 @@ class ServiceController extends Controller
                 $w->where(fn ($s) => $s->where('item', 'like', $like)->orWhere('description', 'like', $like)
                     ->orWhereHas('machine', fn ($m) => $m->where('unit_id', 'like', $like)->orWhere('model', 'like', $like)));
             });
-        $tasks = ServiceTask::live()->with('machine', 'job.client', 'latestUpdate')->withCount('updates')->where('done', $tab === 'done')
+        $tasks = ServiceTask::live()->with('machine', 'job.client', 'latestUpdate')->withCount('updates', 'visits')->withMax('visits', 'visited_at')->where('done', $tab === 'done')
             ->tap($filtered)
             ->tap(fn ($w) => $this->applySort($w, $request, [
                 'unit' => '(select unit_id from machines where machines.id = service_tasks.machine_id)',
@@ -384,9 +390,9 @@ class ServiceController extends Controller
     public function showTask(ServiceTask $task)
     {
         abort_if($task->deleted_at, 404);
-        $task->load('machine', 'job.client', 'updates');
+        $task->load('machine', 'job.client', 'updates', 'visits');
 
-        return view('service.task', ['task' => $task, 'team' => Staff::serviceTeam($task->helpers ?? []), 'drive' => GoogleDrive::connected(),
+        return view('service.task', ['task' => $task, 'team' => Staff::serviceTeam($task->visits->pluck('helpers')->flatten()->filter()->all()), 'drive' => GoogleDrive::connected(),
             'machines' => Machine::rentable()->orderBy('unit_id')->get(['id', 'unit_id', 'model'])]);
     }
 
@@ -403,8 +409,47 @@ class ServiceController extends Controller
             $data['job_id'] = $this->jobFor($data['machine_id'], $task->added_at ?? now());
         }
         $task->update($data);
+        // The machine and the task's name also show on the attendances' timesheet activities.
+        $task->visits->each(fn ($v) => AutoEntries::visit($v));
 
         return redirect()->route('service.tasks.show', $task)->with('status', 'Task saved.');
+    }
+
+    /** An attendance: someone worked on the task. As many as it takes until the task is marked done (zul 24 Dec). */
+    public function storeTaskVisit(Request $request, ServiceTask $task)
+    {
+        abort_if($task->deleted_at || $task->done, 404);
+        $data = $this->validateVisit($request, 'An attendance');
+        // The same attendance sent twice (a double tap) counts once.
+        $same = $task->visits()->where('visited_at', $data['visited_at'])->where('attended_by', $data['attended_by'])->first();
+
+        return $this->taskVisitSaved($task, 'Attendance saved.', $this->saveVisit($request, $same ?? $task->visits()->make(), $data));
+    }
+
+    public function updateTaskVisit(Request $request, ServiceTask $task, ServiceVisit $visit)
+    {
+        $this->openTaskVisit($task, $visit);
+
+        return $this->taskVisitSaved($task, 'Attendance saved.', $this->saveVisit($request, $visit, $this->validateVisit($request, 'An attendance')));
+    }
+
+    public function destroyTaskVisit(ServiceTask $task, ServiceVisit $visit)
+    {
+        $this->openTaskVisit($task, $visit);
+        $visit->update(['deleted_at' => now()]);
+        AutoEntries::visit($visit);
+
+        return $this->taskVisitSaved($task, 'Attendance removed.');
+    }
+
+    private function openTaskVisit(ServiceTask $task, ServiceVisit $visit): void
+    {
+        abort_if($task->deleted_at || $task->done || $visit->deleted_at || (int) $visit->task_id !== (int) $task->id, 404);
+    }
+
+    private function taskVisitSaved(ServiceTask $task, string $done, string $note = '')
+    {
+        return redirect()->route('service.tasks.show', $task)->with('status', trim($done.' '.$note));
     }
 
     public function destroyTask(ServiceTask $task)
@@ -484,16 +529,26 @@ class ServiceController extends Controller
     {
         abort_if($task->deleted_at, 404);
         $done = ! $task->done;
-        $request->validate(['note' => ['nullable', 'string', 'max:5000'], ...self::helperRules()]);
-        $task->update(['done' => $done, 'done_by' => $done ? $request->user()->name : null, 'done_at' => $done ? now() : null]
-            + ($done ? ['helpers' => self::helperIds($request) ?: null] : []));
-        $note = trim((string) $request->input('note'));
+        $data = $request->validate([
+            'note' => ['nullable', 'string', 'max:5000'],
+            // Nobody has recorded an attendance: finishing records it, unless the task needed none.
+            'visited' => ['nullable', 'boolean'],
+            'attended_by' => ['nullable', 'string', 'max:255'],
+            ...self::helperRules(),
+        ]);
+        $note = trim((string) ($data['note'] ?? ''));
+        $sheets = '';
+        if ($done && $request->boolean('visited', true) && $task->visits()->doesntExist()) {
+            $sheets = $this->saveVisit($request, $task->visits()->make(), ['visited_at' => now()->toDateTimeString(), 'work_done' => $note ?: null,
+                'attended_by' => ($data['attended_by'] ?? null) ?: $request->user()->name]);
+        }
+        $task->update(['done' => $done, 'done_by' => $done ? $request->user()->name : null, 'done_at' => $done ? now() : null]);
         if ($note !== '' || ! $done) {
             $task->updates()->create(['note' => $done ? 'Done: '.$note : 'Reopened'.($note !== '' ? ': '.$note : ''),
                 'added_by' => $request->user()->name, 'added_at' => now()]);
         }
 
-        return back()->with('status', $done ? trim('Task done. '.AutoEntries::task($task)) : 'Task reopened.');
+        return back()->with('status', $done ? trim('Task done. '.$sheets) : 'Task reopened.');
     }
 
     // ---------------------------------------------------------------- PM due
