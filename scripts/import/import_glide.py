@@ -391,6 +391,11 @@ class Importer:
         rows = []
         for r in salessum:
             due = d(r.get("Invoice Due Date"))
+            if not due and s(r.get("Rent Row ID")):
+                # Typed as text (14/01/2025) or left empty on a real invoice: use the invoice date, else the start date.
+                m = re.match(r"(\d{1,2})/(\d{1,2})/(\d{4})$", s(r.get("Invoice Due Date")) or "")
+                due = dt.date(int(m[3]), int(m[2]), int(m[1])) if m else d(r.get("Actual Invoice Date")) or d(r.get("Start Date"))
+                self.warn["invoice line without due date (invoice or start date used)"] += 1
             if not due:
                 self.warn["invoice line without due date (skipped)"] += 1
                 continue

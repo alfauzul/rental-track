@@ -1,17 +1,18 @@
 """Build the SQL files that replace all records on the live server with a fresh Glide export.
 
     python -I build_refresh.py --rental "Rental Tracking v3.xlsx" --service "Service Apps.xlsx" \
-        --export-date 2026-12-28 --db "mysql://user:password@localhost:3306/rt_refresh" --out DIR
+        --hr "HR App.xlsx" --export-date 2026-12-28 --db "mysql://user:password@localhost:3306/rt_refresh" --out DIR
 
 --db is a local scratch database (its name must contain "refresh"); it is dropped and made again.
 Nothing here connects to the live server. Output:
 
     1-load-new-data.sql.gz   puts the new data in new_ tables beside the live ones; the app does not see it
-    2-switch-over.sql        in one transaction: clears the old records, moves the new ones in, shows a count check
+    2-hr-files.zip           HR attachments and selfies, for storage/app/hr on the server
+    3-switch-over.sql        in one transaction: clears the old records, moves the new ones in, shows a count check
     refresh-report.md        row counts, warnings, and anything to look at before the switch-over
 
 Kept as they are on the server (never touched): staff, access levels, app settings (email, side menu, Google
-Drive, push keys), HR profiles, leave entitlements and HR settings. Machine categories set in the app are kept too.
+Drive, push keys), HR profiles and HR settings. Holidays are added to; leave figures come from the HR App. Machine categories set in the app are kept too.
 The output holds business and personal data: never commit it.
 """
 
@@ -31,6 +32,7 @@ import pymysql
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import import_glide  # noqa: E402
+import import_hr  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(HERE))
 HEADERS = os.path.join(HERE, "glide_headers.json")
@@ -41,12 +43,29 @@ REPLACED = [
     "mmhe_paperwork", "invoice_lines", "payments", "back_charges", "service_calls", "service_tasks",
     "service_visits", "inspection_reports", "checklist_answers", "battery_readings", "parts_replaced", "photos",
 ]
-# Trial records that Glide has no counterpart for: cleared and left empty. Children before parents.
+# Trial records: cleared. The hr_ ones among them are filled from the HR App. Children before parents.
 CLEARED = [
     "service_task_updates", "user_notifications", "audit_log",
     "hr_auto_entries", "hr_timesheet_items", "hr_timesheets", "hr_leaves", "hr_timeoffs", "hr_attendance",
     "hr_month_locks", "hr_audit_log",
 ]
+# HR App: staging table -> how its rows go in. {p} = staff id of the person, {a} = of whoever decided.
+HR_JOIN = " JOIN new_hr_people u ON u.pid = x.pid"
+HR_APPROVER = " LEFT JOIN new_hr_people a ON a.pid = x.approver_pid"
+HR_FILL = [
+    ("hr_attendance", "INSERT INTO hr_attendance (id, user_id, in_at, in_photo, out_at, out_photo) SELECT x.id, u.staff_id, x.in_at, x.in_photo, x.out_at, x.out_photo FROM new_hr_attendance x" + HR_JOIN),
+    ("hr_leaves", "INSERT INTO hr_leaves (id, user_id, type, start_date, end_date, days, remarks, address, attachment, status, approver_id, decision_note, decided_at) "
+                  "SELECT x.id, u.staff_id, x.type, x.start_date, x.end_date, x.days, x.remarks, x.address, x.attachment, x.status, a.staff_id, x.decision_note, x.decided_at FROM new_hr_leaves x" + HR_JOIN + HR_APPROVER),
+    ("hr_timeoffs", "INSERT INTO hr_timeoffs (id, user_id, off_date, start_time, end_time, hours, remarks, status, approver_id, decision_note, decided_at) "
+                    "SELECT x.id, u.staff_id, x.off_date, x.start_time, x.end_time, x.hours, x.remarks, x.status, a.staff_id, x.decision_note, x.decided_at FROM new_hr_timeoffs x" + HR_JOIN + HR_APPROVER),
+    ("hr_timesheets", "INSERT INTO hr_timesheets (id, user_id, work_date, hours, status, approver_id, decided_at, late_on) "
+                      "SELECT x.id, u.staff_id, x.work_date, x.hours, x.status, a.staff_id, x.decided_at, x.late_on FROM new_hr_timesheets x" + HR_JOIN + HR_APPROVER),
+    ("hr_timesheet_items", "INSERT INTO hr_timesheet_items (id, ts_id, activity, loc, issue_no, site, site_detail, owner_name, machine_id, hours, description) "
+                           "SELECT id, ts_id, activity, loc, issue_no, site, site_detail, owner_name, machine_id, hours, description FROM new_hr_timesheet_items"),
+]
+MATCH_PEOPLE = """UPDATE new_hr_people p SET p.staff_id = COALESCE(
+  (SELECT MIN(s.id) FROM staff s WHERE s.email = p.email), (SELECT MIN(s.id) FROM staff s WHERE s.glide_row_id = p.glide_row_id));
+"""
 KEPT = [
     "staff", "staff_access", "role_defaults", "password_reset_tokens", "push_subscriptions", "app_settings", "depots",
     "hr_profiles", "hr_leave_years", "hr_worktypes", "hr_worktime_days", "hr_holidays", "hr_ts_options",
@@ -78,6 +97,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--rental", required=True)
     ap.add_argument("--service", required=True)
+    ap.add_argument("--hr", required=True, help="the HR App export")
+    ap.add_argument("--files-cache", default="hr-files-cache", help="folder that keeps downloaded HR files between runs")
     ap.add_argument("--export-date", required=True, type=dt.date.fromisoformat, help="the day zul exported the data")
     ap.add_argument("--db", required=True)
     ap.add_argument("--out", required=True)
@@ -136,11 +157,16 @@ def main():
     # Glide has billed up to the day of the export, so the app's own billing starts the day after.
     cur.execute("UPDATE rental_jobs SET last_alert_date = GREATEST(COALESCE(last_alert_date, %s), %s)", (a.export_date, a.export_date))
 
+    hr = import_hr.HrImport(a.hr)
+    hr.store(cur)
+    failed_files = hr.zip_files(os.path.join(a.out, "2-hr-files.zip"), a.files_cache)
+
     counts = {t: rows(f"SELECT COUNT(*) FROM `{t}`")[0][0] for t in REPLACED}
+    counts |= {t: len(hr.rows[f"new_{t}"]) for t, _ in HR_FILL}
 
     # ---- file 1
     head = f"-- Rental Track: Glide data exported {a.export_date:%d %b %Y}, loaded into new_ tables beside the live ones.\n" \
-           "-- Safe to import at any time, and again: the app does not use these tables until 2-switch-over.sql.\n"
+           "-- Safe to import at any time, and again: the app does not use these tables until 3-switch-over.sql.\n"
     with gzip.open(os.path.join(a.out, "1-load-new-data.sql.gz"), "wt", encoding="utf-8") as out:
         out.write(head + "SET NAMES utf8mb4;\nSET SESSION sql_mode = 'NO_AUTO_VALUE_ON_ZERO';\n\n")
         out.write("DROP TABLE IF EXISTS new_ready;\n")
@@ -157,9 +183,17 @@ def main():
                 if line.startswith("/*M!"):  # MariaDB client-only line
                     continue
                 out.write(line + "\n")
+        out.write(subprocess.run(["mysqldump", *login, "--add-drop-table", "--complete-insert", "--skip-comments", "--skip-add-locks", "--skip-lock-tables", "--skip-disable-keys", "--single-transaction",
+                                  "--net-buffer-length=400000", "--default-character-set=utf8mb4", name, *import_hr.DDL], env=env, check=True, capture_output=True)
+                  .stdout.decode("utf-8").replace("/*M!999999\\- enable the sandbox mode */", ""))
         # Written last: a load that stopped halfway has no new_ready rows, and the switch-over refuses to run.
         out.write("INSERT INTO new_ready VALUES " + ",".join(f"('{t}',{n})" for t, n in counts.items()) + ";\n")
-        out.write("\n" + check_sql("new_") + "\n")
+        out.write("\n" + check_sql("new_", counts) + "\n")
+        out.write("\n-- People in the HR App without an account here: must be empty before the switch-over.\n" + MATCH_PEOPLE)
+        out.write("SELECT name AS hr_person_without_account, email FROM new_hr_people WHERE staff_id IS NULL;\n")
+        out.write("\n-- Supervisors that differ between the HR App and here. Those set here are kept.\n"
+                  "SELECT p.name AS person, p.supervisor AS supervisor_in_hr_app, h.name AS supervisor_kept FROM new_hr_people p JOIN hr_profiles f ON f.staff_id = p.staff_id "
+                  "LEFT JOIN staff h ON h.id = f.supervisor_id WHERE COALESCE(p.supervisor, '') <> COALESCE(h.name, '') AND p.supervisor <> p.name;\n")
         glide_staff = rows("SELECT name, email, role FROM staff WHERE active = 1 ORDER BY name")
         out.write("\n-- People in Glide without an account here. Nobody is added automatically.\n")
         out.write("SELECT g.* FROM (" + " UNION ALL ".join(
@@ -170,16 +204,18 @@ def main():
     cols = {t: ", ".join(f"`{r[0]}`" for r in rows(
         "SELECT column_name FROM information_schema.columns WHERE table_schema = DATABASE() "
         f"AND table_name = '{t}' ORDER BY ordinal_position")) for t in REPLACED}
-    with open(os.path.join(a.out, "2-switch-over.sql"), "w", encoding="utf-8") as out:
+    with open(os.path.join(a.out, "3-switch-over.sql"), "w", encoding="utf-8") as out:
         out.write(f"""-- Rental Track: clears the old records and puts in the Glide data of {a.export_date:%d %b %Y}.
 -- THIS CANNOT BE UNDONE without a backup: export the whole database in phpMyAdmin first.
 -- Needs 1-load-new-data.sql.gz. All or nothing: if anything fails, the old records stay.
 SET NAMES utf8mb4;
 
--- Stops here with an error ("returns more than 1 row") if the new data is not completely loaded.
-SELECT IF((SELECT COUNT(*) FROM new_ready) = {len(REPLACED)}
+-- Stops here with an error ("returns more than 1 row") if the new data is not completely loaded,
+-- or if someone in the HR App has no account here.
+{MATCH_PEOPLE}SELECT IF((SELECT COUNT(*) FROM new_ready) = {len(counts)}
+  AND (SELECT COUNT(DISTINCT staff_id) FROM new_hr_people) = (SELECT COUNT(*) FROM new_hr_people)
 """)
-        for t in REPLACED:
+        for t in counts:
             out.write(f"  AND (SELECT COUNT(*) FROM new_{t}) = (SELECT expected FROM new_ready WHERE tbl = '{t}')\n")
         out.write("""  , 'New data complete', (SELECT tbl FROM (SELECT 'not' AS tbl UNION ALL SELECT 'complete') z)) AS check_before_start;
 
@@ -194,14 +230,23 @@ START TRANSACTION;
         out.write("\n")
         for t in REPLACED:
             out.write(f"INSERT INTO {t} ({cols[t]}) SELECT {cols[t]} FROM new_{t};\n")
+        out.write("\n-- HR App\n" + "".join(f"{q};\n" for _, q in HR_FILL))
+        out.write("""INSERT INTO hr_leave_years (user_id, year, entitled, accumulated, prev, note, updated_at)
+  SELECT u.staff_id, x.year, x.entitled, x.accumulated, x.prev, x.note, NOW() FROM new_hr_leave_years x JOIN new_hr_people u ON u.pid = x.pid
+  ON DUPLICATE KEY UPDATE entitled = VALUES(entitled), accumulated = VALUES(accumulated), prev = VALUES(prev), note = VALUES(note), updated_at = VALUES(updated_at);
+DELETE FROM hr_holidays WHERE hdate = '2026-12-24' AND name = 'Christmas';  -- a trial entry, Christmas is on the 25th
+INSERT INTO hr_holidays (hdate, name) SELECT hdate, name FROM new_hr_holidays ON DUPLICATE KEY UPDATE name = VALUES(name);
+""")
         out.write("\nCOMMIT;\n\n-- New records number on from the last one in the new data, not from the trial ones.\n")
         for t in REPLACED + CLEARED:
             if t != "hr_month_locks":
                 out.write(f"ALTER TABLE {t} AUTO_INCREMENT = 1;\n")
-        out.write("\n" + check_sql("") + "\n\nDROP TABLE new_ready, " + ", ".join(f"new_{t}" for t in REPLACED) + ";\n")
+        out.write("\n" + check_sql("", counts) + "\n\nDROP TABLE new_ready, " + ", ".join([f"new_{t}" for t in REPLACED] + list(import_hr.DDL)) + ";\n")
 
     # ---- report
     with open(report_path, "a", encoding="utf-8") as f:
+        f.write("\n## HR App\n\n| | Rows |\n| --- | ---: |\n" + "".join(f"| {t[7:]} | {len(r):,} |\n" for t, r in hr.rows.items()) + f"| files in the zip | {len(hr.files) - len(failed_files):,} |\n")
+        f.write("\n" + "".join(f"- {w}: {n:,}\n" for w, n in hr.warn.most_common()) + "".join(f"- file problem: {x}\n" for x in failed_files))
         f.write(f"\nExport date {a.export_date}. The app bills from the day after.\n")
         if problems:
             f.write("\nMissing from the export:\n\n" + "".join(f"- {p}\n" for p in problems))
@@ -217,10 +262,10 @@ START TRANSACTION;
     print(f"Written to {a.out}")
 
 
-def check_sql(prefix):
+def check_sql(prefix, tables):
     """A result table for phpMyAdmin: each table's rows against what the export holds."""
     return "SELECT tbl AS data, expected, found, IF(expected = found, 'OK', 'DIFFERENT') AS result FROM (\n" + "\n  UNION ALL ".join(
-        f"SELECT tbl, expected, (SELECT COUNT(*) FROM {prefix}{t}) AS found FROM new_ready WHERE tbl = '{t}'" for t in REPLACED) + "\n) c;"
+        f"SELECT tbl, expected, (SELECT COUNT(*) FROM {prefix}{t}) AS found FROM new_ready WHERE tbl = '{t}'" for t in tables) + "\n) c;"
 
 
 if __name__ == "__main__":
