@@ -32,7 +32,7 @@ const plural=(n,w)=>`${n} ${w}${n===1?'':'s'}`;
 const PAGES={},AFTER={};
 const root=$('#hr-main'),URLS=JSON.parse(root.dataset.urls),ACC=JSON.parse(root.dataset.access||'null'),page=root.dataset.page,ACCOUNTS=page==='staff';
 let me;
-const st={late:{},tok:0,timer:0,week:monday(todayIso()),tsd:/^\d{4}-\d{2}-\d{2}$/.test(new URLSearchParams(location.search).get('d')||'')?new URLSearchParams(location.search).get('d'):todayIso(),ym:todayIso().slice(0,7),sel:todayIso(),calMine:false,rf:'all',apf:'all',at:'staff',
+const st={late:{},tok:0,timer:0,week:monday(todayIso()),tsd:/^\d{4}-\d{2}-\d{2}$/.test(new URLSearchParams(location.search).get('d')||'')?new URLSearchParams(location.search).get('d'):todayIso(),ym:todayIso().slice(0,7),sel:todayIso(),sf:{ts:'all',lv:'all',to:'all'},calMine:false,rf:'all',apf:'all',at:'staff',
   sy:+todayIso().slice(0,4),sm:+todayIso().slice(5,7),suid:0,users:[],rep:[],edit:null,q:''};
 
 async function api(a,body){
@@ -103,7 +103,7 @@ PAGES.today=async()=>{
   const d=await api('today');
   me.approvals=d.approvals;badge();
   const todo=[];
-  if(d.missing_days)todo.push(['ts',`${plural(d.missing_days,'work day')} this week ${d.missing_days===1?'has':'have'} not been submitted yet`,'Open timesheet']);
+  if(d.missing_days)todo.push(['ts',`${plural(d.missing_days,'work day')} this week ${d.missing_days===1?'has':'have'} not been submitted yet`,'Open timesheet',todayIso()]);
   if(d.review.n)todo.push(['ts',`${d.review.n} auto-added ${d.review.n==1?'activity':'activities'} to review and update`,'Review',d.review.d]);
   if(d.held.n)todo.push(['ts',`${d.held.n} ${d.held.n==1?'activity':'activities'} from service work not on your timesheet yet`,'Open day',d.held.d]);
   if(d.pending.rejected)todo.push(['ts',`${plural(d.pending.rejected,'timesheet day')} rejected. Fix and send again.`,'Fix now']);
@@ -121,6 +121,8 @@ PAGES.today=async()=>{
   <div class="grid g2 sec"><div><h2 style="margin-bottom:10px">Who's away today</h2>${who(d.today)}</div><div><h2 style="margin-bottom:10px">Who's away tomorrow</h2>${who(d.tomorrow)}</div></div>`;
 };
 /* ---------- Requests ---------- */
+/* A day of leave made from 8 hours of time off, as a row of the Leave lists. */
+const convLeave=r=>({type:r.type,start_date:r.date,end_date:r.date,days:1,status:'converted',remarks:'Converted from 8 hours of time off when the counter reached 8 hours'});
 const isPast=r=>(r.end_date||r.off_date)<todayIso();
 const reqPage=kind=>async()=>{
   const isLv=kind==='lv',[l,c]=await Promise.all([api('req_list'),isLv?api(`team_cal&ym=${st.ym}${st.calMine?'&mine=1':''}`):null]);
@@ -132,7 +134,7 @@ const reqPage=kind=>async()=>{
   const up=items.filter(i=>i.end>=todayIso()).sort((a,b)=>a.date<b.date?-1:1),pa=items.filter(i=>i.end<todayIso()).sort((a,b)=>a.date<b.date?1:-1);
   const row=i=>{const r=i.r;
     if(i.k==='cv'){const day=`1 day of ${TYPES[r.type].toLowerCase()}`;
-      return isLv?lvRow({type:r.type,start_date:r.date,end_date:r.date,days:1,status:'converted',remarks:'Converted from 8 hours of time off when your counter reached 8 hours'})
+      return isLv?lvRow(convLeave(r))
         :{cells:[`<strong class="nowrap">${DS(r.date)}</strong>${narrow(`8 hours converted into ${day}. See it under Leave.`)}`,`–${narrow('8 h')}`,'8',`8 hours converted into ${day}. See it under Leave.`,stCell('converted'),'']}}
     const can=i.s==='pending'||(i.s==='approved'&&i.end>=todayIso()),x=can?`<button class="btn sm bad" data-act="cancel" data-k="${i.k}" data-id="${i.id}" data-m="${i.date<todayIso()?1:0}">Cancel</button>`:'';
     return i.k==='lv'?lvRow(r,x):toRow(r,x)};
@@ -203,13 +205,23 @@ function newReq(kind='lv'){
 
 /* ---------- Timesheet (daily activities) ---------- */
 const LOC={in_house:'In-House',on_site:'On Site'};
-PAGES.ts=async()=>{
+/* The page opens on the list of timesheet days. A link with ?d= (+ Add new, a row of your own, alerts) opens that day's week. */
+const DAY=new URLSearchParams(location.search).has('d');
+PAGES.ts=()=>DAY?weekPage():listPage();
+AFTER.ts=()=>{if(DAY)tsPaint()};
+async function listPage(){
+  const d=st.tl=await api(`sheets&y=${st.sy}&m=${st.sm}`),acts=r=>esc([...new Set(r.items.map(i=>i.activity))].join(', '))||'No activities';
+  const cols=[...(d.team?[['Staff','c-a']]:[]),['Date'],['Activities','wide remarks'],['Hours','wide num'],['Status','status']];
+  return `${d.needed||d.team?'':'<p class="banner" role="note" style="margin-bottom:12px">You do not need to submit timesheets. Days you sent before are kept here to look at.</p>'}
+  <div class="tl-top"><div class="hr-filters">${ymSel()}</div>${d.needed?`<button class="btn pri" data-act="go" data-p="ts" data-d="${todayIso()}">+ Add new</button>`:''}</div>
+  ${jobs(cols,d.rows.map(r=>({attr:`class="ts-row" data-act="tsopen" data-id="${r.id}"`,cells:[...(d.team?[pn(r.name,r.photo,'sm')]:[]),`<button type="button" class="rowbtn">${DS(r.work_date)}</button>${narrow(`${n1(r.hours)} h, ${acts(r)}`)}`,acts(r),n1(r.hours),tag(r.status)]})),`No timesheets in ${MN[st.sm-1]} ${st.sy}.`)}`;
+}
+async function weekPage(){
   const w=await api('week&start='+monday(st.tsd));st.w=w;st.week=w.start;
   const cur=monday(todayIso())===w.start;
   return hdr(`<div class="mbar" style="gap:6px"><button class="btn" data-act="wk" data-d="-7" aria-label="Previous week">&lsaquo;</button><b class="num">${DS(w.start)} to ${DS(w.end)}</b><button class="btn" data-act="wk" data-d="7" aria-label="Next week">&rsaquo;</button>${cur?'':'<button class="btn sm" data-act="wk" data-d="0">This week</button>'}</div>`)+
   `${w.needed?'<p class="muted">Pick a day, add what you worked on, then send that day to your supervisor.</p>':'<p class="banner" role="note">You do not need to submit timesheets. Days you sent before are kept here to look at.</p>'}<div id="tsw" style="margin-top:12px"></div>`;
-};
-AFTER.ts=()=>tsPaint();
+}
 function tsPaint(){
   const w=st.w,box=$('#tsw');if(!box)return;
   const sel=w.days.find(d=>d.date===st.tsd)||w.days[0];st.tsd=sel.date;
@@ -360,7 +372,7 @@ PAGES.adm=async()=>{
   const body=edit?await SUB[st.at]():'<p class="banner" role="note" style="margin-bottom:12px">You can view HR Admin, but not change it.</p>'+readOnly(await SUB[st.at]());
   return `<div class="chips" role="tablist" style="margin-bottom:16px">${tabs.map(([k,n])=>`<button class="chip ${st.at===k?'on':''}" role="tab" aria-selected="${st.at===k}" data-act="at" data-k="${k}">${n}</button>`).join('')}</div>${body}`;
 };
-const VIEW_ACTS=['csv'];
+const VIEW_ACTS=['csv','sf'];
 function readOnly(html){
   const t=document.createElement('template');t.innerHTML=html;const c=t.content;
   $$('[data-act]',c).forEach(b=>{if(!VIEW_ACTS.includes(b.dataset.act))b.matches('tr')?b.removeAttribute('data-act'):b.remove()});
@@ -368,6 +380,20 @@ function readOnly(html){
     return t.innerHTML;
 }
 const SUB={};
+/* The three lists of Monthly summary, each with its own All / Approved only switch. Leave made from time off comes from approved time off, so it counts as approved. */
+const SUM_LISTS={
+  ts:['Timesheet days',d=>jobs([['Date','nowrap'],['Activities'],['Hours','num'],['Normal','wide num'],['1.5x','wide num'],['2.0x','wide num'],['Status','status'],['','wide acts-cell']],picked('ts',d.rows).map(r=>{
+    const bt=d.locked?'':`<button class="btn sm" data-act="admts" data-d="${r.work_date}">Edit</button>`;
+    return {attr:d.locked?'':`data-act="admts" data-d="${r.work_date}"`,cells:[`<strong>${DS(r.work_date)}</strong>`,`${esc(r.items.map(i=>i.activity).join(', ')||'No activities')}${r.notes?`<small>${esc(r.notes)}</small>`:''}`,n1(r.hours),n1(r.n),n1(r.x15),n1(r.x2),stCell(r.status,bt),bt]}}),
+    d.rows.length?'No approved timesheet days this month.':+(st.users.find(u=>u.id==st.suid)||{}).needs_timesheet?'No timesheet days this month.':'This person does not submit timesheets.')],
+  lv:['Leave',d=>{const all=[...d.lv,...d.conv.map(convLeave)].sort((a,b)=>a.start_date<b.start_date?-1:a.start_date>b.start_date?1:0);
+    return jobs(LV_COLS,picked('lv',all).map(r=>lvRow(r,r.status==='converted'?'':reqBtn('lv',r,d))),all.length?'No approved leave this month.':'No leave this month.')}],
+  to:['Time off',d=>jobs(TO_COLS,picked('to',d.to).map(r=>toRow(r,reqBtn('to',r,d))),d.to.length?'No approved time off this month.':'No time off this month.')],
+};
+const picked=(k,rows)=>st.sf[k]==='all'?rows:rows.filter(r=>r.status==='approved'||r.status==='converted');
+const reqBtn=(k,i,d)=>d.locked?'':`<button class="btn sm" data-act="admreq" data-k="${k}" data-id="${i.id}" data-s="${i.status}">Change status</button>`;
+const sumList=k=>{const [title,draw]=SUM_LISTS[k];
+  return `<div class="sec" id="sum-${k}"><div class="ph sum-h"><h2>${title}</h2><div class="seg" role="group" aria-label="Show ${title.toLowerCase()}">${[['all','All'],['approved','Approved only']].map(([v,l])=>`<button type="button" class="${st.sf[k]===v?'on':''}" aria-pressed="${st.sf[k]===v}" data-act="sf" data-k="${k}" data-v="${v}">${l}</button>`).join('')}</div></div>${draw(st.sumd)}</div>`};
 SUB.staff=async()=>{
   st.users=await api(ACCOUNTS?'accounts_list':'users_list');
   const cols=ACCOUNTS?ACCOUNT_COLS:STAFF_COLS,row=ACCOUNTS?accountRow:staffRow;
@@ -511,7 +537,7 @@ SUB.opts=async()=>{
 SUB.sum=async()=>{
   st.users=await api('users_list');if(!st.suid||!st.users.some(u=>u.id==st.suid))st.suid=me.id;
   const d=await api(`summary&user_id=${st.suid}&y=${st.sy}&m=${st.sm}`);st.sumd=d;
-  const c=(l,v,u)=>`<div class="card stat"><small>${l}</small><b>${n1(v)}</b><small>${u}</small></div>`;
+  const c=(l,v,u)=>`<div class="card stat"><small>${l}</small><b>${n1(v)}</b><small>${u}</small></div>`,fromOff=n=>n?`Days, ${n} from time off`:'Days';
   return `<div class="hr-filters"><label>Name<select data-chg="suid">${st.users.map(u=>`<option value="${u.id}" ${u.id==st.suid?'selected':''}>${esc(u.name)}</option>`).join('')}</select></label>${ymSel()}</div>
   ${d.locked?'<p class="warn" style="margin-bottom:10px">This month is locked. Unlock it in Month-end to make changes.</p>':''}
   <div class="ph" style="margin:4px 0 8px"><h2 style="flex:1">Annual leave ${st.sy}</h2><button class="btn sm" data-act="leave" data-id="${st.suid}" data-y="${st.sy}">Adjust leave</button></div>
@@ -522,14 +548,8 @@ SUB.sum=async()=>{
   <div class="grid g4" style="margin-top:12px">${c('Time off counter',d.lb.to.counter,'Hours toward the next day')}${c('Days from time off',d.lb.to.days,'Deducted from leave')}</div>
   <div class="ph" style="margin:18px 0 8px"><h2 style="flex:1">Monthly summary</h2></div>
   <div class="grid g4">${c('Working hours',d.t.total,'Approved')}${c('Normal hours',d.t.n,'Hours')}${c('1.5x hours',d.t.x15,'Hours')}${c('2.0x hours',d.t.x2,'Hours')}</div>
-  <div class="grid g4" style="margin-top:12px">${c('Leave in '+d.prev_label,d.prev_month,'Days')}${c('Leave in '+MN[st.sm-1],d.this_month,'Days')}${c('Medical leave in '+MN[st.sm-1],d.medical_month,'Days')}${c('Other leave in '+MN[st.sm-1],d.other_month,'Days')}</div>
-  <div class="sec"><div class="ph" style="margin-bottom:4px"><h2 style="flex:1">Timesheet days</h2>${d.locked?'':'<button class="btn sm" data-act="admts">Add a day</button>'}</div>
-  ${jobs([['Date','nowrap'],['Activities'],['Hours','num'],['Normal','wide num'],['1.5x','wide num'],['2.0x','wide num'],['Status','status'],['','wide acts-cell']],d.rows.map(r=>{
-    const bt=d.locked?'':`<button class="btn sm" data-act="admts" data-d="${r.work_date}">Edit</button>`;
-    return {attr:d.locked?'':`data-act="admts" data-d="${r.work_date}"`,cells:[`<strong>${DS(r.work_date)}</strong>`,`${esc(r.items.map(i=>i.activity).join(', ')||'No activities')}${r.notes?`<small>${esc(r.notes)}</small>`:''}`,n1(r.hours),n1(r.n),n1(r.x15),n1(r.x2),stCell(r.status,bt),bt]}}),+(st.users.find(u=>u.id==st.suid)||{}).needs_timesheet?'No timesheet days this month.':'This person does not submit timesheets.')}</div>
-  ${(()=>{const bt=(k,i)=>d.locked?'':`<button class="btn sm" data-act="admreq" data-k="${k}" data-id="${i.id}" data-s="${i.status}">Change status</button>`;
-    return `<div class="sec"><h2>Leave</h2>${jobs(LV_COLS,d.lv.map(r=>lvRow(r,bt('lv',r))),'No leave this month.')}</div>
-  <div class="sec"><h2>Time off</h2>${jobs(TO_COLS,d.to.map(r=>toRow(r,bt('to',r))),'No time off this month.')}</div>`})()}`;
+  <div class="grid g4" style="margin-top:12px">${c('Leave in '+d.prev_label,d.prev_month+d.conv_prev,fromOff(d.conv_prev))}${c('Leave in '+MN[st.sm-1],d.this_month+d.conv.length,fromOff(d.conv.length))}${c('Medical leave in '+MN[st.sm-1],d.medical_month,'Days')}${c('Other leave in '+MN[st.sm-1],d.other_month,'Days')}</div>
+  ${['ts','lv','to'].map(sumList).join('')}`;
 };
 SUB.rep=async()=>{
   st.rep=await api(`report&y=${st.sy}&m=${st.sm}`);
@@ -562,6 +582,9 @@ const A={
       <div class="acts" style="margin-top:8px"><button type="button" class="btn sm" data-act="photopick">${me.photo?'Change photo':'Upload photo'}</button>${me.photo?'<button type="button" class="btn sm bad" data-act="photodel">Remove</button>':''}<input type="file" id="pfile" accept="image/*" hidden></div><small id="pmsg" class="err" role="alert"></small></div></div>
     `,null,{plain:true}),
   clock:b=>clockModal(b.dir),newreq:b=>newReq(b.k),
+  tsopen:b=>{const r=st.tl.rows.find(x=>x.id==b.id);if(r.mine){A.go({p:'ts',d:r.work_date});return}
+    modal(`${r.name}, ${DS(r.work_date)}`,`<div style="display:flex;justify-content:space-between;align-items:center"><b class="num">${n1(r.hours)} h</b>${tag(r.status)}</div>${r.decision_note?`<p class="muted">Note: ${esc(r.decision_note)}</p>`:''}<div class="alist">${r.items.map(i=>actCard(i,'','Auto-added from service work, not reviewed by the staff member yet')).join('')||'<p class="empty">No activities.</p>'}</div>`,null,{plain:true})},
+  sf:b=>{st.sf[b.k]=b.v;const h=sumList(b.k);$('#sum-'+b.k).outerHTML=me.role==='admin'?h:readOnly(h);$(`#sum-${b.k} .seg .on`).focus()},
   rf:b=>{st.rf=b.k;render()},apf:b=>{st.apf=b.k;render()},at:b=>{st.at=b.k;st.q='';render()},
   calmine:b=>{st.calMine=b.v==='1';render()},
   mnav:b=>{const d=new Date(+st.ym.slice(0,4),+st.ym.slice(5)-1+ +b.d,1);st.ym=iso(d).slice(0,7);st.sel=todayIso().startsWith(st.ym)?todayIso():st.ym+'-01';render()},
@@ -618,15 +641,13 @@ const A={
   csv:()=>{const r=[['Name','Emp no','Work type','Total','Normal','1.5x','2.0x'],...st.rep.map(x=>[x.name,x.emp_no,wlabel(x.work_type),x.total,x.n,x.x15,x.x2])];
     const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['﻿'+r.map(l=>l.map(v=>`"${String(v).replace(/"/g,'""')}"`).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));a.download=`timesheet-report-${st.sy}-${pad(st.sm)}.csv`;a.click()},
   admts:b=>{
-    const r=b.d?st.sumd.rows.find(x=>x.work_date===b.d):null,ds=b.d||`${st.sy}-${pad(st.sm)}-01`;
-    const stat=`<label>Status<select name="status">${['approved','pending','rejected'].map(s=>`<option value="${s}" ${(r?r.status:'approved')===s?'selected':''}>${STAT[s]}</option>`).join('')}</select></label>`;
-    const list=r?`<div class="alist">${r.items.map(it=>`<div class="act ${it.review?'review':''}">${it.review?'<p class="rv">Auto-added, not reviewed yet</p>':''}<div class="ah"><b>${esc(it.activity)}</b><span class="num ahrs">${n1(it.hours)} h</span></div><div class="am">${[it.site+(it.site_detail?': '+it.site_detail:''),it.owner,it.machine_id?'Machine '+it.machine_id:''].filter(Boolean).map(x=>`<span>${esc(x)}</span>`).join('')}</div><p class="ad">${esc(it.description)}</p></div>`).join('')}</div><small>To change the activities, set the status to Rejected so the staff member can fix and resend, or delete the day.</small>`:
-      `<small>Adds an activity to this day. If the day already has activities, this one is added to them.</small>${itemFields(st.sumd.opts,{})}`;
-    const m=modal(r?'Edit timesheet day':'Add timesheet day',`${fld('Date','work_date','date',`required value="${ds}" ${r?'readonly':''}`)}${list}${stat}
-      ${r?'<button type="button" class="btn bad" id="del">Delete this day</button>':''}<small>This change is saved in the change log.</small>`,
-      async(f,close)=>{await api('admin_ts_set',{...Object.fromEntries(new FormData(f)),user_id:st.suid});close();toast('Saved.');render()},{drawer:!r});
-    if(!r)wireItem(m.f);
-    const del=$('#del',m.f);if(del)del.onclick=async()=>{if(!confirm('Delete this timesheet day?'))return;try{await api('admin_ts_set',{user_id:st.suid,work_date:b.d,delete:1});m.close();toast('Deleted.');render()}catch(x){$('.err',m.f).textContent=x.message}};
+    const r=st.sumd.rows.find(x=>x.work_date===b.d);
+    const stat=`<label>Status<select name="status">${['approved','pending','rejected'].map(s=>`<option value="${s}" ${r.status===s?'selected':''}>${STAT[s]}</option>`).join('')}</select></label>`;
+    const list=`<div class="alist">${r.items.map(it=>`<div class="act ${it.review?'review':''}">${it.review?'<p class="rv">Auto-added, not reviewed yet</p>':''}<div class="ah"><b>${esc(it.activity)}</b><span class="num ahrs">${n1(it.hours)} h</span></div><div class="am">${[it.site+(it.site_detail?': '+it.site_detail:''),it.owner,it.machine_id?'Machine '+it.machine_id:''].filter(Boolean).map(x=>`<span>${esc(x)}</span>`).join('')}</div><p class="ad">${esc(it.description)}</p></div>`).join('')}</div><small>To change the activities, set the status to Rejected so the staff member can fix and resend, or delete the day.</small>`;
+    const m=modal('Edit timesheet day',`${fld('Date','work_date','date',`required value="${b.d}" readonly`)}${list}${stat}
+      <button type="button" class="btn bad" id="del">Delete this day</button><small>This change is saved in the change log.</small>`,
+      async(f,close)=>{await api('admin_ts_set',{...Object.fromEntries(new FormData(f)),user_id:st.suid});close();toast('Saved.');render()});
+    $('#del',m.f).onclick=async()=>{if(!confirm('Delete this timesheet day?'))return;try{await api('admin_ts_set',{user_id:st.suid,work_date:b.d,delete:1});m.close();toast('Deleted.');render()}catch(x){$('.err',m.f).textContent=x.message}};
   },
   admreq:b=>modal('Change status',`<label>Status<select name="status">${['pending','approved','rejected','cancelled'].map(s=>`<option value="${s}" ${b.s===s?'selected':''}>${STAT[s]}</option>`).join('')}</select></label><small>This change is saved in the change log.</small>`,
     async(f,close)=>{await api('admin_req_status',{kind:b.k,id:b.id,status:f.status.value});close();toast('Status changed.');render()}),

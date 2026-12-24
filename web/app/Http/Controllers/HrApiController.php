@@ -24,7 +24,7 @@ class HrApiController extends Controller
     /** action => [method, who may use it: account (Admin role or HR Admin Edit), staff, boss (supervisors and HR admins) or admin (HR Admin access level: GET needs View, POST needs Edit)] */
     private const ACTIONS = [
         'me' => ['GET', 'staff'], 'badge' => ['GET', 'staff'], 'today' => ['GET', 'staff'], 'req_list' => ['GET', 'staff'], 'team_cal' => ['GET', 'staff'],
-        'clash' => ['GET', 'staff'], 'week' => ['GET', 'staff'], 'att_status' => ['GET', 'staff'],
+        'clash' => ['GET', 'staff'], 'week' => ['GET', 'staff'], 'sheets' => ['GET', 'staff'], 'att_status' => ['GET', 'staff'],
         'photo_set' => ['POST', 'staff'], 'photo_clear' => ['POST', 'staff'], 'leave_add' => ['POST', 'staff'], 'timeoff_add' => ['POST', 'staff'],
         'cancel' => ['POST', 'staff'], 'ts_item_save' => ['POST', 'staff'], 'ts_item_del' => ['POST', 'staff'], 'ts_submit' => ['POST', 'staff'],
         'ts_recall' => ['POST', 'staff'], 'ts_held' => ['POST', 'staff'], 'clock' => ['POST', 'staff'],
@@ -430,6 +430,24 @@ class HrApiController extends Controller
 
     // ---- Timesheet: activities per day, one submission per day -------------------------------------
 
+    /**
+     * Timesheet days of a month, newest first: the person's own (with days not sent yet), those of their team for
+     * supervisors, and everyone's for people who can open Monthly summary (update-89).
+     */
+    private function doSheets(): array
+    {
+        [$y, $m] = $this->yearMonth();
+        [$s, $e] = self::monthRange(sprintf('%04d-%02d', $y, $m));
+        $all = Hr::seesAllSheets($this->me);
+        $others = $all ? '1=1' : ($this->me['role'] === 'staff' ? '1=0' : Hr::scope($this->me));
+        $rows = Hr::rows("SELECT x.id,u.id AS pid,u.name,u.photo,x.work_date,x.hours,x.status,x.decision_note,u.id=? AS mine FROM hr_timesheets x JOIN hr_people u ON u.id=x.user_id
+            WHERE x.work_date BETWEEN ? AND ? AND (u.id=? OR (x.status<>'draft' AND $others)) ORDER BY x.work_date DESC, u.name, x.id", [$this->uid, $s, $e, $this->uid]);
+        $items = Hr::items(array_column($rows, 'id'));
+
+        return ['needed' => Hr::needsTimesheet($this->me), 'team' => $all || $this->me['role'] !== 'staff',
+            'rows' => self::photos(array_map(fn ($r) => ['mine' => (bool) $r['mine'], 'items' => array_merge($items[$r['id']] ?? [], Hr::offItems((int) $r['pid'], $r['work_date']))] + $r, $rows))];
+    }
+
     private function doWeek(): array
     {
         $mon = date('Y-m-d', strtotime('monday this week', strtotime($this->checkDay($this->text('start') ?: $this->today, 'start'))));
@@ -789,12 +807,15 @@ class HrApiController extends Controller
         $medical = "type IN ('medical','hospitalization')";
         $other = "type NOT IN ('annual','medical','hospitalization')";
         $upTo = min($this->today, "$y-12-31");
+        $prev = date('Y-m', strtotime($ps));
+        $conv = Hr::conversions($t); // leave made from time off
+        $convIn = fn (string $ym) => array_values(array_filter($conv, fn ($c) => str_starts_with($c['date'], $ym)));
 
         return Hr::balance($t, $y) + [
-            'rows' => array_map(fn ($r) => $r + ['items' => $items[$r['id']] ?? []], $c['rows']), 't' => $c['t'], 'opts' => Hr::options(),
+            'rows' => array_map(fn ($r) => $r + ['items' => $items[$r['id']] ?? []], $c['rows']), 't' => $c['t'],
             'lv' => $this->ownAttachments($t, Hr::rows('SELECT id,type,start_date,end_date,days,status,remarks,attachment FROM hr_leaves WHERE user_id=? AND start_date<=? AND end_date>=? ORDER BY start_date', [$t, $e, $s])),
             'to' => Hr::rows('SELECT id,off_date,start_time,end_time,hours,status,remarks FROM hr_timeoffs WHERE user_id=? AND off_date BETWEEN ? AND ? ORDER BY off_date', [$t, $s, $e]),
-            'locked' => Hr::locked($s),
+            'conv' => $convIn(substr($s, 0, 7)), 'conv_prev' => count($convIn($prev)), 'locked' => Hr::locked($s),
             'this_month' => Hr::leaveDays($t, '1=1', $s, $e), 'prev_month' => Hr::leaveDays($t, '1=1', $ps, date('Y-m-t', strtotime($ps))), 'prev_label' => date('F Y', strtotime($ps)),
             'medical_ytd' => Hr::leaveDays($t, $medical, "$y-01-01", $upTo), 'other_ytd' => Hr::leaveDays($t, $other, "$y-01-01", $upTo),
             'medical_month' => Hr::leaveDays($t, $medical, $s, $e), 'other_month' => Hr::leaveDays($t, $other, $s, $e),

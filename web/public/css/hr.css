@@ -403,3 +403,13 @@
 .hr .acl .banner { margin: 0; }
 .hr .tmp-pw { font-size: 18px; letter-spacing: 1px; user-select: all; }
 .hr .who strong, .hr .who small { overflow-wrap: anywhere; }
+
+/* All / Approved only switches of Monthly summary, and the timesheet list (update-89) */
+.hr .sum-h { justify-content: space-between; margin-bottom: 8px; }
+.hr .sum-h .seg button { padding: 5px 12px; font-size: 13px; }
+.hr .sum-h .seg button.on { color: var(--brand-ink); }
+.hr .tl-top { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+.hr .tl-top .hr-filters { display: flex; margin: 0; flex: 1; max-width: 400px; }
+.hr .tl-top .hr-filters label { flex: 1; }
+.hr .rowbtn { font: inherit; font-weight: 700; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; white-space: nowrap; }
+@media (max-width: 760px) { .hr .tl-top .btn { width: 100%; } .hr .tl-top .hr-filters { flex-basis: 100%; max-width: none; } }

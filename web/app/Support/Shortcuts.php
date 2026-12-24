@@ -135,7 +135,7 @@ class Shortcuts
         if ($routeName === 'settings' && ! Settings::pages($staff)) {
             return false;
         }
-        if ($routeName === 'hr.timesheet' && ! Hr::submitsTimesheets($staff)) {
+        if ($routeName === 'hr.timesheet' && ! Hr::opensTimesheets($staff)) {
             return false;
         }
         foreach ($route->gatherMiddleware() as $m) {
