@@ -86,7 +86,7 @@
           <a href="{{ route('analysis') }}" @class(['on' => request()->routeIs('analysis', 'rates*')])><x-icon name="chart" :size="20" color="currentColor" />Analysis</a>
         @endcan
         @if (\App\Support\Settings::pages(auth()->user()))
-          <a href="{{ route('settings') }}" @class(['on' => request()->routeIs('settings*', 'team*')])><x-icon name="settings" :size="20" color="currentColor" />Settings</a>
+          <a href="{{ route('settings') }}" @class(['on' => request()->routeIs('settings*')])><x-icon name="settings" :size="20" color="currentColor" />Settings</a>
         @endif
         @php $unread = \App\Support\Notify::unread(auth()->user()); @endphp
         <a href="{{ route('notifications') }}" @class(['on' => request()->routeIs('notifications*')])><x-icon name="bell" :size="20" color="currentColor" />Notifications @if ($unread)<span class="side-count">{{ $unread > 99 ? '99+' : $unread }}</span>@endif</a>
@@ -99,7 +99,7 @@
           <button type="submit" class="side-link"><x-icon name="logout" :size="20" color="currentColor" />Sign out</button>
         </form>
         <div class="side-user">
-          <span class="avatar small">{{ auth()->user()->initials() }}</span>
+          <x-avatar :person="auth()->user()" class="small" />
           <span>{{ auth()->user()->name }}<small>{{ \App\Support\Access::ROLES[auth()->user()->role] ?? '' }}</small></span>
         </div>
       </div>

@@ -34,8 +34,7 @@
       <div class="form-actions"><button class="btn" type="submit">Save {{ Access::ROLES[$role] }} default</button></div>
     </form>
     <div class="panel list" style="padding:4px 16px">
-      @if ($hrAdmin)<a href="{{ route('hr.admin') }}">Add staff or set one person's access <span class="muted">HR Admin › Staff ›</span></a>@endif
-      <a href="{{ route('team') }}">Team access <span class="muted">{{ $active }} active ›</span></a>
+      <a href="{{ route($hrAdmin ? 'hr.admin' : 'settings.staff') }}">Add staff or set one person's access <span class="muted">{{ $hrAdmin ? 'HR Admin › ' : '' }}Staff ›</span></a>
     </div>
   </div>
 @endsection

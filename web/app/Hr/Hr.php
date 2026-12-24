@@ -17,7 +17,7 @@ use Illuminate\Support\Facades\Mail;
  *
  * Everyone signs in with their Rental Track account. hr_profiles adds what HR needs (HR role, supervisor,
  * work time, join date). HR admins are the people with Edit on the HR Admin access level (update-81, set in
- * HR Admin > Staff or Team access); view hr_people gives them role 'admin'. No role has it by default, not even Rental Track
+ * the staff form); view hr_people gives them role 'admin'. No role has it by default, not even Rental Track
  * admins, because HR admins see everyone's leave and medical records.
  */
 class Hr

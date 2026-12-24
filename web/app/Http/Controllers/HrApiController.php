@@ -21,7 +21,7 @@ use Illuminate\Validation\ValidationException;
  */
 class HrApiController extends Controller
 {
-    /** action => [method, who may use it: staff, boss (supervisors and HR admins) or admin (HR Admin access level: GET needs View, POST needs Edit)] */
+    /** action => [method, who may use it: account (Admin role or HR Admin Edit), staff, boss (supervisors and HR admins) or admin (HR Admin access level: GET needs View, POST needs Edit)] */
     private const ACTIONS = [
         'me' => ['GET', 'staff'], 'badge' => ['GET', 'staff'], 'today' => ['GET', 'staff'], 'req_list' => ['GET', 'staff'], 'team_cal' => ['GET', 'staff'],
         'clash' => ['GET', 'staff'], 'week' => ['GET', 'staff'], 'att_status' => ['GET', 'staff'],
@@ -31,7 +31,8 @@ class HrApiController extends Controller
         'pending' => ['GET', 'boss'], 'decide' => ['POST', 'boss'],
         'summary' => ['GET', 'admin'], 'report' => ['GET', 'admin'], 'checklist' => ['GET', 'admin'], 'lock_list' => ['GET', 'admin'], 'audit_list' => ['GET', 'admin'],
         'users_list' => ['GET', 'admin'], 'leave_get' => ['GET', 'admin'], 'wt_get' => ['GET', 'admin'], 'opt_list' => ['GET', 'admin'],
-        'lock_set' => ['POST', 'admin'], 'admin_ts_set' => ['POST', 'admin'], 'admin_req_status' => ['POST', 'admin'], 'user_save' => ['POST', 'admin'],
+        'lock_set' => ['POST', 'admin'], 'admin_ts_set' => ['POST', 'admin'], 'admin_req_status' => ['POST', 'admin'], 
+        'accounts_list' => ['GET', 'account'], 'user_save' => ['POST', 'account'], 'user_password' => ['POST', 'account'], 'user_remove' => ['POST', 'account'],
         'leave_set' => ['POST', 'admin'], 'wt_set' => ['POST', 'admin'], 'mail_test' => ['POST', 'admin'], 'opt_save' => ['POST', 'admin'],
         'opt_del' => ['POST', 'admin'], 'opt_move' => ['POST', 'admin'], 'hol_add' => ['POST', 'admin'], 'hol_del' => ['POST', 'admin'],
     ];
@@ -60,7 +61,15 @@ class HrApiController extends Controller
         [$method, $who] = self::ACTIONS[$action] ?? abort(404);
         abort_unless($request->isMethod($method), 405);
         $this->request = $request;
-        $this->me = Hr::person($request->user()) ?? Hr::fail('You are not set up in HR. Ask your HR admin.', 403);
+        $user = $request->user();
+        if ($who === 'account') {
+            if (! $user->isAdmin() && ! Hr::isAdmin($user)) {
+                Hr::fail('You do not have access to this part of HR Admin.', 403);
+            }
+            Hr::syncPeople();
+        }
+        // Admins manage accounts even when they are not in HR themselves.
+        $this->me = Hr::person($user) ?? ($who === 'account' ? Hr::row('SELECT * FROM hr_people WHERE id=?', [$user->id]) : null) ?? Hr::fail('You are not set up in HR. Ask your HR admin.', 403);
         $this->uid = (int) $this->me['id'];
         $this->today = date('Y-m-d');
         if ($who === 'admin' && $this->me['role'] !== 'admin' && ! array_intersect(self::ADMIN_READS[$action] ?? [], Hr::adminTabs($this->me))) {
@@ -202,17 +211,14 @@ class HrApiController extends Controller
 
     private function doPhotoSet(): array
     {
-        $new = HrFiles::saveJpeg($this->text('photo'), 'profile', 400000);
-        DB::table('hr_profiles')->where('staff_id', $this->uid)->update(['photo' => $new]);
-        HrFiles::remove($this->me['photo']);
+        HrFiles::setProfilePhoto($this->uid, $this->text('photo'));
 
         return ['ok' => true];
     }
 
     private function doPhotoClear(): array
     {
-        DB::table('hr_profiles')->where('staff_id', $this->uid)->update(['photo' => null]);
-        HrFiles::remove($this->me['photo']);
+        HrFiles::setProfilePhoto($this->uid, null);
 
         return ['ok' => true];
     }
@@ -922,8 +928,24 @@ class HrApiController extends Controller
         if (! $this->request->user()->isAdmin()) {
             return $rows;
         }
-        // Admins also set the account and the access level in the staff form (update-82).
-        $staff = DB::table('staff')->get(['id', 'phone', 'role'])->keyBy('id');
+
+        return $this->withAccounts($rows);
+    }
+
+    /** The staff list for admins without HR Admin Edit: accounts and access, no HR details. */
+    private function doAccountsList(): array
+    {
+        if (! $this->request->user()->isAdmin()) {
+            Hr::fail('Admins only.', 403);
+        }
+
+        return $this->withAccounts(Hr::rows('SELECT id,full_name,full_name AS name,email,hr_admin,in_hr,can_sign_in,can_sign_in AS active FROM hr_people ORDER BY full_name'));
+    }
+
+    /** Adds what admins set in the staff form: the account and the access level (update-82). */
+    private function withAccounts(array $rows): array
+    {
+        $staff = Staff::all()->keyBy('id');
         $own = DB::table('staff_access')->whereIn('module', array_keys(Access::roleModules()))->get()->groupBy('staff_id');
         $defaults = Access::roleDefaults();
 
@@ -931,7 +953,8 @@ class HrApiController extends Controller
             $s = $staff[$r['id']];
             $set = isset($own[$r['id']]) ? $own[$r['id']]->pluck('level', 'module')->all() : [];
 
-            return $r + ['phone' => $s->phone, 'app_role' => $s->role, 'custom' => $set !== [], 'levels' => $set + $defaults[$s->role]];
+            return $r + ['has_password' => (bool) $s->password, 'temp_password' => $s->must_change_password, 'last_login' => $s->last_login_at?->format('Y-m-d H:i:s'),
+                'phone' => $s->phone, 'app_role' => $s->role, 'custom' => $set !== [], 'levels' => $set + $defaults[$s->role]];
         }, $rows);
     }
 
@@ -942,14 +965,19 @@ class HrApiController extends Controller
     private function doUserSave(): array
     {
         $new = ! $this->id();
-        $account = $new || $this->request->has('email') || $this->request->has('app_role');
+        $hr = Hr::isAdmin($this->request->user());
+        $account = $new || ! $hr || $this->request->has('email') || $this->request->has('app_role');
         if ($account && ! $this->request->user()->isAdmin()) {
             Hr::fail('Only admins can add people or change their account and access level.', 403);
         }
         try {
-            $id = DB::transaction(function () use ($new, $account) { // all of it is saved, or nothing
+            $id = DB::transaction(function () use ($new, $account, $hr) { // all of it is saved, or nothing
                 $id = $account ? $this->saveAccount($new) : $this->id();
-                $this->saveHrDetails($id, $new);
+                if ($hr) {
+                    $this->saveHrDetails($id, $new);
+                } else {
+                    Hr::audit($this->uid, $new ? 'staff_added' : 'staff_updated', 'staff', $id, $this->who($id).', account and access');
+                }
 
                 return $id;
             });
@@ -994,6 +1022,39 @@ class HrApiController extends Controller
         return (int) $staff->id;
     }
 
+    /** The staff member an admin is changing the account of. */
+    private function accountOf(): Staff
+    {
+        if (! $this->request->user()->isAdmin()) {
+            Hr::fail('Only admins can do this.', 403);
+        }
+
+        return Staff::find($this->id()) ?? Hr::fail('This person no longer exists.', 404);
+    }
+
+    private function doUserPassword(): array
+    {
+        $staff = $this->accountOf();
+        if ($staff->is($this->request->user())) {
+            Hr::fail('Change your own password from Profile > Change password.');
+        }
+        $temporary = Team::temporaryPassword($staff);
+        Hr::audit($this->uid, 'password_reset', 'staff', $staff->id, $staff->name);
+
+        return ['password' => $temporary];
+    }
+
+    private function doUserRemove(): array
+    {
+        $staff = $this->accountOf();
+        if ($problem = Team::remove($this->request->user(), $staff)) {
+            Hr::fail($problem, 409);
+        }
+        Hr::audit($this->uid, 'staff_removed', 'staff', $staff->id, "{$staff->name}, {$staff->email}");
+
+        return ['ok' => true];
+    }
+
     private function saveHrDetails(int $id, bool $new): void
     {
         $this->who($id);
@@ -1023,7 +1084,7 @@ class HrApiController extends Controller
         if ($sup) { // stays their supervisor if their HR Admin access is taken away later
             DB::table('hr_profiles')->where('staff_id', $sup)->update(['role' => 'supervisor']);
         }
-        if ($sup && $sup !== (int) Hr::value('SELECT supervisor_id FROM hr_profiles WHERE staff_id=?', [$id])) { // the name shown in Team access
+        if ($sup && $sup !== (int) Hr::value('SELECT supervisor_id FROM hr_profiles WHERE staff_id=?', [$id])) { // kept in step on the account
             DB::table('staff')->where('id', $id)->update(['supervisor' => DB::table('staff')->where('id', $sup)->value('name')]);
         }
         DB::table('hr_profiles')->where('staff_id', $id)->update(['emp_no' => mb_substr($this->text('emp_no'), 0, 30), 'short_name' => $short, 'role' => $role,

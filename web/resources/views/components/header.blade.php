@@ -6,7 +6,7 @@
     <div class="header-actions">
       <x-bell />
       <x-theme-toggle class="round" />
-      <a href="{{ route('profile') }}" class="avatar" aria-label="My profile">{{ auth()->user()->initials() }}</a>
+      <a href="{{ route('profile') }}" aria-label="My profile"><x-avatar :person="auth()->user()" /></a>
     </div>
   </div>
   @if ($search)

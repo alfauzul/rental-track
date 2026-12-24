@@ -1061,3 +1061,11 @@ a.pill { display: inline-flex; align-items: center; text-decoration: none; }
 .mail-body .mail-add { display: flex; gap: 8px; align-items: center; }
 .mail-body .mail-add input { flex: 1; min-width: 0; }
 .mail-body .field [hidden] { display: none; }
+
+/* Own profile (update-85) */
+.avatar { overflow: hidden; }
+.avatar img { width: 100%; height: 100%; object-fit: cover; }
+.avatar.tint { background: var(--brand-tint); color: var(--brand-ink); }
+.photo-edit { display: flex; align-items: center; gap: 14px; }
+.photo-edit small { display: block; margin-top: 6px; }
+.field[hidden] { display: none; }

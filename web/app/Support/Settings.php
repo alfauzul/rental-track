@@ -14,11 +14,13 @@ class Settings
 
     /**
      * The sections of the Settings page this person may open (update-82). Work time and activity types belong to HR,
-     * so they need Edit on HR Admin; the rest needs the Admin role. @return array<string, string> route => label
+     * so they need Edit on HR Admin; the rest needs the Admin role. Admins without HR Admin Edit manage accounts under
+     * Staff here, the others in HR Admin > Staff (update-85). @return array<string, string> route => label
      */
     public static function pages(Staff $staff): array
     {
         return ($staff->isAdmin() ? ['settings.emails' => 'Email notifications', 'settings.access' => 'Access level'] : [])
+            + ($staff->isAdmin() && ! Hr::isAdmin($staff) ? ['settings.staff' => 'Staff'] : [])
             + (Hr::isAdmin($staff) ? ['settings.work' => 'Work time', 'settings.activities' => 'Activity types'] : [])
             + ($staff->isAdmin() ? ['settings.drive' => 'Google Drive'] : []);
     }

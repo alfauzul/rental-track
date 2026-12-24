@@ -6,6 +6,7 @@ use App\Support\Access;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Facades\DB;
 
 /**
  * A person who can sign in with their email and password.
@@ -25,6 +26,8 @@ class Staff extends Authenticatable
     protected $table = 'staff';
 
     public $timestamps = false;
+
+    private ?string $photoRef = null;
 
     protected $fillable = ['name', 'email', 'phone', 'role', 'supervisor', 'active'];
 
@@ -62,6 +65,14 @@ class Staff extends Authenticatable
     public function access(): array
     {
         return Access::levelsFor($this);
+    }
+
+    /** Own profile photo (the HR one), for the signed-in person's pages; null when there is none. */
+    public function photoUrl(): ?string
+    {
+        $this->photoRef ??= (string) DB::table('hr_profiles')->where('staff_id', $this->id)->value('photo');
+
+        return $this->photoRef !== '' ? route('profile.photo', ['v' => substr(md5($this->photoRef), 0, 8)]) : null;
     }
 
     public function initials(): string

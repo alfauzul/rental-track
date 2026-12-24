@@ -261,4 +261,15 @@ class EmailNotices
     {
         Mail::raw($body, fn ($m) => $m->to($to)->subject(trim(preg_replace('/\s+/', ' ', $subject))));
     }
+
+    /** Someone's email changed: the emails they were added to follow them to the new address. */
+    public static function replaceAddress(string $old, string $new, string $by): void
+    {
+        foreach (array_keys(self::KINDS) as $kind) {
+            $list = Settings::emails(Settings::get(self::key($kind, 'to')));
+            if (in_array(strtolower($old), $list, true)) {
+                Settings::set(self::key($kind, 'to'), implode('; ', array_unique(array_map(fn ($e) => $e === strtolower($old) ? $new : $e, $list))), $by);
+            }
+        }
+    }
 }

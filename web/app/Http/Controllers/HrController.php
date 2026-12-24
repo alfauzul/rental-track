@@ -28,8 +28,7 @@ class HrController extends Controller
 
         return view('hr.page', ['page' => $page, 'title' => self::PAGES[$page], 'person' => Hr::person($me),
             // For the staff form: only admins add accounts and set access levels.
-            'access' => $page === 'adm' && $me->isAdmin() ? ['roles' => Access::ROLES, 'levels' => Access::LEVELS, 'defaults' => Access::roleDefaults(),
-                'modules' => array_map(fn ($m) => $m['name'], Access::roleModules())] : null]);
+            'access' => $page === 'adm' && $me->isAdmin() ? Access::formData() : null]);
     }
 
     /** Profile photo: any HR member may see it (the calendar and lists show them). */

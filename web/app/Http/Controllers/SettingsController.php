@@ -36,7 +36,7 @@ class SettingsController extends Controller
         return view('settings.access', [
             'role' => $role, 'levels' => Access::roleDefaults()[$role], 'people' => $people->count(),
             'custom' => DB::table('staff_access')->whereIn('staff_id', $people)->whereIn('module', array_keys(Access::roleModules()))->distinct()->count('staff_id'),
-            'active' => Staff::where('active', true)->count(), 'hrAdmin' => Hr::isAdmin($request->user()),
+            'hrAdmin' => Hr::isAdmin($request->user()),
         ]);
     }
 
@@ -60,6 +60,13 @@ class SettingsController extends Controller
         }
 
         return redirect()->route('settings.access', ['role' => $data['role']])->with('status', 'Default access for '.Access::ROLES[$data['role']].' saved.');
+    }
+
+    /** Accounts and access for admins without HR Admin Edit; with it, the staff list is in HR Admin. */
+    public function staff(Request $request)
+    {
+        return Hr::isAdmin($request->user()) ? redirect()->route('hr.admin')
+            : view('settings.hr', ['page' => 'staff', 'access' => Access::formData(), 'me' => ['id' => $request->user()->id]]);
     }
 
     /** Work time and Activity types: drawn by public/js/hr.js, like the HR pages. */

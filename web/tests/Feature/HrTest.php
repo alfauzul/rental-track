@@ -315,43 +315,38 @@ class HrTest extends TestCase
         $this->send($viewer, 'hol_add', ['hdate' => '2031-01-01', 'name' => 'Test'])->assertOk();
     }
 
-    public function test_hr_admin_level_is_set_in_team_access(): void
+    public function test_hr_admin_level_is_set_in_the_staff_form(): void
     {
-        $admin = Staff::forceCreate(['name' => 'Rental admin', 'email' => uniqid().'@x.com', 'role' => 'admin', 'active' => true]);
+        $admin = $this->person('Rental admin', 'staff', null, 'admin');
         $level = fn (Staff $s) => \App\Support\Access::levelsFor($s->fresh())['hr_admin'];
-        $save = fn (Staff $s, array $data) => $this->actingAs($admin)->from('/team/'.$s->id)->post("/team/{$s->id}/access", $data);
-        $this->get('/login');
-        $this->actingAs($admin)->get('/team/'.$this->worker->id)->assertOk()->assertSee('m[hr_admin]', false);
+        $save = fn (Staff $s, array $data) => $this->send($admin, 'user_save', $data + ['id' => $s->id, 'name' => $s->name, 'email' => $s->email, 'active' => 1, 'app_role' => 'service', 'access' => 'custom']);
+        $all = fn (string $hr) => ['m' => ['hr_admin' => $hr] + \App\Support\Access::roleDefaults()['service']];
         $this->assertSame('none', $level($admin));
 
-        $save($this->worker, ['role' => 'service', 'm' => ['hr_admin' => 'view']])->assertSessionHas('saved');
+        $save($this->worker, $all('view'))->assertOk();
         $this->assertSame('view', $level($this->worker));
-        $this->assertSame('Wan Worker: none to view', DB::table('hr_audit_log')->orderByDesc('id')->value('detail'));
-        // Changing the role, or an older page that does not send HR Admin, leaves it alone.
-        $save($this->worker, ['role' => 'sales'])->assertSessionHas('saved');
+        $this->assertTrue(DB::table('hr_audit_log')->where('detail', 'Wan Worker: none to view')->exists());
+        // Unticking Customized Access, or changing the role, leaves HR Admin alone.
+        $save($this->worker, ['access' => 'default', 'app_role' => 'sales'])->assertOk();
         $this->assertSame('view', $level($this->worker));
 
         // The last person with Edit keeps it until someone else has it.
         DB::table('staff_access')->where('module', 'hr_admin')->where('level', 'edit')->where('staff_id', '<>', $this->hr->id)->delete();
-        $save($this->hr, ['role' => 'service', 'm' => ['hr_admin' => 'none']])->assertSessionHas('error');
+        $save($this->hr, $all('none'))->assertStatus(422);
         $this->assertSame('edit', $level($this->hr));
-        $save($this->worker, ['role' => 'service', 'm' => ['hr_admin' => 'edit']])->assertSessionHas('saved');
-        $save($this->hr, ['role' => 'service', 'm' => ['hr_admin' => 'none']])->assertSessionHas('saved');
+        $save($this->worker, $all('edit'))->assertOk();
+        $save($this->hr, $all('none'))->assertOk();
         $this->assertSame('none', $level($this->hr));
-
-        // Someone outside HR can be given it, with a note that it does not show yet.
-        $out = $this->person('Out', 'staff');
-        DB::table('hr_profiles')->where('staff_id', $out->id)->update(['in_hr' => false]);
-        $save($out, ['role' => 'service', 'm' => ['hr_admin' => 'view']])->assertSessionHas('notInHr', true);
     }
 
     public function test_account_with_hr_records_is_kept(): void
     {
         DB::table('hr_leaves')->insert(['user_id' => $this->worker->id, 'type' => 'annual', 'start_date' => '2026-02-02', 'end_date' => '2026-02-02', 'days' => 1]);
         $admin = Staff::forceCreate(['name' => 'Admin', 'email' => uniqid().'@x.com', 'role' => 'admin', 'active' => true]);
-        $this->actingAs($admin)->delete(route('team.destroy', $this->worker))->assertSessionHas('error');
+        $this->send($admin, 'user_remove', ['id' => $this->worker->id])->assertStatus(409);
         $this->assertNotNull($this->worker->fresh());
-        $this->delete(route('team.destroy', $this->other))->assertSessionHas('status');
+        $this->send($this->hr, 'user_remove', ['id' => $this->other->id])->assertForbidden(); // needs the Admin role
+        $this->send($admin, 'user_remove', ['id' => $this->other->id])->assertOk();
         $this->assertNull(Staff::find($this->other->id));
     }
 

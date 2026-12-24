@@ -82,6 +82,12 @@ class Access
         return array_diff_key(self::MODULES, array_flip(self::BY_HAND));
     }
 
+    /** What the staff form needs to show access levels. */
+    public static function formData(): array
+    {
+        return ['roles' => self::ROLES, 'levels' => self::LEVELS, 'defaults' => self::roleDefaults(), 'modules' => array_map(fn ($m) => $m['name'], self::roleModules())];
+    }
+
     /**
      * Changes what a role gives by default (Settings > Access level, update-82). People of that role on the default
      * follow it. People with custom access keep exactly what they have, so their unset modules are written down first.

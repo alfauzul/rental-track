@@ -21,6 +21,10 @@ Route::middleware('guest')->group(function () {
     Route::post('/reset-password', [PasswordResetController::class, 'update'])->middleware('throttle:10,1')->name('password.store');
 });
 
+// The link sent to a new email address: works signed in or not (update-85).
+Route::get('/confirm-email', [\App\Http\Controllers\ProfileController::class, 'confirm'])->name('email.confirm');
+Route::post('/confirm-email', [\App\Http\Controllers\ProfileController::class, 'confirmSave'])->middleware('throttle:20,1')->name('email.confirm.save');
+
 Route::middleware('auth')->group(function () {
     Route::post('/logout', [LoginController::class, 'logout'])->name('logout');
     Route::get('/password', [LoginController::class, 'editPassword'])->name('password.edit');
@@ -31,7 +35,10 @@ Route::middleware('auth')->group(function () {
     // Each person's own "My favourites" tiles on Home (update-63).
     Route::get('/favourites', [HomeController::class, 'favourites'])->name('favourites');
     Route::post('/favourites', [HomeController::class, 'saveFavourites'])->name('favourites.save');
-    Route::get('/profile', [AccessController::class, 'profile'])->name('profile');
+    Route::get('/profile', [\App\Http\Controllers\ProfileController::class, 'show'])->name('profile');
+    Route::post('/profile', [\App\Http\Controllers\ProfileController::class, 'update'])->middleware('throttle:10,1')->name('profile.update');
+    Route::get('/profile/photo', [\App\Http\Controllers\ProfileController::class, 'photo'])->name('profile.photo');
+    Route::post('/profile/photo', [\App\Http\Controllers\ProfileController::class, 'savePhoto'])->middleware('throttle:20,1')->name('profile.photo.save');
 
     // Notifications: bell list, own choices, devices with phone alerts (update-47).
     Route::get('/notifications', [\App\Http\Controllers\NotificationController::class, 'index'])->name('notifications');
@@ -238,6 +245,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/settings/activity-types', [SettingsController::class, 'hr'])->defaults('page', 'opts')->name('settings.activities');
 
     Route::middleware('can:admin')->group(function () {
+        Route::get('/settings/staff', [SettingsController::class, 'staff'])->name('settings.staff');
         Route::get('/settings/access', [SettingsController::class, 'access'])->name('settings.access');
         Route::post('/settings/access', [SettingsController::class, 'saveAccess'])->name('settings.access.update');
         Route::redirect('/settings/accounts', '/settings/emails'); // its place before update-84
@@ -249,14 +257,6 @@ Route::middleware('auth')->group(function () {
         Route::post('/settings/drive/connect', [\App\Http\Controllers\DriveController::class, 'connect'])->name('settings.drive.connect');
         Route::get('/settings/drive/callback', [\App\Http\Controllers\DriveController::class, 'callback'])->name('settings.drive.callback');
         Route::post('/settings/drive/disconnect', [\App\Http\Controllers\DriveController::class, 'disconnect'])->name('settings.drive.disconnect');
-        Route::get('/team', [AccessController::class, 'team'])->name('team');
-        Route::get('/team/new', [AccessController::class, 'create'])->name('team.create');
-        Route::post('/team', [AccessController::class, 'store'])->name('team.store');
-        Route::get('/team/{staff}', [AccessController::class, 'member'])->whereNumber('staff')->name('team.show');
-        Route::get('/team/{staff}/edit', [AccessController::class, 'edit'])->name('team.edit');
-        Route::put('/team/{staff}', [AccessController::class, 'update'])->name('team.update');
-        Route::delete('/team/{staff}', [AccessController::class, 'destroy'])->name('team.destroy');
-        Route::post('/team/{staff}/access', [AccessController::class, 'save'])->name('team.access');
-        Route::post('/team/{staff}/password', [AccessController::class, 'resetPassword'])->name('team.password');
+        Route::get('/team/{any?}', [AccessController::class, 'team'])->where('any', '.*')->name('team');
     });
 });

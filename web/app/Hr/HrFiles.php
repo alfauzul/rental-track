@@ -5,6 +5,7 @@ namespace App\Hr;
 use App\Support\GoogleDrive;
 use App\Support\Settings;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
 
@@ -89,6 +90,17 @@ class HrFiles
         }
 
         return response($bytes, 200, $headers + ['Content-Type' => 'image/jpeg']);
+    }
+
+    /** Saves a person's profile photo (null = none) and removes the one it replaces. Used by Profile and HR. */
+    public static function setProfilePhoto(int $staff, ?string $data): void
+    {
+        $new = $data === null ? null : self::saveJpeg($data, 'profile', 400000);
+        Hr::syncPeople();
+        $profile = DB::table('hr_profiles')->where('staff_id', $staff);
+        $old = $profile->value('photo');
+        $profile->update(['photo' => $new]);
+        self::remove($old);
     }
 
     /** Removes a replaced profile photo (Drive keeps it in the bin for 30 days). */

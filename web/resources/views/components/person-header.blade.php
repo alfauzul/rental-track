@@ -5,7 +5,7 @@
     <strong style="font-size:20px">{{ $title }}</strong>
   </div>
   <div class="header-row" style="justify-content:flex-start;gap:14px;padding:0 8px">
-    <span class="avatar avatar-lg">{{ $person->initials() }}</span>
+    <x-avatar :person="$person" class="avatar-lg" />
     <div>
       <strong style="font-size:18px">{{ $person->name }}</strong>
       <div style="font-size:13px;color:var(--header-sub)">{{ $person->email }}</div>
