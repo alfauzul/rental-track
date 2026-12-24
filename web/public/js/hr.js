@@ -205,16 +205,16 @@ function newReq(kind='lv'){
 
 /* ---------- Timesheet (daily activities) ---------- */
 const LOC={in_house:'In-House',on_site:'On Site'};
-/* The page opens on the list of timesheet days. A link with ?d= (+ Add new, a row of your own, alerts) opens that day's week. */
+/* The page opens on the list of timesheet days. A link with ?d= (+ Add new, a row, alerts) opens that day's week. */
 const DAY=new URLSearchParams(location.search).has('d');
 PAGES.ts=()=>DAY?weekPage():listPage();
 AFTER.ts=()=>{if(DAY)tsPaint()};
 async function listPage(){
-  const d=st.tl=await api(`sheets&y=${st.sy}&m=${st.sm}`),acts=r=>esc([...new Set(r.items.map(i=>i.activity))].join(', '))||'No activities';
-  const cols=[...(d.team?[['Staff','c-a']]:[]),['Date'],['Activities','wide remarks'],['Hours','wide num'],['Status','status']];
-  return `${d.needed||d.team?'':'<p class="banner" role="note" style="margin-bottom:12px">You do not need to submit timesheets. Days you sent before are kept here to look at.</p>'}
+  const d=await api(`sheets&y=${st.sy}&m=${st.sm}`),acts=r=>esc([...new Set(r.items.map(i=>i.activity))].join(', '))||'No activities';
+  const cols=[['Date'],['Activities','wide remarks'],['Hours','wide num'],['Status','status']];
+  return `${d.needed?'':'<p class="banner" role="note" style="margin-bottom:12px">You do not need to submit timesheets. Days you sent before are kept here to look at.</p>'}
   <div class="tl-top"><div class="hr-filters">${ymSel()}</div>${d.needed?`<button class="btn pri" data-act="go" data-p="ts" data-d="${todayIso()}">+ Add new</button>`:''}</div>
-  ${jobs(cols,d.rows.map(r=>({attr:`class="ts-row" data-act="tsopen" data-id="${r.id}"`,cells:[...(d.team?[pn(r.name,r.photo,'sm')]:[]),`<button type="button" class="rowbtn">${DS(r.work_date)}</button>${narrow(`${n1(r.hours)} h, ${acts(r)}`)}`,acts(r),n1(r.hours),tag(r.status)]})),`No timesheets in ${MN[st.sm-1]} ${st.sy}.`)}`;
+  ${jobs(cols,d.rows.map(r=>({attr:`class="ts-row" data-act="go" data-p="ts" data-d="${r.work_date}"`,cells:[`<button type="button" class="rowbtn">${DS(r.work_date)}</button>${narrow(`${n1(r.hours)} h, ${acts(r)}`)}`,acts(r),n1(r.hours),tag(r.status)]})),`No timesheets in ${MN[st.sm-1]} ${st.sy}.`)}`;
 }
 async function weekPage(){
   const w=await api('week&start='+monday(st.tsd));st.w=w;st.week=w.start;
@@ -582,8 +582,6 @@ const A={
       <div class="acts" style="margin-top:8px"><button type="button" class="btn sm" data-act="photopick">${me.photo?'Change photo':'Upload photo'}</button>${me.photo?'<button type="button" class="btn sm bad" data-act="photodel">Remove</button>':''}<input type="file" id="pfile" accept="image/*" hidden></div><small id="pmsg" class="err" role="alert"></small></div></div>
     `,null,{plain:true}),
   clock:b=>clockModal(b.dir),newreq:b=>newReq(b.k),
-  tsopen:b=>{const r=st.tl.rows.find(x=>x.id==b.id);if(r.mine){A.go({p:'ts',d:r.work_date});return}
-    modal(`${r.name}, ${DS(r.work_date)}`,`<div style="display:flex;justify-content:space-between;align-items:center"><b class="num">${n1(r.hours)} h</b>${tag(r.status)}</div>${r.decision_note?`<p class="muted">Note: ${esc(r.decision_note)}</p>`:''}<div class="alist">${r.items.map(i=>actCard(i,'','Auto-added from service work, not reviewed by the staff member yet')).join('')||'<p class="empty">No activities.</p>'}</div>`,null,{plain:true})},
   sf:b=>{st.sf[b.k]=b.v;const h=sumList(b.k);$('#sum-'+b.k).outerHTML=me.role==='admin'?h:readOnly(h);$(`#sum-${b.k} .seg .on`).focus()},
   rf:b=>{st.rf=b.k;render()},apf:b=>{st.apf=b.k;render()},at:b=>{st.at=b.k;st.q='';render()},
   calmine:b=>{st.calMine=b.v==='1';render()},

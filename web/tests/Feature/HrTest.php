@@ -397,34 +397,28 @@ class HrTest extends TestCase
     }
 
     /** HR records are remembered per request; the page test above needs a clean one. */
-    public function test_timesheet_page_lists_own_team_or_all_timesheets_by_month(): void
+    public function test_timesheet_page_lists_only_own_timesheets_by_month(): void
     {
         $sheet = fn (Staff $s, string $d, string $status) => DB::table('hr_timesheets')->insertGetId(['user_id' => $s->id, 'work_date' => $d, 'status' => $status, 'hours' => 8]);
         $mine = $sheet($this->worker, '2025-03-04', 'approved');
         $draft = $sheet($this->worker, '2025-03-05', 'draft');
-        $foreign = $sheet($this->other, '2025-03-06', 'rejected');
         $boss = $sheet($this->boss, '2025-03-07', 'pending');
         $april = $sheet($this->worker, '2025-04-01', 'pending');
-        $list = fn (Staff $s, int $m = 3) => $this->read($s, 'sheets', ['y' => 2025, 'm' => $m])->assertOk();
-        $ids = fn (Staff $s, int $m = 3) => array_values(array_intersect(array_column($list($s, $m)->json('rows'), 'id'), [$mine, $draft, $foreign, $boss, $april]));
+        $ids = fn (Staff $s, int $m = 3) => array_column($this->read($s, 'sheets', ['y' => 2025, 'm' => $m])->assertOk()->json('rows'), 'id');
 
-        $this->assertSame([$draft, $mine], $ids($this->worker)); // newest first, own days not sent yet included
+        $this->assertSame([$draft, $mine], $ids($this->worker)); // newest first, days not sent yet included
         $this->assertSame([$april], $ids($this->worker, 4));
-        $list($this->worker)->assertJson(['team' => false, 'needed' => true])->assertJsonPath('rows.0.mine', true);
-        $this->assertSame([$boss, $mine], $ids($this->boss)); // the team's, without drafts, and nobody else's
-        $list($this->boss)->assertJsonPath('team', true)->assertJsonPath('rows.1.mine', false);
-        $this->assertSame([$boss, $foreign, $mine], $ids($this->hr));
+        $this->assertSame([$boss], $ids($this->boss)); // not the team's
+        $this->assertSame([], $ids($this->hr)); // nor everyone's
 
-        // View on HR Admin can open Monthly summary for everyone, so the list shows everyone too.
-        $this->level($this->other, 'view');
-        $this->refreshPerson();
-        $this->assertSame([$boss, $foreign, $mine], $ids($this->other));
+        // The supervisor still decides the team's days in Approvals.
+        $this->assertContains($april, array_column($this->read($this->boss, 'pending')->json('ts'), 'id'));
+        $this->send($this->boss, 'decide', ['kind' => 'ts', 'id' => $april, 'decision' => 'approved'])->assertOk();
 
-        // A supervisor who sends no timesheets keeps the page, for the team's list.
+        // A supervisor who sends no timesheets has no Timesheet page in the menu.
         DB::table('hr_profiles')->where('staff_id', $this->boss->id)->update(['needs_timesheet' => 0]);
         $this->refreshPerson();
-        $list($this->boss)->assertJson(['team' => true, 'needed' => false]);
-        $this->actingAs($this->boss)->get('/hr')->assertSee('href="'.route('hr.timesheet').'"', false);
+        $this->actingAs($this->boss)->get('/hr')->assertDontSee('href="'.route('hr.timesheet').'"', false)->assertSee('href="'.route('hr.approvals').'"', false);
 
         // Back from a day's week leads to the list.
         $this->actingAs($this->worker)->get('/hr/timesheet')->assertSee('<a href="'.route('hr').'" aria-label="Back"', false);

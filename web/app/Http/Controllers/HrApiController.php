@@ -430,22 +430,16 @@ class HrApiController extends Controller
 
     // ---- Timesheet: activities per day, one submission per day -------------------------------------
 
-    /**
-     * Timesheet days of a month, newest first: the person's own (with days not sent yet), those of their team for
-     * supervisors, and everyone's for people who can open Monthly summary (update-89).
-     */
+    /** The person's own timesheet days of a month, newest first, with days not sent yet. */
     private function doSheets(): array
     {
         [$y, $m] = $this->yearMonth();
         [$s, $e] = self::monthRange(sprintf('%04d-%02d', $y, $m));
-        $all = Hr::seesAllSheets($this->me);
-        $others = $all ? '1=1' : ($this->me['role'] === 'staff' ? '1=0' : Hr::scope($this->me));
-        $rows = Hr::rows("SELECT x.id,u.id AS pid,u.name,u.photo,x.work_date,x.hours,x.status,x.decision_note,u.id=? AS mine FROM hr_timesheets x JOIN hr_people u ON u.id=x.user_id
-            WHERE x.work_date BETWEEN ? AND ? AND (u.id=? OR (x.status<>'draft' AND $others)) ORDER BY x.work_date DESC, u.name, x.id", [$this->uid, $s, $e, $this->uid]);
+        $rows = Hr::rows('SELECT id,work_date,hours,status FROM hr_timesheets WHERE user_id=? AND work_date BETWEEN ? AND ? ORDER BY work_date DESC', [$this->uid, $s, $e]);
         $items = Hr::items(array_column($rows, 'id'));
 
-        return ['needed' => Hr::needsTimesheet($this->me), 'team' => $all || $this->me['role'] !== 'staff',
-            'rows' => self::photos(array_map(fn ($r) => ['mine' => (bool) $r['mine'], 'items' => array_merge($items[$r['id']] ?? [], Hr::offItems((int) $r['pid'], $r['work_date']))] + $r, $rows))];
+        return ['needed' => Hr::needsTimesheet($this->me),
+            'rows' => array_map(fn ($r) => $r + ['items' => array_merge($items[$r['id']] ?? [], Hr::offItems($this->uid, $r['work_date']))], $rows)];
     }
 
     private function doWeek(): array

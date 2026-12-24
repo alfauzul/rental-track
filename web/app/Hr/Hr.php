@@ -159,16 +159,10 @@ class Hr
         return (bool) ($person['needs_timesheet'] ?? true);
     }
 
-    /** Has a use for the Timesheet page: sends timesheets, or looks at those of others (update-89). */
+    /** Has the Timesheet page in the menus. It only shows the person's own timesheets (zul, 24 Dec 2026); those of others are in Monthly summary. */
     public static function opensTimesheets(Staff $staff): bool
     {
-        return self::submitsTimesheets($staff) || self::isBoss($staff) || self::seesAllSheets(self::person($staff));
-    }
-
-    /** May look at everyone's timesheets: the people who can open Monthly summary in HR Admin. */
-    public static function seesAllSheets(?array $person): bool
-    {
-        return in_array('sum', self::adminTabs($person), true);
+        return self::submitsTimesheets($staff);
     }
 
     /** SQL condition on hr_people u: the people whose requests $me may see and decide. */
