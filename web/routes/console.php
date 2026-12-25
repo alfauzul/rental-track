@@ -1,8 +1,10 @@
 <?php
 
+use App\Backup\Backup;
 use App\Billing\Billing;
 use App\Billing\DailySummary;
 use App\Billing\MonthlySummary;
+use App\Support\GoogleDrive;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
@@ -13,24 +15,57 @@ Artisan::command('inspire', function () {
 
 // Every morning (Plesk scheduled task at 8:00 AM): make the day's billing lines, the PMA expiry alerts, then the emails
 // that Settings > Email notifications has switched on: the PMA list, the daily summary, and on the 1st the monthly summary.
+// Then the backup to Google Drive, see backup:daily below.
 Artisan::command('billing:daily {--no-email : Only make the billing lines} {--monthly : Send the monthly summary today too}', function () {
-    $added = Billing::syncAll();
-    Cache::put('billing-sync:'.today()->toDateString(), true, now()->endOfDay());
-    $this->info("Billing lines added: $added");
-    // Notifications (update-47): PMA countdown alerts for the next 7 days, sent once a day.
-    $pma = \App\Support\Notify::daily();
-    \App\Support\Notify::flush();
-    $this->info("PMA expiry alerts: $pma machine(s)");
-    if ($this->option('no-email')) {
-        return;
+    try {
+        $added = Billing::syncAll();
+        Cache::put('billing-sync:'.today()->toDateString(), true, now()->endOfDay());
+        $this->info("Billing lines added: $added");
+        // Notifications (update-47): PMA countdown alerts for the next 7 days, sent once a day.
+        $pma = \App\Support\Notify::daily();
+        \App\Support\Notify::flush();
+        $this->info("PMA expiry alerts: $pma machine(s)");
+        if ($this->option('no-email')) {
+            return 0;
+        }
+        if ($pma) { // 0 when the alerts already went out today, so the email goes once a day too
+            $this->info('PMA expiry email sent to '.\App\Support\EmailNotices::pmaExpiring().' people.');
+        }
+        $sent = DailySummary::send();
+        $this->info($sent ? "Invoice summary sent to $sent people." : 'No daily summary sent (switched off, nothing to invoice, or nobody to send to).');
+        if (today()->day === 1 || $this->option('monthly')) {
+            $sent = MonthlySummary::send();
+            $this->info($sent ? "Monthly summary sent to $sent people." : 'No monthly summary sent (switched off or no addresses).');
+        }
+    } finally { // last, and also when something above went wrong
+        $backup = $this->option('no-email') ? 0 : $this->call('backup:daily');
     }
-    if ($pma) { // 0 when the alerts already went out today, so the email goes once a day too
-        $this->info('PMA expiry email sent to '.\App\Support\EmailNotices::pmaExpiring().' people.');
-    }
-    $sent = DailySummary::send();
-    $this->info($sent ? "Invoice summary sent to $sent people." : 'No daily summary sent (switched off, nothing to invoice, or nobody to send to).');
-    if (today()->day === 1 || $this->option('monthly')) {
-        $sent = MonthlySummary::send();
-        $this->info($sent ? "Monthly summary sent to $sent people." : 'No monthly summary sent (switched off or no addresses).');
-    }
+
+    return $backup; // a failed backup shows as a failed task in Plesk
 })->purpose('Make today\'s billing lines and send the invoice summary emails');
+
+// The daily backup to Google Drive (update-100). The 8 AM task above also starts it, whatever happened to the emails, so it needs
+// no task of its own; to back up at another hour as well, add a Plesk task for backup:daily.
+Artisan::command('backup:daily {--again : Also when there is a backup of today already}', function () {
+    if (! GoogleDrive::connected()) {
+        $this->info('No backup: Google Drive is not connected.');
+
+        return 0;
+    }
+    if (Backup::doneToday() && ! $this->option('again')) {
+        $this->info('Today\'s backup is on Google Drive already.');
+
+        return 0;
+    }
+    try {
+        Backup::run();
+    } catch (\Throwable $e) {
+        report($e);
+        $this->error('Backup failed: '.$e->getMessage());
+
+        return 1;
+    }
+    $this->info('Backup saved to Google Drive.');
+
+    return 0;
+})->purpose('Save the database and Excel files to Google Drive');

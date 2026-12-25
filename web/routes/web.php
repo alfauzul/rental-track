@@ -267,6 +267,8 @@ Route::middleware('auth')->group(function () {
         Route::post('/settings/emails', [SettingsController::class, 'saveEmails'])->name('settings.emails.update');
         Route::post('/settings/emails/test/{kind}', [SettingsController::class, 'testEmail'])->whereIn('kind', array_keys(\App\Support\EmailNotices::KINDS))
             ->middleware('throttle:6,1')->name('settings.emails.test');
+        Route::get('/settings/backup', [\App\Http\Controllers\BackupController::class, 'index'])->name('settings.backup');
+        Route::post('/settings/backup', [\App\Http\Controllers\BackupController::class, 'run'])->middleware('throttle:6,1')->name('settings.backup.run');
         Route::get('/settings/drive', [\App\Http\Controllers\DriveController::class, 'edit'])->name('settings.drive');
         Route::post('/settings/drive/connect', [\App\Http\Controllers\DriveController::class, 'connect'])->name('settings.drive.connect');
         Route::get('/settings/drive/callback', [\App\Http\Controllers\DriveController::class, 'callback'])->name('settings.drive.callback');

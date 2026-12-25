@@ -207,6 +207,57 @@ class GoogleDrive
         return ['id' => $res->throw()->json('id'), 'md5' => $res->json('md5Checksum')];
     }
 
+    /** Uploads a file from the server's disk in parts and checks the copy; returns the file id. */
+    public static function uploadFile(string $path, string $name, string $mime, string $folderId): string
+    {
+        $size = filesize($path);
+        $url = self::startUpload($name, $mime, $size, $folderId);
+        $in = fopen($path, 'rb');
+        try {
+            for ($next = 0; ;) {
+                fseek($in, $next);
+                $done = self::putPart($url, (string) fread($in, 8 * 1024 * 1024), $next, $size) ?? throw new RuntimeException('Google Drive dropped the upload.');
+                if (isset($done['id'])) {
+                    break;
+                }
+                if ($done['next'] <= $next) {
+                    throw new RuntimeException('Google Drive did not take the upload.');
+                }
+                $next = $done['next'];
+            }
+        } finally {
+            fclose($in);
+        }
+        if (! hash_equals(md5_file($path), (string) $done['md5'])) {
+            self::trash($done['id']);
+            throw new RuntimeException("The copy of $name on Google Drive is damaged.");
+        }
+
+        return $done['id'];
+    }
+
+    /** The folders in a folder, by name (Drive allows the same name twice). @return array<string, list<string>> name => ids */
+    public static function folders(string $parent): array
+    {
+        $q = sprintf("mimeType = 'application/vnd.google-apps.folder' and '%s' in parents and trashed = false", $parent);
+        $found = [];
+        foreach (self::api()->get(self::API.'/files', ['q' => $q, 'fields' => 'files(id,name)', 'pageSize' => 1000, 'orderBy' => 'createdTime desc'])->throw()->json('files') as $f) {
+            $found[$f['name']][] = $f['id'];
+        }
+
+        return $found;
+    }
+
+    public static function rename(string $id, string $name): void
+    {
+        self::api()->patch(self::API.'/files/'.rawurlencode($id), ['name' => $name])->throw();
+    }
+
+    public static function folderLink(string $id): string
+    {
+        return 'https://drive.google.com/drive/folders/'.$id;
+    }
+
     /** Uploads bytes held in memory (photos, report PDFs); returns the file id. */
     public static function uploadBytes(string $bytes, string $name, string $mime, string $folderId): string
     {

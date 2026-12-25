@@ -22,7 +22,7 @@ class Settings
         return ($staff->isAdmin() ? ['settings.emails' => 'Email notifications', 'settings.access' => 'Access level', 'settings.menu' => 'Side menu', 'settings.cards' => 'Home cards'] : [])
             + ($staff->isAdmin() && ! Hr::isAdmin($staff) ? ['settings.staff' => 'Staff'] : [])
             + (Hr::isAdmin($staff) ? ['settings.work' => 'Work time', 'settings.activities' => 'Activity types'] : [])
-            + ($staff->isAdmin() ? ['settings.drive' => 'Google Drive'] : []);
+            + ($staff->isAdmin() ? ['settings.drive' => 'Google Drive', 'settings.backup' => 'Backup'] : []);
     }
 
     public static function get(string $name, ?string $default = null): ?string

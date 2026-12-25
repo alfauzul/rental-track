@@ -57,7 +57,12 @@ php /home/boom-lift.com.my/rentaltrack/artisan billing:daily
 ```
 
 If the task has not run yet, opening Home or Invoices as an accounts person makes the day's lines anyway;
-only the email needs the task.
+only the email and the backup need the task.
+
+The same task then saves the backup to Google Drive (`backup:daily`, folder Rental Track / Backups, 3 newest days): the whole
+database as .sql.gz and Excel files per part of the business. Settings > Backup shows the last one. To restore, import the
+"Database <date>.sql.gz" file in phpMyAdmin; it replaces all records. Code: `web/app/Backup`. A new table is in the database
+backup by itself; for Excel, add it to `ExcelExport::books()`.
 
 ## 6. First sign-in
 
