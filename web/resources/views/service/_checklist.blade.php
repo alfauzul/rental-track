@@ -7,6 +7,11 @@
   $cca = $answers['pre_operational'][Checklists::CCA_KEY]['value'] ?? null;
   $tire = $answers['pre_operational'][Checklists::TIRE_KEY]['value'] ?? null;
   $maxBatt = Checklists::MAX_BATTERIES[$type];
+  // The form holds one copy per machine type and power option, all with the same field names. Only the copy in use may
+  // be ticked: the browser keeps one tick per name, so a tick in a hidden copy would clear the visible one.
+  // A new report has no copy in use yet, except when it comes back with an error.
+  $formType = $client ? old('client_type') : $machines->firstWhere('id', (int) old('machine_id'))?->machine_type;
+  $tick = $editing ? ! $off : $type === $formType && $power === old('power_type');
 @endphp
 <fieldset class="checklist" data-type="{{ $type }}" @disabled($off ?? false)>
   @foreach ($sections as $section => $items)
@@ -33,12 +38,12 @@
           <div class="cl-text"><span class="cl-no">{{ $it['no'] }}</span><span><strong>{{ $it['label'] }}</strong>@if ($it['detail'])<small>{{ $it['detail'] }}</small>@endif</span></div>
           @if ($it['type'] === 'tire')
             <div class="ans tire" data-item>
-              @foreach (Checklists::TIRE_TYPES as $t)<label><input type="radio" name="tire_type" value="{{ $t }}" @checked(old('tire_type', $tire) === $t)><span>{{ $t }}</span></label>@endforeach
+              @foreach (Checklists::TIRE_TYPES as $t)<label><input type="radio" name="tire_type" value="{{ $t }}" @checked($tick && old('tire_type', $tire) === $t)><span>{{ $t }}</span></label>@endforeach
             </div>
           @else
             <div class="ans" data-item>
               @foreach (['pass' => '✓', 'fail' => '✕', 'na' => 'NA'] as $k => $l)
-                <label class="{{ $k }}"><input type="radio" name="ans[{{ $section }}-{{ $it['idx'] }}]" value="{{ $k }}" @checked(old("ans.$section-{$it['idx']}", $val) === $k)><span>{{ $l }}</span></label>
+                <label class="{{ $k }}"><input type="radio" name="ans[{{ $section }}-{{ $it['idx'] }}]" value="{{ $k }}" @checked($tick && old("ans.$section-{$it['idx']}", $val) === $k)><span>{{ $l }}</span></label>
               @endforeach
             </div>
           @endif
@@ -66,3 +71,20 @@
     </div>
   @endforeach
 </fieldset>
+@once
+  <script>
+    // Another power option of the same machine type: take over the answers for the items both lists have.
+    document.addEventListener('change', (e) => {
+      if (e.target.name !== 'power_type') return;
+      const to = document.querySelector('.cl-wrap:not([hidden])');
+      if (!to) return;
+      const radios = [...to.querySelectorAll('input[type=radio]')];
+      let last = null;
+      document.querySelectorAll(`.cl-wrap[hidden][data-type="${to.dataset.type}"] input[type=radio]:checked`).forEach((i) => {
+        const same = radios.find((x) => x.name === i.name && x.value === i.value);
+        if (same) { same.checked = true; last = same; }
+      });
+      last?.dispatchEvent(new Event('change', { bubbles: true })); // counts
+    });
+  </script>
+@endonce

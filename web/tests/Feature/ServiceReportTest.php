@@ -354,6 +354,30 @@ class ServiceReportTest extends TestCase
         $this->assertSame('DC', $r->power());
     }
 
+    /** The DC and RT lists share field names, so a tick in the hidden one makes the browser drop the visible one. */
+    public function test_draft_ticks_only_the_checklist_in_use(): void
+    {
+        Storage::fake('local');
+        $svc = $this->person('service');
+        foreach (['scissor_lift' => ['DC', 'RT'], 'boom_lift' => ['DC', 'RT'], 'awp' => ['DC', 'AC']] as $type => $options) {
+            foreach ($options as $power) {
+                $ans = $this->allPass($type, 'receiving', null, $power);
+                $this->actingAs($svc)->post('/service/reports', ['kind' => 'receiving', 'machine_id' => $this->machine($type)->id,
+                    'report_date' => now()->format('Y-m-d\TH:i'), 'power_type' => $power, 'inspected_by_name' => 'Zaw', 'action' => 'draft', 'ans' => $ans]);
+                $r = InspectionReport::latest('id')->first();
+                $dom = new \DOMDocument;
+                @$dom->loadHTML($this->actingAs($svc)->get("/service/reports/{$r->id}/edit")->assertOk()->getContent());
+                $ticks = [];
+                foreach ((new \DOMXPath($dom))->query('//input[@type="radio" and @checked and starts-with(@name, "ans[")]') as $i) {
+                    for ($w = $i; ! $w->hasAttribute('data-power'); $w = $w->parentNode);
+                    $ticks[$w->getAttribute('data-power')][$i->getAttribute('name')] = $i->getAttribute('value');
+                }
+                $this->assertSame([$power], array_keys($ticks), "$type $power");
+                $this->assertCount(count($ans), $ticks[$power], "$type $power");
+            }
+        }
+    }
+
     public function test_client_machine_report(): void
     {
         Storage::fake('local');
