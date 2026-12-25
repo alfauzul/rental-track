@@ -46,11 +46,13 @@ class RentalController extends Controller
         $tab = array_key_exists($request->query('tab'), self::TABS) ? $request->query('tab') : 'on_rent';
         $q = trim((string) $request->query('q'));
         $today = today()->toDateString();
+        // Ended without a DEMOB done: stay in On rent, highlighted and on top, so sales update the end date (zul 25 Dec).
+        $late = RentalJob::awaitingDemobIds();
 
         $jobs = RentalJob::live()->with(['machine.serviceDue', 'client'])
-            ->when($tab === 'on_rent', fn ($w) => $w->where('status', 'confirmed')->where('start_date', '<=', $today)->where('end_date', '>=', $today))
+            ->when($tab === 'on_rent', fn ($w) => $w->onRentNow())
             ->when($tab === 'upcoming', fn ($w) => $w->where('status', 'confirmed')->where('start_date', '>', $today))
-            ->when($tab === 'ended', fn ($w) => $w->where('status', 'confirmed')->where('end_date', '<', $today))
+            ->when($tab === 'ended', fn ($w) => $w->where('status', 'confirmed')->where('end_date', '<', $today)->whereNotIn('id', $late))
             ->when($tab === 'tentative', fn ($w) => $w->where('status', 'tentative'))
             ->when($q !== '', function ($w) use ($q) {
                 $like = '%'.str_replace(['%', '_'], ['\%', '\_'], $q).'%';
@@ -60,16 +62,20 @@ class RentalController extends Controller
                     ->orWhereHas('client', fn ($c) => $c->where('name', 'like', $like))
                     ->orWhere('id', ltrim(preg_replace('/\D/', '', $q), '0') ?: 0));
             })
-            ->tap(fn ($w) => $this->applySort($w, $request, self::SORT, fn ($d) => $d->orderByDesc('rental_jobs.created_at')->orderByDesc('rental_jobs.id'), 'rental_jobs.id'))
+            ->tap(fn ($w) => $this->applySort($w, $request, self::SORT, fn ($d) => $d
+                ->when($tab === 'on_rent', fn ($o) => $o->orderByRaw('rental_jobs.end_date < ? DESC', [$today]))
+                ->orderByDesc('rental_jobs.created_at')->orderByDesc('rental_jobs.id'), 'rental_jobs.id'))
             ->paginate(30)->withQueryString();
 
         $counts = [
-            'on_rent' => RentalJob::live()->where('status', 'confirmed')->where('start_date', '<=', $today)->where('end_date', '>=', $today)->count(),
+            'on_rent' => RentalJob::onRentNow()->count(),
             'upcoming' => RentalJob::live()->where('status', 'confirmed')->where('start_date', '>', $today)->count(),
             'tentative' => RentalJob::live()->where('status', 'tentative')->count(),
         ];
 
-        return view('rental.index', compact('jobs', 'tab', 'q', 'counts'));
+        $lateCount = $late->count();
+
+        return view('rental.index', compact('jobs', 'tab', 'q', 'counts', 'lateCount'));
     }
 
     public function show(Request $request, RentalJob $job)
@@ -81,8 +87,10 @@ class RentalController extends Controller
             ? BackCharge::where('job_id', $job->id)->whereNull('deleted_at')->orderByDesc('created_at')->get() : null;
 
         $canSwap = $this->canSwap($job);
+        $late = RentalJob::awaitingDemob()->whereKey($job->id)->exists();
+        $canDates = self::canChangeDates($request->user(), $job);
 
-        return view('rental.show', compact('job', 'lines', 'charges', 'canSwap'));
+        return view('rental.show', compact('job', 'lines', 'charges', 'canSwap', 'late', 'canDates'));
     }
 
     /**
@@ -537,7 +545,7 @@ class RentalController extends Controller
     {
         $busy = RentalJob::live()->where('status', 'confirmed')->where('id', '!=', $job->id)
             ->where('start_date', '<=', $job->end_date->toDateString())->where('end_date', '>=', $from->format('Y-m-d'))
-            ->pluck('machine_id');
+            ->pluck('machine_id')->merge(RentalJob::awaitingDemob()->pluck('machine_id')); // ended, but still out
 
         return Machine::rentable()->with('serviceDue')->where('id', '!=', $job->machine_id)->whereNotIn('id', $busy)
             ->whereNotIn('id', DB::table('service_tasks')->whereNull('deleted_at')->where('done', false)->whereNotNull('machine_id')->pluck('machine_id'))

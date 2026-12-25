@@ -12,27 +12,33 @@
       </tr>
     </thead>
     <tbody>
-      @php $nextSoon = \App\Models\RentalJob::nextJobsSoon($jobs); @endphp
+      @php
+        $nextSoon = \App\Models\RentalJob::nextJobsSoon($jobs);
+        $lateIds = \App\Models\RentalJob::awaitingDemobIds()->flip();
+      @endphp
       @forelse ($jobs as $job)
         @php
           $next = $nextSoon[$job->id] ?? null;
           $nextIn = $next ? (int) today()->diffInDays($next->start_date) : null;
           $due = $job->machine?->serviceDue;
           $phase = $job->phase();
+          // Ended, DEMOB not done: still on rent; the whole row is highlighted for sales (zul 25 Dec).
+          $late = $lateIds->has($job->id);
           // PM due before the job ends (on rent or upcoming): highlight it, PM can be done at site.
           $serviceDue = in_array($phase, ['on_rent', 'upcoming'], true) && $due?->next_pm_due && $due->next_pm_due->lte($job->end_date);
           $left = $phase === 'on_rent' ? (int) today()->diffInDays($job->end_date) : null;
           $chips = array_filter([
+              $late ? ['red', 'DEMOB not done'] : null,
               $job->mmhe ? ['teal', 'MMHE'] : null,
               $serviceDue ? ['orange', $due->overdue ? 'PM overdue' : 'PM due '.\App\Models\RentalJob::day($due->next_pm_due)] : null,
               $next ? ['red', 'Next job '.($nextIn === 0 ? 'today' : 'in '.$nextIn.'d')] : null,
               $left !== null && $left <= 7 ? ['', $left === 0 ? 'Ends today' : 'Ends in '.$left.'d'] : null,
               $phase === 'tentative' ? ['grey', 'Tentative'] : null,
               $phase === 'cancelled' ? ['grey', 'Cancelled'] : null,
-              $phase === 'ended' && ($showEnded ?? false) ? ['grey', 'Ended'] : null,
+              $phase === 'ended' && ! $late && ($showEnded ?? false) ? ['grey', 'Ended'] : null,
           ]);
         @endphp
-        <tr data-href="{{ route('rental.show', $job) }}" @class(['due' => $serviceDue])>
+        <tr data-href="{{ route('rental.show', $job) }}" @class(['due' => $serviceDue, 'flagged' => $late])>
           <td class="nowrap"><a href="{{ route('rental.show', $job) }}"><strong>{{ $job->machine->unit_id ?? '–' }}</strong></a><x-pma :machine="$job->machine" /><small>{{ $job->machine->model ?? '' }}</small></td>
           <td class="client">{{ $job->client->name ?? '–' }}@if ($job->mmhe && $job->mmhe_project) <span class="project">– {{ $job->mmhe_project }}</span>@endif
             @if ($chips)<span class="narrow-chips">@foreach ($chips as [$c, $t])<span class="chip {{ $c }}">{{ $t }}</span>@endforeach</span>@endif

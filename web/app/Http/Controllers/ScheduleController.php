@@ -66,10 +66,13 @@ class ScheduleController extends Controller
         $openService = DB::table('service_tasks')->whereIn('machine_id', $ids)->whereNull('deleted_at')->where('done', false)
             ->pluck('machine_id')->flip();
 
+        $late = RentalJob::awaitingDemob()->with('client')->whereIn('machine_id', $ids)->orderBy('end_date')->get()->keyBy('machine_id');
+
         return $machines->map(fn (Machine $m) => (object) [
             'machine' => $m,
             'jobs' => $jobs->get($m->id, collect()),
             'service' => $openService->has($m->id),
+            'late' => $late->get($m->id), // ended, DEMOB not done: still out today
             'pmDue' => $m->serviceDue?->next_pm_due ? CarbonImmutable::parse($m->serviceDue->next_pm_due) : null,
         ]);
     }

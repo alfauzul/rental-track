@@ -531,6 +531,7 @@ table.jobs td a.btn:not(.ghost) { color: #fff; }
 .g-key { display: inline-block; width: 22px; height: 10px; border-radius: 3px; }
 .g-key.confirmed { background: #ef8f2f; }
 .g-key.tentative { background: repeating-linear-gradient(135deg, #f6c58e 0 4px, #fbe3c8 4px 8px); }
+.g-key.late { background: repeating-linear-gradient(135deg, #d92d20 0 4px, #e8695f 4px 8px); }
 .g-key.pm { background: repeating-linear-gradient(135deg, #f2b8b8 0 4px, #fde8e8 4px 8px); }
 .g-key.svc { width: 10px; border-radius: 50%; background: #d64545; }
 .g-wrap { padding: 0; overflow: auto; max-height: calc(100vh - 220px); }
@@ -557,6 +558,7 @@ table.jobs td a.btn:not(.ghost) { color: #fff; }
 .g-bar { background: #ef8f2f; color: #fff; z-index: 1; }
 .g-bar:hover { filter: brightness(.92); }
 .g-bar.tentative { background: repeating-linear-gradient(135deg, #f6c58e 0 6px, #fbe3c8 6px 12px); color: #7a4310; border: 1px dashed #d7832b; }
+.g-bar.late { background: repeating-linear-gradient(135deg, #d92d20 0 6px, #e8695f 6px 12px); text-align: center; padding: 0; }
 .g-bar.cut-l { border-top-left-radius: 0; border-bottom-left-radius: 0; }
 .g-bar.cut-r { border-top-right-radius: 0; border-bottom-right-radius: 0; }
 .g-pm { background: repeating-linear-gradient(135deg, #f2b8b8 0 6px, #fde8e8 6px 12px); color: #b42318; border-radius: 0; pointer-events: none; }

@@ -4,6 +4,9 @@
   $due = $job->machine?->serviceDue;
   $phase = $job->phase();
   $phaseLabel = ['on_rent' => 'On rent', 'upcoming' => 'Upcoming', 'ended' => 'Ended', 'tentative' => 'Tentative', 'cancelled' => 'Cancelled'][$phase];
+  if ($late) {
+      $phaseLabel = 'On rent, past the end date';
+  }
 @endphp
 
 @section('content')
@@ -28,6 +31,26 @@
     @endif
     @if ($due?->next_pm_due && $due->next_pm_due->lte($job->end_date) && in_array($phase, ['on_rent', 'upcoming'], true))
       <p class="notice warn">{{ $due->overdue ? 'PM overdue' : 'PM due during this rental' }}: the last quarterly PM was {{ $due->last_pm_date?->format('j M Y') ?? 'not recorded' }}, due {{ $due->next_pm_due->format('j M Y') }}.@if ($due->hours_since_pm !== null && $due->hours_since_pm >= 0) {{ number_format($due->hours_since_pm, 0) }} hours since.@endif Plan the PM at site.</p>
+    @endif
+
+    @if ($late)
+      @php $demob = $job->movements->where('kind', 'demob')->where('status', 'planned')->whereNull('deleted_at')->first(); @endphp
+      <p class="notice error">This rental ended on {{ $job->end_date->format('j M Y') }}, but the DEMOB is not done{{ $demob?->planned_date ? ' (planned '.$demob->planned_date->format('j M Y').')' : '' }}. The machine still counts as On rental.
+        @if (! $job->replacement)
+          If the client extended,
+          @if ($canDates && Gate::allows('module', ['rental', 'edit']))
+            <a class="link-inline" href="{{ route('rental.edit', $job) }}">update the end date</a>.
+          @else
+            the sales PIC ({{ $job->sales_pic ?? 'not set' }}) has to update the end date.
+          @endif
+        @endif
+        If the machine is back,
+        @if ($demob && Gate::allows('module', ['move', 'edit']))
+          <a class="link-inline" href="{{ route('moves.edit', $demob) }}">mark the DEMOB done</a>.
+        @else
+          the DEMOB has to be marked done.
+        @endif
+      </p>
     @endif
 
     @php $next = \App\Models\RentalJob::nextJobsSoon([$job])[$job->id] ?? null; @endphp

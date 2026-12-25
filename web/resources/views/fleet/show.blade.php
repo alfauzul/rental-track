@@ -92,8 +92,8 @@
         <a class="row" href="{{ route('rental.show', $j) }}">
           <div><strong>{{ $j->client->name ?? '–' }}</strong><small>{{ $j->number() }} · {{ $j->site_name ?? '–' }}</small></div>
           <div class="right"><small>{{ $j->start_date->format('j M Y') }} – {{ $j->end_date->format('j M Y') }}</small>
-            @php $ph = $j->phase(); @endphp
-            <small><span class="chip {{ ['on_rent' => 'orange', 'upcoming' => '', 'ended' => 'grey', 'tentative' => 'grey', 'cancelled' => 'grey'][$ph] ?? 'grey' }}">{{ ['on_rent' => 'On rent', 'upcoming' => 'Upcoming', 'ended' => 'Ended', 'tentative' => 'Tentative', 'cancelled' => 'Cancelled'][$ph] ?? $ph }}</span></small></div>
+            @php $ph = ($status->late ?? null)?->is($j) ? 'late' : $j->phase(); @endphp
+            <small><span class="chip {{ ['late' => 'red', 'on_rent' => 'orange', 'upcoming' => '', 'ended' => 'grey', 'tentative' => 'grey', 'cancelled' => 'grey'][$ph] ?? 'grey' }}">{{ ['late' => 'DEMOB not done', 'on_rent' => 'On rent', 'upcoming' => 'Upcoming', 'ended' => 'Ended', 'tentative' => 'Tentative', 'cancelled' => 'Cancelled'][$ph] ?? $ph }}</span></small></div>
         </a>
       @empty
         <p class="muted">No rental jobs yet.</p>

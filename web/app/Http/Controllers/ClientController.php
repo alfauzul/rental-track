@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Client;
 use App\Models\InvoiceLine;
+use App\Models\RentalJob;
 use App\Support\Access;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -25,10 +26,12 @@ class ClientController extends Controller
         $q = trim((string) $request->query('q', '')) ?: null;
         $type = trim((string) $request->query('type', '')) ?: null;
 
+        $out = RentalJob::onRentNow()->pluck('id')->all() ?: [0];
+        $in = implode(',', array_fill(0, count($out), '?'));
         $stats = DB::table('rental_jobs')->whereNull('deleted_at')->where('status', '!=', 'cancelled')
             ->groupBy('client_id')->select('client_id')
             ->selectRaw('COUNT(*) jobs, MAX(start_date) last_start')
-            ->selectRaw("SUM(status = 'confirmed' AND start_date <= CURRENT_DATE AND end_date >= CURRENT_DATE) on_rent");
+            ->selectRaw("SUM(id IN ({$in})) on_rent", $out);
         $base = Client::live()->leftJoinSub($stats, 's', 's.client_id', '=', 'clients.id')
             ->select('clients.*', DB::raw('COALESCE(s.jobs, 0) jobs'), DB::raw('COALESCE(s.on_rent, 0) on_rent'), 's.last_start')
             ->when($type, fn ($w) => $w->where('customer_type', $type))
@@ -71,7 +74,8 @@ class ClientController extends Controller
         abort_if($client->deleted_at, 404);
         $jobs = $client->jobs()->with(['machine.serviceDue', 'client'])->orderByDesc('start_date')->paginate(50);
         $stats = $client->jobs()->where('status', 'confirmed')
-            ->selectRaw('COUNT(*) n, MIN(start_date) first_start, SUM(start_date <= CURRENT_DATE AND end_date >= CURRENT_DATE) on_rent')->first();
+            ->selectRaw('COUNT(*) n, MIN(start_date) first_start')->first();
+        $stats->on_rent = RentalJob::onRentNow()->where('client_id', $client->id)->count();
         $billed = Access::allows($request->user(), 'accounts')
             ? InvoiceLine::whereIn('job_id', $client->jobs()->select('id'))->where('invoiced', true)
                 ->selectRaw('COALESCE(SUM(net_amount), 0) total, COALESCE(SUM(CASE WHEN payment_received THEN 0 ELSE net_amount END), 0) unpaid')->first()

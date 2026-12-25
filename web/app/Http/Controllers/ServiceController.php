@@ -579,8 +579,8 @@ class ServiceController extends Controller
             'all' => $this->dueQuery()->count(),
         ];
         // Current job per machine, for the "on rent" column.
-        $jobs = RentalJob::live()->with('client')->where('status', 'confirmed')->where('start_date', '<=', $today)->where('end_date', '>=', $today)
-            ->whereIn('machine_id', $rows->pluck('machine_id'))->get()->keyBy('machine_id');
+        $jobs = RentalJob::onRentNow()->with('client')
+            ->whereIn('machine_id', $rows->pluck('machine_id'))->orderBy('end_date')->get()->keyBy('machine_id');
 
         return view('service.due', compact('rows', 'tab', 'counts', 'jobs', 'q'));
     }

@@ -421,7 +421,7 @@ class ServiceReportController extends Controller
     /** machine id => [client, site] of its rental today, to prefill the report. */
     private function currentJobs(): array
     {
-        return RentalJob::live()->with('client')->where('status', 'confirmed')->where('start_date', '<=', today())->where('end_date', '>=', today())->get()
+        return RentalJob::onRentNow()->with('client')->orderBy('end_date')->get()
             ->mapWithKeys(fn ($j) => [$j->machine_id => ['customer' => $j->client->name ?? '', 'site' => $j->site_name ?? '']])->all();
     }
 }

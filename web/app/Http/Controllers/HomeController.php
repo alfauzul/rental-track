@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Billing\Billing;
+use App\Models\RentalJob;
 use App\Support\Access;
 use App\Support\Shortcuts;
 use App\Support\SideMenu;
@@ -18,9 +19,15 @@ class HomeController extends Controller
         }
         $fleet = DB::table('fleet_summary')->first();
         if ($fleet) {
+            // Rental ended but DEMOB not done: still On rental until it is (zul 25 Dec, update-94).
+            $late = DB::table('machine_status')->where('ownership', 'own_fleet')->where('hidden', false)->where('in_fleet', true)
+                ->where('on_rent', 0)->whereIn('id', RentalJob::awaitingDemob()->pluck('machine_id'))->pluck('open_service', 'id');
+            $fleet->on_rent += $late->count();
+            $fleet->in_service -= $late->filter()->count();
+            $fleet->rental_ready -= $late->reject(fn ($open) => $open)->count();
             // Machines waiting for RI / PDI / PM after DEMOB count as In service, like the Fleet page (update-60).
             $ready = DB::table('machine_status')->where('ownership', 'own_fleet')->where('hidden', false)->where('in_fleet', true)
-                ->where('on_rent', 0)->where('open_service', 0)->pluck('id');
+                ->where('on_rent', 0)->where('open_service', 0)->whereNotIn('id', $late->keys())->pluck('id');
             $waiting = count(\App\Support\Readiness::stages($ready));
             $fleet->rental_ready -= $waiting;
             $fleet->in_service += $waiting;

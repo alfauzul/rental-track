@@ -17,6 +17,9 @@
       @endforeach
     </nav>
     <x-flash />
+    @if ($lateCount && $tab === 'on_rent')
+      <p class="notice error">{{ $lateCount }} {{ $lateCount === 1 ? 'rental is' : 'rentals are' }} past the end date with the DEMOB not done (highlighted in red). If the client extended, update the end date. If the machine is back, mark the DEMOB done.</p>
+    @endif
     @include('rental._table', ['sortable' => true, 'empty' => 'No jobs here'.($q ? ' for "'.$q.'"' : '').'.'])
     @if ($jobs->hasPages())
       <nav class="pager">

@@ -16,6 +16,7 @@
     <div class="g-legend">
       <span><i class="g-key confirmed"></i>Confirmed rental</span>
       <span><i class="g-key tentative"></i>Tentative</span>
+      <span><i class="g-key late"></i>Ended, DEMOB not done</span>
       <span><i class="g-key pm"></i>PM due / overdue</span>
       <span><i class="g-key svc"></i>Open workshop task</span>
       <span><span class="pma-flag near">⚠</span> PMA near expiry</span>
@@ -42,7 +43,8 @@
         @forelse ($rows as $r)
           @php
             $m = $r->machine;
-            $busy = $r->jobs->where('status', 'confirmed')->map(fn ($j) => [$j->start_date->toDateString(), $j->end_date->toDateString()])->values();
+            $busy = $r->jobs->where('status', 'confirmed')->map(fn ($j) => [$j->start_date->toDateString(), $j->end_date->toDateString()])
+                ->when($r->late, fn ($c) => $c->push([$r->late->start_date->toDateString(), $today->toDateString()]))->values();
             $pmFrom = $r->pmDue && $r->pmDue->lte($to) ? max(0, $col($r->pmDue)) : null;
           @endphp
           <div class="g-row">
@@ -68,6 +70,13 @@
                    href="{{ route('rental.show', $j) }}"
                    title="{{ $j->number() }} · {{ $j->client->name ?? '–' }} · {{ $j->start_date->format('j M') }} – {{ $j->end_date->format('j M Y') }}{{ $j->status === 'tentative' ? ' (tentative)' : '' }}">{{ $j->client->name ?? $j->number() }}</a>
               @endforeach
+              @if ($r->late)
+                @php $s = max(0, $col($r->late->end_date) + 1); $e = min($days - 1, $col($today)); @endphp
+                @if ($e >= $s)
+                  <a class="g-bar late" style="left: calc(var(--w) * {{ $s }}); width: calc(var(--w) * {{ $e - $s + 1 }})" href="{{ route('rental.show', $r->late) }}"
+                     title="{{ $r->late->number() }} · {{ $r->late->client->name ?? '–' }} · ended {{ $r->late->end_date->format('j M Y') }}, DEMOB not done">!</a>
+                @endif
+              @endif
             </div>
           </div>
         @empty

@@ -103,6 +103,41 @@ class RentalJob extends Model
         return $q->whereNull('rental_jobs.deleted_at');
     }
 
+    /**
+     * Past the end date with the DEMOB still not done: the machine is still out, so it keeps counting as
+     * On rental (zul 25 Dec). Often the client extended and the end date was not updated. Left out when the
+     * machine has since been mobilized for another job, as it cannot be at the old site any more.
+     */
+    public function scopeAwaitingDemob(Builder $q): Builder
+    {
+        return $q->whereNull('rental_jobs.deleted_at')->where('rental_jobs.status', 'confirmed')
+            ->where('rental_jobs.end_date', '<', today()->toDateString())
+            ->whereExists(fn ($w) => $w->selectRaw('1')->from('movements as d')->whereColumn('d.job_id', 'rental_jobs.id')
+                ->where('d.kind', 'demob')->where('d.status', 'planned')->whereNull('d.deleted_at'))
+            ->whereNotExists(fn ($w) => $w->selectRaw('1')->from('movements as d')->whereColumn('d.job_id', 'rental_jobs.id')
+                ->where('d.kind', 'demob')->where('d.status', 'done')->whereNull('d.deleted_at'))
+            ->whereNotExists(fn ($w) => $w->selectRaw('1')->from('movements as o')->whereColumn('o.machine_id', 'rental_jobs.machine_id')
+                ->whereColumn('o.job_id', '!=', 'rental_jobs.id')->where('o.kind', 'mob')->where('o.status', 'done')->whereNull('o.deleted_at')
+                ->whereRaw("o.done_at > COALESCE((SELECT MAX(s.done_at) FROM movements s WHERE s.job_id = rental_jobs.id AND s.kind = 'mob'
+                    AND s.status = 'done' AND s.deleted_at IS NULL), rental_jobs.end_date)"));
+    }
+
+    /** Confirmed jobs with the machine out today: today is in the rental period, or awaitingDemob. */
+    public function scopeOnRentNow(Builder $q): Builder
+    {
+        $today = today()->toDateString();
+
+        return $q->whereNull('rental_jobs.deleted_at')->where('rental_jobs.status', 'confirmed')
+            ->where(fn ($w) => $w->where(fn ($p) => $p->where('rental_jobs.start_date', '<=', $today)->where('rental_jobs.end_date', '>=', $today))
+                ->orWhereIn('rental_jobs.id', self::awaitingDemobIds()));
+    }
+
+    /** @return \Illuminate\Support\Collection<int, int> */
+    public static function awaitingDemobIds(): \Illuminate\Support\Collection
+    {
+        return self::awaitingDemob()->pluck('rental_jobs.id');
+    }
+
     /** on_rent, upcoming, ended, tentative or cancelled: what the lists and chips show. */
     public function phase(): string
     {
@@ -149,7 +184,9 @@ class RentalJob extends Model
      */
     public static function nextJobsSoon(iterable $jobs): array
     {
-        $jobs = collect($jobs instanceof \Illuminate\Contracts\Pagination\Paginator ? $jobs->items() : $jobs)->filter(fn ($j) => in_array($j->phase(), ['on_rent', 'upcoming'], true));
+        $late = self::awaitingDemobIds()->flip();
+        $jobs = collect($jobs instanceof \Illuminate\Contracts\Pagination\Paginator ? $jobs->items() : $jobs)
+            ->filter(fn ($j) => in_array($j->phase(), ['on_rent', 'upcoming'], true) || $late->has($j->id));
         if ($jobs->isEmpty()) {
             return [];
         }
