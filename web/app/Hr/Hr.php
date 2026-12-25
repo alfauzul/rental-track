@@ -171,6 +171,19 @@ class Hr
         return $me['role'] === 'admin' ? '1=1' : 'u.supervisor_id='.(int) $me['id'];
     }
 
+    /**
+     * SQL condition on hr_people u: the people whose requests wait for $me, by their supervisor as set now (zul, 25 Dec 2026).
+     * HR admins also get those without a supervisor who can decide, the same people as in approversOf().
+     */
+    public static function ownTeam(array $me): string
+    {
+        $mine = 'u.supervisor_id='.(int) $me['id'];
+
+        return $me['role'] === 'admin'
+            ? "($mine OR NOT EXISTS (SELECT 1 FROM hr_people s WHERE s.id=u.supervisor_id AND s.id<>u.id AND s.active=1 AND s.role<>'staff'))"
+            : $mine;
+    }
+
     /** Items waiting for this person's decision. */
     public static function approvals(?array $me): int
     {
@@ -179,7 +192,7 @@ class Hr
         }
         $n = 0;
         foreach (['hr_timesheets', 'hr_leaves', 'hr_timeoffs'] as $t) {
-            $n += (int) self::value("SELECT COUNT(*) FROM $t x JOIN hr_people u ON u.id=x.user_id WHERE x.status='pending' AND u.id<>? AND ".self::scope($me), [$me['id']]);
+            $n += (int) self::value("SELECT COUNT(*) FROM $t x JOIN hr_people u ON u.id=x.user_id WHERE x.status='pending' AND u.id<>? AND ".self::ownTeam($me), [$me['id']]);
         }
 
         return $n;
@@ -499,11 +512,11 @@ class Hr
         Mail::raw($body, fn ($m) => $m->to($to->email)->subject(preg_replace('/\s+/', ' ', $subject)));
     }
 
-    /** Who decides this person's requests: their supervisor, else the HR admins. @return list<int> */
+    /** Who decides this person's requests: their supervisor, else (none set, or one who can no longer decide) the HR admins. @return list<int> */
     public static function approversOf(int $id): array
     {
-        $sup = (int) self::value('SELECT supervisor_id FROM hr_profiles WHERE staff_id=?', [$id]);
-        if ($sup && $sup !== $id) {
+        $sup = (int) self::value("SELECT s.id FROM hr_profiles p JOIN hr_people s ON s.id=p.supervisor_id WHERE p.staff_id=? AND s.id<>p.staff_id AND s.active=1 AND s.role<>'staff'", [$id]);
+        if ($sup) {
             return [$sup];
         }
 

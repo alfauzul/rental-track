@@ -702,9 +702,10 @@ class HrApiController extends Controller
 
     // ---- Approvals (supervisors and HR admins) ----------------------------------------------------
 
+    /** The person's own team. HR admins can ask for everyone's (all=1), for example when a supervisor is away. */
     private function doPending(): array
     {
-        $scope = Hr::scope($this->me);
+        $scope = $this->request->boolean('all') ? Hr::scope($this->me) : Hr::ownTeam($this->me);
         $list = fn (string $table, string $cols, string $order) => Hr::rows("SELECT u.id AS pid,u.name,u.photo,x.user_id,$cols FROM $table x JOIN hr_people u ON u.id=x.user_id
             WHERE x.status='pending' AND u.id<>? AND $scope ORDER BY $order", [$this->uid]);
 
@@ -731,7 +732,7 @@ class HrApiController extends Controller
         }
         unset($r);
 
-        return ['ts' => self::photos($sheets), 'lv' => self::photos(self::attachments($leaves)),
+        return ['mine' => Hr::approvals($this->me), 'ts' => self::photos($sheets), 'lv' => self::photos(self::attachments($leaves)),
             'to' => self::photos($list('hr_timeoffs', 'x.id,x.off_date,x.start_time,x.end_time,x.hours,x.remarks', 'x.off_date'))];
     }
 

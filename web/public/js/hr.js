@@ -32,7 +32,7 @@ const plural=(n,w)=>`${n} ${w}${n===1?'':'s'}`;
 const PAGES={},AFTER={};
 const root=$('#hr-main'),URLS=JSON.parse(root.dataset.urls),ACC=JSON.parse(root.dataset.access||'null'),page=root.dataset.page,ACCOUNTS=page==='staff';
 let me;
-const st={late:{},tok:0,timer:0,week:monday(todayIso()),tsd:/^\d{4}-\d{2}-\d{2}$/.test(new URLSearchParams(location.search).get('d')||'')?new URLSearchParams(location.search).get('d'):todayIso(),ym:todayIso().slice(0,7),sel:todayIso(),sf:{ts:'all',lv:'all',to:'all'},calMine:false,rf:'all',apf:'all',at:'staff',
+const st={late:{},tok:0,timer:0,week:monday(todayIso()),tsd:/^\d{4}-\d{2}-\d{2}$/.test(new URLSearchParams(location.search).get('d')||'')?new URLSearchParams(location.search).get('d'):todayIso(),ym:todayIso().slice(0,7),sel:todayIso(),sf:{ts:'all',lv:'all',to:'all'},calMine:false,rf:'all',apf:'all',apAll:false,at:'staff',
   sy:+todayIso().slice(0,4),sm:+todayIso().slice(5,7),suid:0,users:[],rep:[],edit:null,q:''};
 
 async function api(a,body){
@@ -322,7 +322,7 @@ function clockModal(dir){
 
 /* ---------- Approvals ---------- */
 PAGES.ap=async()=>{
-  const d=await api('pending');st.ap=d;me.approvals=d.ts.length+d.lv.length+d.to.length;badge();
+  const hrAdmin=me.role==='admin',d=await api(hrAdmin&&st.apAll?'pending&all=1':'pending');st.ap=d;me.approvals=d.mine;badge();
   const all=[...d.ts.map(r=>({type:'ts',r})),...d.lv.map(r=>({type:'lv',r})),...d.to.map(r=>({type:'to',r}))];
   st.apItems=all;
   const cnt=t=>all.filter(i=>t==='all'||i.type===t).length;
@@ -338,7 +338,9 @@ PAGES.ap=async()=>{
     return `<button type="button" class="tsli" data-act="apopen" data-t="${i.type}" data-id="${r.id}" aria-label="Review ${esc(r.name)}, ${esc(lab)}"><span class="tl1">${pn(r.name,r.photo)}</span><span class="tl2">${dt}</span><span class="tl3 ${i.type}">${m}</span><span class="tl4">${mark}</span></button>`};
   const sec=(t,title,h3)=>{const l=all.filter(i=>i.type===t);return l.length&&(st.apf==='all'||st.apf===t)?`<section class="apsec"><h2>${title} <span class="muted">(${l.length})</span></h2><div class="lcard"><div class="tslh" aria-hidden="true"><span>NAME</span><span>DATE</span><span>${h3}</span><span></span></div>${l.map(row).join('')}</div></section>`:''};
   const body=sec('ts','Timesheet','TOTAL')+sec('lv','Leave','LEAVE')+sec('to','Timeoff','TIME');
-  return `<p class="muted">Requests from the people who report to you. Open an item to review it, then approve or reject.</p>
+  const who=hrAdmin?`<div class="seg" style="margin-top:12px" role="group" aria-label="Whose requests">${[[0,'My team'],[1,'Everyone']].map(([v,l])=>`<button type="button" class="${+st.apAll===v?'on':''}" aria-pressed="${+st.apAll===v}" data-act="apwho" data-v="${v}">${l}</button>`).join('')}</div>`:'';
+  const intro=!hrAdmin?'Requests from the people who report to you.':st.apAll?'All waiting requests, including those for other supervisors to decide.':'Requests from the people who report to you, and from people without a supervisor.';
+  return `<p class="muted">${intro} Open an item to review it, then approve or reject.</p>${who}
   <div class="chips" style="margin:12px 0" role="group" aria-label="Filter">${[['all','All'],['ts','Timesheets'],['lv','Leave'],['to','Timeoff']].map(([k,n])=>`<button class="chip ${st.apf===k?'on':''}" data-act="apf" data-k="${k}" aria-pressed="${st.apf===k}">${n} (${cnt(k)})</button>`).join('')}</div>
   ${body||'<p class="empty">Nothing is waiting for you.</p>'}`;
 };
@@ -583,7 +585,7 @@ const A={
     `,null,{plain:true}),
   clock:b=>clockModal(b.dir),newreq:b=>newReq(b.k),
   sf:b=>{st.sf[b.k]=b.v;const h=sumList(b.k);$('#sum-'+b.k).outerHTML=me.role==='admin'?h:readOnly(h);$(`#sum-${b.k} .seg .on`).focus()},
-  rf:b=>{st.rf=b.k;render()},apf:b=>{st.apf=b.k;render()},at:b=>{st.at=b.k;st.q='';render()},
+  rf:b=>{st.rf=b.k;render()},apf:b=>{st.apf=b.k;render()},apwho:b=>{st.apAll=b.v==='1';render()},at:b=>{st.at=b.k;st.q='';render()},
   calmine:b=>{st.calMine=b.v==='1';render()},
   mnav:b=>{const d=new Date(+st.ym.slice(0,4),+st.ym.slice(5)-1+ +b.d,1);st.ym=iso(d).slice(0,7);st.sel=todayIso().startsWith(st.ym)?todayIso():st.ym+'-01';render()},
   pick:(b,el)=>{st.sel=b.d;$$('.cd.sel').forEach(x=>x.classList.remove('sel'));el.classList.add('sel');$('#dayinfo').innerHTML=dayInfo(st.calData)},

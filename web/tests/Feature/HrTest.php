@@ -147,6 +147,47 @@ class HrTest extends TestCase
         $this->assertSame(0, DB::table('user_notifications')->where('staff_id', $this->boss->id)->count());
     }
 
+    public function test_waiting_requests_follow_the_supervisor_set_now(): void
+    {
+        $y = (int) date('Y') + 1;
+        foreach ([$this->worker, $this->other] as $s) {
+            $this->send($s, 'leave_add', ['type' => 'annual', 'start_date' => "$y-04-01", 'end_date' => "$y-04-01", 'days' => 1])->assertOk();
+        }
+        $names = fn (Staff $s, array $q = []) => collect($this->read($s, 'pending', $q)->assertOk()->json('lv'))->pluck('user_id')
+            ->intersect([$this->worker->id, $this->other->id])->sort()->values()->all();
+        $waiting = function (Staff $s) {
+            $this->refreshPerson();
+
+            return $this->read($s, 'badge')->json('approvals');
+        };
+        $move = function (?int $sup) {
+            DB::table('hr_profiles')->where('staff_id', $this->worker->id)->update(['supervisor_id' => $sup]);
+            $this->refreshPerson();
+        };
+        [$w, $o] = [$this->worker->id, $this->other->id];
+
+        // An HR admin only gets people without a supervisor, unless they ask for everyone.
+        $this->assertSame([$w], $names($this->boss));
+        $this->assertSame([$o], $names($this->hr));
+        $this->assertSame([$w, $o], $names($this->hr, ['all' => 1]));
+        $this->assertSame([$w], $names($this->boss, ['all' => 1])); // a supervisor cannot
+
+        // Moved to the HR admin and away again: the waiting request goes along, and so does the number.
+        $before = $waiting($this->hr);
+        $move($this->hr->id);
+        $this->assertSame([[], [$w, $o], $before + 1], [$names($this->boss), $names($this->hr), $waiting($this->hr)]);
+        $new = $this->person('New boss', 'supervisor');
+        $move($new->id);
+        $this->assertSame([[$w], [$o], $before, 1], [$names($new), $names($this->hr), $waiting($this->hr), $waiting($new)]);
+
+        // A supervisor who left does not leave requests stuck: they go to the HR admins, who are told too.
+        Staff::whereKey($new->id)->update(['active' => false]);
+        $this->refreshPerson();
+        $this->assertSame([$w, $o], $names($this->hr));
+        $this->assertContains($this->hr->id, Hr::approversOf($w));
+        $this->assertNotContains($new->id, Hr::approversOf($w));
+    }
+
     public function test_leave_year_sums(): void
     {
         $this->assertSame([14, true], Hr::entitlement(null, 2026));
