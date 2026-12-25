@@ -19,5 +19,5 @@
         'ap' => route('hr.approvals'), 'adm' => route('hr.admin')]) }}" @if ($access) data-access="{{ json_encode($access) }}" @endif><p class="empty">Loading…</p></div>
     <div class="hr hr-toast" id="toast" role="status" aria-live="polite"></div>
   </div>
-  <script src="{{ asset('js/hr.js') }}?v=95" defer></script>
+  <script src="{{ asset('js/hr.js') }}?v=102" defer></script>
 @endsection

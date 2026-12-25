@@ -40,6 +40,8 @@ class Staff extends Authenticatable
             'must_change_password' => 'boolean',
             'notify_enabled' => 'boolean',
             'last_login_at' => 'datetime',
+            'last_active_at' => 'datetime',
+            'online_until' => 'datetime',
             'password' => 'hashed',
         ];
     }

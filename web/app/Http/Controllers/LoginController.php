@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Staff;
+use App\Support\Online;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
@@ -56,6 +57,7 @@ class LoginController extends Controller
 
     public function logout(Request $request)
     {
+        Online::leave($request->user());
         Auth::logout();
         $request->session()->invalidate();
         $request->session()->regenerateToken();

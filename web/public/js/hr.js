@@ -405,21 +405,26 @@ SUB.staff=async()=>{
   <div class="staff-list">${jobs(cols,inHr.map(row),'No one here yet.')}<p class="empty" id="nostaff" hidden>No one found.</p></div>
   ${out.length?`<details class="sec"><summary>${ACCOUNTS?'Not active':'Not in HR or not active'} (${out.length})</summary><div class="staff-list">${jobs(cols,out.map(row))}</div></details>`:''}`;
 };
-const STAFF_COLS=[['Name'],['Role','wide'],['Work time','wide'],['Supervisor','wide'],['Timesheet','wide'],['Joined','wide nowrap'],['','acts-cell']];
+const STAFF_COLS=[['Name'],['Role','wide'],['Work time','wide'],['Supervisor','wide'],['Timesheet','wide'],['Joined','wide nowrap'],...(ACC?[['Last active','wide nowrap']]:[]),['','acts-cell']];
+/* Admins only: last use of the app, and the last sign-in with a password (a device stays signed in for 30 days). */
+const ON='<span class="tag approved">Online</span>',seen=s=>s.slice(0,10)===todayIso()?`Today, ${T(s.slice(11))}`:D(s);
+const signedIn=u=>u.last_login?`Signed in ${D(u.last_login)}`:'Never signed in';
+const activeCell=u=>`${u.online?ON:u.last_active?seen(u.last_active):'–'}<small class="muted">${signedIn(u)}</small>`;
+const activeNarrow=u=>narrow(`${u.online?ON:u.last_active?`Active: ${seen(u.last_active)}`:'No activity yet'} &middot; ${signedIn(u)}`);
 /* The whole row opens Edit, like a rental job; the search looks at data-s. */
 const staffRow=u=>{
   const flags=(+u.can_sign_in?'':'<span class="tag cancelled">Account inactive</span>')+(+u.in_hr?'':'<span class="tag plain">Not in HR</span>'),nojoin=+u.active&&!u.join_date?'<span class="tag pending">No join date</span>':'';
   const sub=[u.name!==u.full_name?esc(u.full_name):'',esc(u.email||''),esc(u.emp_no||'')].filter(Boolean).join(' &middot; ');
   return {attr:`class="staff-row" data-act="user" data-id="${u.id}" data-s="${esc([u.name,u.full_name,u.email,u.emp_no].filter(Boolean).join(' ').toLowerCase())}"`,cells:[
-    `<div class="who">${av(u.name,u.photo,'sm')}<div><strong>${esc(u.name)}</strong> ${flags}<small>${sub}</small>${narrow(`${ROLE[u.role]}, ${esc(wlabel(u.work_type))}, supervisor: ${esc(u.supervisor||'none')}${+u.needs_timesheet?'':', no timesheets'}${u.join_date?', joined '+D(u.join_date):''}`)}${nojoin?`<span class="narrow-only">${nojoin}</span>`:''}</div></div>`,
-    ROLE[u.role],esc(wlabel(u.work_type)),esc(u.supervisor||'–'),+u.needs_timesheet?'Yes':'<span class="tag plain">Not needed</span>',u.join_date?D(u.join_date):nojoin||'–',
+    `<div class="who">${av(u.name,u.photo,'sm')}<div><strong>${esc(u.name)}</strong> ${flags}<small>${sub}</small>${narrow(`${ROLE[u.role]}, ${esc(wlabel(u.work_type))}, supervisor: ${esc(u.supervisor||'none')}${+u.needs_timesheet?'':', no timesheets'}${u.join_date?', joined '+D(u.join_date):''}`)}${ACC?activeNarrow(u):''}${nojoin?`<span class="narrow-only">${nojoin}</span>`:''}</div></div>`,
+    ROLE[u.role],esc(wlabel(u.work_type)),esc(u.supervisor||'–'),+u.needs_timesheet?'Yes':'<span class="tag plain">Not needed</span>',u.join_date?D(u.join_date):nojoin||'–',...(ACC?[activeCell(u)]:[]),
     `<div class="acts"><button class="btn sm" data-act="leave" data-id="${u.id}">Leave</button><button class="btn sm" data-act="user" data-id="${u.id}">Edit</button></div>`]};
 };
-const ACCOUNT_COLS=[['Name'],['Role','wide'],['Access','wide'],['Last sign-in','wide nowrap'],['','acts-cell']];
-const accountRow=u=>{const acc=(u.custom?'Customized':'Default')+(u.hr_admin!=='none'?`, HR Admin: ${ACC.levels[u.hr_admin]}`:''),last=u.last_login?D(u.last_login):'Never';
+const ACCOUNT_COLS=[['Name'],['Role','wide'],['Access','wide'],['Last active','wide nowrap'],['','acts-cell']];
+const accountRow=u=>{const acc=(u.custom?'Customized':'Default')+(u.hr_admin!=='none'?`, HR Admin: ${ACC.levels[u.hr_admin]}`:'');
   return {attr:`class="staff-row" data-act="user" data-id="${u.id}" data-s="${esc(`${u.name} ${u.email||''}`.toLowerCase())}"`,cells:[
-    `<div class="who">${av(u.name,'','sm')}<div><strong>${esc(u.name)}</strong><small>${esc(u.email||'')}</small>${narrow(`${ACC.roles[u.app_role]}, ${acc.toLowerCase().replace('hr admin','HR Admin')}`)}</div></div>`,
-    ACC.roles[u.app_role],acc,last,`<button class="btn sm" data-act="user" data-id="${u.id}">Edit</button>`]}};
+    `<div class="who">${av(u.name,'','sm')}<div><strong>${esc(u.name)}</strong><small>${esc(u.email||'')}</small>${narrow(`${ACC.roles[u.app_role]}, ${acc.toLowerCase().replace('hr admin','HR Admin')}`)}${activeNarrow(u)}</div></div>`,
+    ACC.roles[u.app_role],acc,activeCell(u),`<button class="btn sm" data-act="user" data-id="${u.id}">Edit</button>`]}};
 const ROLE={staff:'Staff',supervisor:'Supervisor',admin:'HR admin'};
 
 /* Add or edit a person. Admins (ACC) also set the account and the access level; other HR admins only see the HR details. */
@@ -449,7 +454,7 @@ function staffForm(u){
     <label class="chk"><input type="checkbox" name="needs_timesheet" ${+u.needs_timesheet?'checked':''}>Submits timesheets</label>
     <small>Untick for people who do not fill in timesheets. They lose the Timesheet page and its reminders, are not listed as missing at month-end, and service work is not added for them. Timesheets already sent are kept.</small>`;
   const more=!ACC||add?'':u.id==me.id?'<p class="muted">To change your own password, open Profile, then Change password.</p>':`
-    <div class="acl"><h3>Password</h3><p class="muted" id="pwnote">${!u.has_password?'No password yet. They can set one with "Forgot your password?" on the sign-in page.':u.temp_password?'Has a temporary password, not yet changed.':'Has set their own password.'} Last sign-in: ${u.last_login?D(u.last_login):'never'}.</p>
+    <div class="acl"><h3>Password</h3><p class="muted" id="pwnote">${!u.has_password?'No password yet. They can set one with "Forgot your password?" on the sign-in page.':u.temp_password?'Has a temporary password, not yet changed.':'Has set their own password.'} Last sign-in: ${u.last_login?DT(u.last_login):'never'}. Last active: ${u.online?'online now':u.last_active?DT(u.last_active):'not yet recorded'}.</p>
       <button type="button" class="btn" data-act="userpw" data-id="${u.id}">${u.has_password?'Reset to a temporary password':'Create temporary password'}</button></div>
     <div class="acl"><h3>Remove</h3><p class="muted">Deletes this person for good. Jobs and reports they recorded keep their name. To only stop them signing in, untick Active instead.</p>
       <button type="button" class="btn bad" data-act="userdel" data-id="${u.id}">Remove ${esc(u.full_name)}</button><p class="err" id="delerr" role="alert" hidden></p></div>`;

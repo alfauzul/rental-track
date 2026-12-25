@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\MarkActive;
 use App\Http\Middleware\RequireModule;
 use App\Http\Middleware\RequirePasswordChange;
 use Illuminate\Foundation\Application;
@@ -22,6 +23,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->web(append: [
             AuthenticateSession::class,
             RequirePasswordChange::class,
+            MarkActive::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

@@ -975,6 +975,7 @@ class HrApiController extends Controller
             $set = isset($own[$r['id']]) ? $own[$r['id']]->pluck('level', 'module')->all() : [];
 
             return $r + ['has_password' => (bool) $s->password, 'temp_password' => $s->must_change_password, 'last_login' => $s->last_login_at?->format('Y-m-d H:i:s'),
+                'last_active' => $s->last_active_at?->format('Y-m-d H:i:s'), 'online' => $s->active && (bool) $s->online_until?->isFuture(),
                 'phone' => $s->phone, 'app_role' => $s->role, 'custom' => $set !== [], 'levels' => $set + $defaults[$s->role]];
         }, $rows);
     }

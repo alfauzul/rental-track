@@ -21,6 +21,8 @@ CREATE TABLE staff (
   remember_token VARCHAR(100),               -- "stay signed in" cookie, 30 days (update-47)
   must_change_password BOOLEAN NOT NULL DEFAULT FALSE, -- TRUE after an admin gives a temporary password
   last_login_at DATETIME,
+  last_active_at DATETIME,                   -- last time they used the app, to the minute (update-102)
+  online_until  DATETIME,                    -- shown as online until then; NULL after signing out (update-102)
   notify_enabled BOOLEAN NOT NULL DEFAULT TRUE, -- notifications on/off (update-47)
   notify_off    VARCHAR(500),                -- notification kinds switched off, comma list (update-47)
   home_favourites TEXT,                      -- own "My favourites" tile keys, JSON list in order; NULL = standard set (update-63)
