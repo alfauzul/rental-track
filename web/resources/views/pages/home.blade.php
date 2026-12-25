@@ -12,6 +12,7 @@
     <a class="card stat" href="{{ route('fleet', ['tab' => 'service', 'owner' => 'own_fleet']) }}"><span>In service</span><strong>{{ $fleet->in_service }} units</strong><em>{{ $pct($fleet->in_service, $fleet->own_fleet) }}</em></a>
   </section>
   @if (session('status'))<div class="section"><p class="notice" style="margin:0">{{ session('status') }}</p></div>@endif
+  <x-home-cards />
   <div class="section"><x-install-card :dismissable="true" /></div>
 
   <section class="section">

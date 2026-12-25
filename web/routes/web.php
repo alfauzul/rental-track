@@ -32,6 +32,8 @@ Route::middleware('auth')->group(function () {
 
     Route::get('/', [HomeController::class, 'home'])->name('home');
     Route::get('/services', [HomeController::class, 'services'])->name('services');
+    // The picture or PDF of an announcement card on Home (update-97).
+    Route::get('/cards/{id}', [\App\Http\Controllers\HomeCardController::class, 'show'])->name('cards.show');
     // Each person's own "My favourites" tiles on Home (update-63).
     Route::get('/favourites', [HomeController::class, 'favourites'])->name('favourites');
     Route::post('/favourites', [HomeController::class, 'saveFavourites'])->name('favourites.save');
@@ -256,6 +258,9 @@ Route::middleware('auth')->group(function () {
         Route::post('/settings/access', [SettingsController::class, 'saveAccess'])->name('settings.access.update');
         Route::get('/settings/side-menu', [SettingsController::class, 'menu'])->name('settings.menu');
         Route::post('/settings/side-menu', [SettingsController::class, 'saveMenu'])->name('settings.menu.update');
+        Route::get('/settings/home-cards', [\App\Http\Controllers\HomeCardController::class, 'index'])->name('settings.cards');
+        Route::post('/settings/home-cards', [\App\Http\Controllers\HomeCardController::class, 'store'])->name('settings.cards.store');
+        Route::delete('/settings/home-cards/{id}', [\App\Http\Controllers\HomeCardController::class, 'destroy'])->name('settings.cards.destroy');
         Route::redirect('/settings/accounts', '/settings/emails'); // its place before update-84
         Route::get('/settings/emails', [SettingsController::class, 'emails'])->name('settings.emails');
         Route::post('/settings/emails', [SettingsController::class, 'saveEmails'])->name('settings.emails.update');

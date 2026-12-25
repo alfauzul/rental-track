@@ -1,0 +1,105 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Staff;
+use App\Support\HomeCards;
+use App\Support\Settings;
+use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\File;
+use Tests\TestCase;
+
+class HomeCardsTest extends TestCase
+{
+    use DatabaseTransactions;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->app->useStoragePath(sys_get_temp_dir().'/rt-cards-'.uniqid());
+        File::ensureDirectoryExists(storage_path('framework/views'));
+        DB::table('app_settings')->where('name', HomeCards::SETTING)->delete();
+        Settings::flush();
+    }
+
+    protected function tearDown(): void
+    {
+        File::deleteDirectory(storage_path());
+        Settings::flush();
+        parent::tearDown();
+    }
+
+    private function person(string $role): Staff
+    {
+        return Staff::forceCreate(['name' => 'Card '.$role, 'email' => $role.uniqid().'@equip-inc.com', 'role' => $role, 'active' => true]);
+    }
+
+    private function pdf(): UploadedFile
+    {
+        return UploadedFile::fake()->createWithContent('memo.pdf', "%PDF-1.4\n%%EOF");
+    }
+
+    public function test_admin_adds_a_card_everyone_sees_it_and_admin_removes_it(): void
+    {
+        $admin = $this->person('admin');
+        $sales = $this->person('sales');
+        $this->actingAs($sales)->get('/')->assertOk()->assertDontSee('data-flash', false);
+
+        $this->actingAs($admin)->get('/settings/home-cards')->assertOk()->assertSee('No cards yet');
+        $this->post('/settings/home-cards', ['file' => UploadedFile::fake()->image('x.jpg', 500, 200), 'title' => 'Merry <Christmas>'])
+            ->assertRedirect('/settings/home-cards')->assertSessionHasNoErrors();
+        $this->post('/settings/home-cards', ['file' => $this->pdf(), 'title' => 'Safety memo'])->assertSessionHasNoErrors();
+        [$memo, $xmas] = HomeCards::all();
+
+        $this->actingAs($sales)->get('/')->assertOk()->assertSeeInOrder(['In service', 'Safety memo', 'Merry <Christmas>', 'Install Rental Track', 'Today for you']);
+        $this->get('/cards/'.$xmas['id'])->assertOk()->assertHeader('Content-Type', 'image/jpeg');
+        $this->get('/cards/'.$memo['id'])->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $this->get('/cards/nothing')->assertNotFound();
+
+        $path = HomeCards::path($xmas);
+        $this->assertFileExists($path);
+        $this->actingAs($admin)->delete('/settings/home-cards/'.$xmas['id'])->assertRedirect('/settings/home-cards');
+        $this->assertFileDoesNotExist($path);
+        $this->delete('/settings/home-cards/'.$xmas['id'])->assertRedirect(); // pressed twice
+        $this->assertSame(['Safety memo'], array_column(HomeCards::all(), 'title'));
+        $this->get('/cards/'.$xmas['id'])->assertNotFound();
+    }
+
+    public function test_dates_decide_when_a_card_shows(): void
+    {
+        $this->actingAs($this->person('admin'));
+        $this->travelTo('2026-12-24 10:00');
+        $this->post('/settings/home-cards', ['file' => $this->pdf(), 'title' => 'New Year', 'from' => '2026-12-31', 'until' => '2027-01-01'])->assertSessionHasNoErrors();
+        $this->post('/settings/home-cards', ['file' => $this->pdf(), 'title' => 'Last day only', 'until' => '2026-12-24'])->assertSessionHasNoErrors();
+        $on = fn () => array_column(HomeCards::showing(), 'title');
+        $this->assertSame(['Last day only'], $on());
+        $this->get('/settings/home-cards')->assertSee('Shows from 31 Dec 2026 to 1 Jan 2027');
+        $this->travelTo('2026-12-25 00:01');
+        $this->assertSame([], $on());
+        $this->get('/settings/home-cards')->assertSee('Ended 24 Dec 2026');
+        $this->travelTo('2027-01-01 23:59');
+        $this->assertSame(['New Year'], $on());
+    }
+
+    public function test_only_admins_manage_cards_and_bad_uploads_are_refused(): void
+    {
+        $this->get('/cards/abc')->assertRedirect('/login');
+        $this->actingAs($this->person('sales'));
+        $this->get('/settings/home-cards')->assertForbidden();
+        $this->post('/settings/home-cards', ['file' => $this->pdf(), 'title' => 'No'])->assertForbidden();
+        $this->delete('/settings/home-cards/abc')->assertForbidden();
+
+        $this->actingAs($this->person('admin'));
+        // A real upload: the fake one takes its type from the name, not from what is inside.
+        File::put($tmp = storage_path('x.jpg'), '<html><script>1</script></html>');
+        $html = new UploadedFile($tmp, 'x.jpg', 'image/jpeg', null, true);
+        $this->post('/settings/home-cards', ['file' => $html, 'title' => 'x'])->assertSessionHasErrors('file');
+        $this->post('/settings/home-cards', ['title' => 'x'])->assertSessionHasErrors('file');
+        $this->post('/settings/home-cards', ['file' => $this->pdf(), 'title' => ''])->assertSessionHasErrors('title');
+        $this->post('/settings/home-cards', ['file' => $this->pdf(), 'title' => 'x', 'from' => now()->addDays(3)->toDateString(), 'until' => now()->addDay()->toDateString()])->assertSessionHasErrors('until');
+        $this->post('/settings/home-cards', ['file' => $this->pdf(), 'title' => 'x', 'until' => now()->subDay()->toDateString()])->assertSessionHasErrors('until');
+        $this->assertSame([], HomeCards::all());
+    }
+}

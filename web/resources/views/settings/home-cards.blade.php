@@ -1,0 +1,53 @@
+@extends('layouts.app', ['title' => 'Settings'])
+@php
+  use App\Support\HomeCards;
+  $day = fn (string $d) => \Illuminate\Support\Carbon::parse($d)->format('j M Y');
+  $when = fn (array $c) => match (HomeCards::state($c)) {
+      'later' => 'Shows from '.$day($c['from']).($c['until'] ? ' to '.$day($c['until']) : ''),
+      'ended' => 'Ended '.$day($c['until']),
+      default => 'On Home now'.($c['until'] ? ', until '.$day($c['until']) : ''),
+  };
+@endphp
+
+@section('content')
+  <x-settings-head />
+  <div class="section">
+    <form method="post" action="{{ route('settings.cards.store') }}" enctype="multipart/form-data" class="panel form" novalidate data-card-form data-max-mb="{{ $maxMb }}">
+      @csrf
+      <x-flash />
+      <div>
+        <h2 style="margin:0">Home cards</h2>
+        <p class="muted" style="margin:4px 0 0">Greetings, safety sharing and memos, shown to everyone on Home below the fleet figures. The newest card comes first.</p>
+      </div>
+      <label class="field">Picture or PDF
+        <input type="file" name="file" accept="image/jpeg,image/png,image/webp,application/pdf" required class="card-file">
+        <small class="hint" data-card-msg role="status">Best size for a picture: 1600 x 640 (wide). Other shapes also work. PDF up to {{ $maxMb }} MB.</small>
+      </label>
+      <label class="field">Title<input type="text" name="title" value="{{ old('title') }}" maxlength="80" required placeholder="e.g. Merry Christmas"></label>
+      <div class="field-grid">
+        <label class="field">First day (optional)<input type="date" name="from" value="{{ old('from') }}"></label>
+        <label class="field">Last day (optional)<input type="date" name="until" value="{{ old('until') }}" min="{{ now()->toDateString() }}"></label>
+      </div>
+      <p class="muted" style="margin:0;font-size:13px">Without dates, the card shows straight away and stays until you remove it.</p>
+      <div class="form-actions plain"><button class="btn" type="submit">Add card</button></div>
+    </form>
+
+    <div class="panel form">
+      <h2 style="margin:0">Cards ({{ count($cards) }})</h2>
+      @forelse ($cards as $card)
+        <div class="card-row">
+          <a href="{{ route('cards.show', $card['id']) }}" target="_blank" rel="noopener" class="flash-card" aria-label="Open {{ $card['title'] }}"><x-home-card :card="$card" /></a>
+          <div class="card-info"><strong>{{ $card['title'] }}</strong><small @class(['muted', 'off' => HomeCards::state($card) !== 'showing'])>{{ $when($card) }}</small>
+            <small class="muted">Added by {{ $card['by'] }}, {{ $day($card['at']) }}</small></div>
+          <form method="post" action="{{ route('settings.cards.destroy', $card['id']) }}" onsubmit="return confirm('Remove this card? Its file is deleted too.')">
+            @csrf @method('DELETE')
+            <button class="btn danger small" type="submit" aria-label="Remove {{ $card['title'] }}">Remove</button>
+          </form>
+        </div>
+      @empty
+        <p class="muted" style="margin:0">No cards yet. Home shows nothing here until you add one.</p>
+      @endforelse
+    </div>
+  </div>
+  <script src="{{ asset('js/home-cards.js') }}?v=97" defer></script>
+@endsection
