@@ -14,6 +14,7 @@ use App\Support\Checklists;
 use App\Support\GoogleDrive;
 use App\Support\Notify;
 use App\Support\ReportPdf;
+use App\Support\ServerFiles;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -325,16 +326,9 @@ class ServiceReportController extends Controller
         if (! GoogleDrive::connected() || (! $report->machine && ! $report->client_machine)) {
             return null;
         }
-        try {
-            $id = GoogleDrive::uploadBytes($bytes, $report->report_no.' - '.$report->fileLabel().'.pdf', 'application/pdf', $report->driveFolder());
-            $report->update(['pdf_url' => GoogleDrive::viewLink($id)]);
-        } catch (Throwable $e) {
-            report($e);
+        $e = ServerFiles::trySend('report', $report->id);
 
-            return 'The PDF is saved in the app, but Google Drive did not take it ('.$e->getMessage().').';
-        }
-
-        return null;
+        return $e ? 'The PDF is saved in the app, but Google Drive did not take it now ('.$e->getMessage().'). The app tries again every day.' : null;
     }
 
     /**
@@ -350,12 +344,33 @@ class ServiceReportController extends Controller
             return redirect()->away($report->pdf_url);
         }
         abort_unless(Checklists::supports($report->machine_type), 404);
-        $bytes = ! $report->isDraft() && $report->pdf_file && Storage::disk('local')->exists($report->pdf_file)
-            ? Storage::disk('local')->get($report->pdf_file)
-            : ReportPdf::render($report);
+        $bytes = match (true) {
+            $report->isDraft() || ! $report->pdf_file => null,
+            Storage::disk('local')->exists($report->pdf_file) => Storage::disk('local')->get($report->pdf_file),
+            default => $this->driveCopy($report),
+        } ?? ReportPdf::render($report);
 
         return response($bytes, 200, ['Content-Type' => 'application/pdf',
             'Content-Disposition' => 'inline; filename="'.$report->report_no.($report->isDraft() ? ' (draft)' : '').'.pdf"']);
+    }
+
+    /** The PDF from Drive when the server's copy is gone, put back on the server; null when Drive does not have it either. */
+    private function driveCopy(InspectionReport $report): ?string
+    {
+        $id = GoogleDrive::idFrom($report->pdf_url);
+        if (! $id || ! GoogleDrive::connected()) {
+            return null;
+        }
+        try {
+            $bytes = GoogleDrive::content($id);
+            Storage::disk('local')->put($report->pdf_file, $bytes);
+
+            return $bytes;
+        } catch (Throwable $e) {
+            report($e);
+
+            return null;
+        }
     }
 
     /** Admins: back to draft so it can be corrected; the PDF is made again on completion. */

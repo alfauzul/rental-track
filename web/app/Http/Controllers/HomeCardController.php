@@ -61,9 +61,9 @@ class HomeCardController extends Controller
     public function show(string $id)
     {
         $card = HomeCards::find($id);
-        abort_unless($card && is_file(HomeCards::path($card)), 404);
+        abort_unless($card && $file = HomeCards::file($card), 404);
 
-        return response()->file(HomeCards::path($card), ['Content-Type' => $card['mime'], 'X-Content-Type-Options' => 'nosniff',
+        return response()->file($file, ['Content-Type' => $card['mime'], 'X-Content-Type-Options' => 'nosniff',
             'Cache-Control' => 'private, max-age=2592000, immutable']);
     }
 }

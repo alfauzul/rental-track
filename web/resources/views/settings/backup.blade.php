@@ -49,7 +49,7 @@
       <h2 style="margin:0">If the website is down</h2>
       <p style="margin:0"><strong>To look something up:</strong> open the Excel files on Google Drive: Rental, Accounts, Fleet and contacts, Service, HR.</p>
       <p style="margin:0"><strong>To bring the app back:</strong> import the file "Database &lt;date&gt;.sql.gz" in phpMyAdmin. It replaces every record in the app with the ones from that day.</p>
-      <p class="muted" style="margin:0">Not in the daily backup: the app itself, and files kept only on the server (leave attachments, report PDFs, Home card pictures).</p>
+      <p class="muted" style="margin:0">Not in the daily backup: the app itself, and documents, photos and PDFs. Those are on Google Drive already.</p>
     </div>
   </div>
   @if ($busy)

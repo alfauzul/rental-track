@@ -11,8 +11,8 @@
           (from the company Google Cloud project), with this redirect address on the OAuth client:</p>
         <code class="copy-line">{{ $redirect }}</code>
       @elseif ($connected)
-        <p class="notice">Connected to <strong>{{ $account ?: 'Google Drive' }}</strong>. Uploaded documents go to
-          <strong>Rental Track / Machines / &lt;machine ID&gt;</strong> in that Drive.</p>
+        <p class="notice">Connected to <strong>{{ $account ?: 'Google Drive' }}</strong>. Everything uploaded or made in the app goes to the
+          <strong>Rental Track</strong> folder in that Drive: Machines (documents, photos, report PDFs), Client machines, Vehicles, HR (leave attachments, selfies) and Home cards.</p>
         <p class="muted" style="margin:0">Staff open the files through the app; they don't need access to the Drive themselves.</p>
         <form method="post" action="{{ route('settings.drive.disconnect') }}" onsubmit="return confirm('Disconnect Google Drive? Uploads stop until it is connected again. Files already in Drive stay there.')">
           @csrf
@@ -26,6 +26,19 @@
         </form>
       @endif
     </div>
+    @if ($connected)
+      <div class="panel form" style="margin-top:16px">
+        <div><h2 style="margin:0">Files still on the server</h2>
+          <p class="muted" style="margin:4px 0 0">A new file goes to Google Drive right away. If Google does not take it, it waits here and the daily backup task tries again.</p></div>
+        @if ($waiting)
+          <ul style="margin:0">@foreach ($waiting as $kind => $n)<li>{{ \App\Support\ServerFiles::LABELS[$kind] }}: {{ number_format($n) }}</li>@endforeach</ul>
+          <form method="post" action="{{ route('settings.drive.server') }}" onsubmit="this.querySelector('button').disabled = true">@csrf
+            <div class="form-actions plain"><button class="btn" type="submit">Move to Google Drive now</button></div></form>
+        @else
+          <p class="notice">Nothing is waiting on the server.</p>
+        @endif
+      </div>
+    @endif
     @if ($glide && $glide['total'])
       @php $all = $glide['moved'] === $glide['total']; @endphp
       <div class="panel form" style="margin-top:16px" data-glide-move data-url="{{ route('settings.drive.glide') }}" @if (request('go')) data-go @endif>

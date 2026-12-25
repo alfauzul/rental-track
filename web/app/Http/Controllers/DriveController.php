@@ -2,8 +2,10 @@
 
 namespace App\Http\Controllers;
 
+use App\Hr\HrFiles;
 use App\Support\GlideMove;
 use App\Support\GoogleDrive;
+use App\Support\ServerFiles;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 
@@ -16,6 +18,7 @@ class DriveController extends Controller
             'configured' => GoogleDrive::configured(), 'connected' => GoogleDrive::connected(),
             'account' => GoogleDrive::account(), 'redirect' => GoogleDrive::redirectUri(),
             'glide' => GoogleDrive::connected() ? $this->glide() : null,
+            'waiting' => array_map('count', ServerFiles::waiting()),
         ]);
     }
 
@@ -43,6 +46,25 @@ class DriveController extends Controller
         }
 
         return response()->json(GlideMove::stats());
+    }
+
+    /** Sends the files that are only on the server (update-101). */
+    public function sendServerFiles()
+    {
+        try {
+            $done = ServerFiles::sendAll(40);
+        } catch (\Throwable $e) {
+            report($e);
+
+            return redirect()->route('settings.drive')->with('error', $e->getMessage());
+        }
+        $files = fn (int $n) => $n.' file'.($n === 1 ? '' : 's');
+
+        return redirect()->route('settings.drive')->with(
+            $done['problems'] ? 'error' : 'status',
+            $files($done['sent']).' moved to Google Drive.'
+                .($done['left'] ? ' '.$files($done['left']).' still on the server.'.($done['problems'] ? '' : ' Press the button again to go on.') : '')
+                .($done['problems'] ? ' '.implode(' ', array_slice($done['problems'], 0, 5)) : ''));
     }
 
     public function retryGlide()
@@ -95,7 +117,7 @@ class DriveController extends Controller
      */
     public function show(Request $request, string $id)
     {
-        abort_unless(preg_match('/^[A-Za-z0-9_-]{10,200}$/', $id), 404);
+        abort_unless(preg_match('/^[A-Za-z0-9_-]{10,200}$/', $id) && ! HrFiles::isAttachment($id), 404);
         try {
             $meta = GoogleDrive::connected() ? GoogleDrive::meta($id) : null;
             if (! $meta) {

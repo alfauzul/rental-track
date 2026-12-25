@@ -45,7 +45,7 @@ class ServiceReportTest extends TestCase
 
             return match (true) {
                 str_contains($u, 'uploadType=resumable') => Http::response('', 200, ['Location' => 'https://www.googleapis.com/upload/session/9']),
-                str_contains($u, 'upload/session/9') => Http::response(['id' => 'FILE'.strlen($r->body())]),
+                str_contains($u, 'upload/session/9') => Http::response(['id' => 'FILE'.strlen($r->body()), 'md5Checksum' => md5($r->body())]),
                 str_contains($u, 'alt=media') => Http::response($jpg, 200, ['Content-Type' => 'image/jpeg']),
                 $r->method() === 'GET' => Http::response(['files' => [['id' => 'folderX']]]),
                 default => Http::response(['id' => 'okX']),

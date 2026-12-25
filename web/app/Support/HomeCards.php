@@ -5,13 +5,16 @@ namespace App\Support;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
+use RuntimeException;
+use Throwable;
 
 /**
  * The announcement cards under the figures on Home: greetings, safety sharing, memos (update-97).
- * The list is one app_settings value, in the order shown (a new card goes first, admins can move it: update-98); the files are in storage/app/home-cards, outside the website, and not
- * on Google Drive, so Home opens fast. Only signed-in people can open them.
+ * The list is one app_settings value, in the order shown (a new card goes first, admins can move it: update-98); the files are on
+ * Google Drive in Rental Track / Home cards (update-101), with a copy in storage/app/home-cards, outside the website, so Home
+ * opens fast. Only signed-in people can open them.
  *
- * @phpstan-type Card array{id: string, title: string, mime: string, from: ?string, until: ?string, by: string, at: string}
+ * @phpstan-type Card array{id: string, title: string, mime: string, from: ?string, until: ?string, by: string, at: string, drive?: string}
  */
 class HomeCards
 {
@@ -61,13 +64,58 @@ class HomeCards
         File::ensureDirectoryExists(dirname(self::path($card)));
         $file->move(dirname(self::path($card)), basename(self::path($card)));
         self::save([$card, ...self::all()], $by);
+        ServerFiles::trySend('card', $card['id']);
     }
 
-    /** Takes the card off Home and deletes its file. @param Card $card */
+    /** Puts the card's file on Drive; the copy on the server stays. */
+    public static function toDrive(string $id): void
+    {
+        $card = self::find($id);
+        if (! $card || ! empty($card['drive'])) {
+            return;
+        }
+        if (! is_file(self::path($card))) {
+            throw new RuntimeException('the file of "'.$card['title'].'" is no longer on the server. Remove the card and add it again.');
+        }
+        $drive = GoogleDrive::uploadFile(self::path($card), $card['title'].'.'.self::EXT[$card['mime']], $card['mime'], GoogleDrive::path(['Home cards']));
+        Settings::flush(); // the upload took a while: the list may have changed
+        if (! self::find($id)) {
+            GoogleDrive::trash($drive);
+
+            return;
+        }
+        self::save(array_map(fn ($c) => $c['id'] === $id ? $c + ['drive' => $drive] : $c, self::all()), $card['by']);
+    }
+
+    /** The card's file on the server, fetched again from Drive when it is gone; null when it is nowhere. @param Card $card */
+    public static function file(array $card): ?string
+    {
+        $path = self::path($card);
+        if (! is_file($path) && ! empty($card['drive']) && GoogleDrive::connected()) {
+            try {
+                $bytes = GoogleDrive::content($card['drive']);
+                File::ensureDirectoryExists(dirname($path));
+                File::replace($path, $bytes);
+            } catch (Throwable $e) {
+                report($e);
+            }
+        }
+
+        return is_file($path) ? $path : null;
+    }
+
+    /** Takes the card off Home and deletes its file (Drive keeps it in the bin for 30 days). @param Card $card */
     public static function remove(array $card, string $by): void
     {
         self::save(array_values(array_filter(self::all(), fn ($c) => $c['id'] !== $card['id'])), $by);
         File::delete(self::path($card));
+        if (! empty($card['drive']) && GoogleDrive::connected()) {
+            try {
+                GoogleDrive::trash($card['drive']);
+            } catch (Throwable $e) {
+                report($e);
+            }
+        }
     }
 
     /** Moves the card one place towards the front ($step -1) or the back (1); nothing happens at either end. */

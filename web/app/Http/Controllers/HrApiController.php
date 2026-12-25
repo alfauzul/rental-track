@@ -8,6 +8,7 @@ use App\Hr\HrFiles;
 use App\Models\Staff;
 use App\Support\Access;
 use App\Support\EmailNotices;
+use App\Support\ServerFiles;
 use App\Support\Team;
 use Closure;
 use Illuminate\Http\Request;
@@ -350,7 +351,7 @@ class HrApiController extends Controller
         if ($days <= 0 || $days > round((strtotime($e) - strtotime($s)) / 86400) + 1) {
             Hr::fail('No of days does not fit the dates you picked.');
         }
-        $this->once($this->uid, function () use ($type, $s, $e, $days) {
+        $id = $this->once($this->uid, function () use ($type, $s, $e, $days) {
             if (Hr::row("SELECT 1 FROM hr_leaves WHERE user_id=? AND status IN ('pending','approved') AND start_date<=? AND end_date>=?", [$this->uid, $e, $s])) {
                 Hr::fail('You already have leave on these dates.', 409);
             }
@@ -358,10 +359,14 @@ class HrApiController extends Controller
                 Hr::fail('You have no annual leave balance left for that year. Choose another leave type, such as non-pay leave.');
             }
             $file = $this->request->file('attachment');
-            DB::table('hr_leaves')->insert(['user_id' => $this->uid, 'type' => $type, 'start_date' => $s, 'end_date' => $e, 'days' => $days,
+
+            return DB::table('hr_leaves')->insertGetId(['user_id' => $this->uid, 'type' => $type, 'start_date' => $s, 'end_date' => $e, 'days' => $days,
                 'remarks' => mb_substr($this->text('remarks'), 0, 255), 'address' => mb_substr($this->text('address'), 0, 255),
                 'attachment' => $file ? HrFiles::saveAttachment($file) : null]);
         });
+        if ($this->request->hasFile('attachment')) {
+            ServerFiles::trySend('leave', $id); // after the request is saved, so a slow Google cannot lose it
+        }
         $when = Hr::niceDate($s).($e !== $s ? ' to '.Hr::niceDate($e) : '').' ('.Hr::num($days).' day'.($days == 1 ? '' : 's').').';
         $asked = fn (string $what) => $this->me['name'].' has requested '.$what.': '.$when;
         Hr::tellApprovers($this->me, 'leave', 'Leave request from '.$this->me['name'], $asked(Hr::LEAVE_LABEL[$type].' leave'),

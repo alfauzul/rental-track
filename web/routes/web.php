@@ -272,6 +272,7 @@ Route::middleware('auth')->group(function () {
         Route::get('/settings/drive', [\App\Http\Controllers\DriveController::class, 'edit'])->name('settings.drive');
         Route::post('/settings/drive/connect', [\App\Http\Controllers\DriveController::class, 'connect'])->name('settings.drive.connect');
         Route::get('/settings/drive/callback', [\App\Http\Controllers\DriveController::class, 'callback'])->name('settings.drive.callback');
+        Route::post('/settings/drive/server-files', [\App\Http\Controllers\DriveController::class, 'sendServerFiles'])->middleware('throttle:12,1')->name('settings.drive.server');
         Route::post('/settings/drive/glide', [\App\Http\Controllers\DriveController::class, 'moveGlide'])->name('settings.drive.glide');
         Route::post('/settings/drive/glide/retry', [\App\Http\Controllers\DriveController::class, 'retryGlide'])->name('settings.drive.glide.retry');
         Route::post('/settings/drive/disconnect', [\App\Http\Controllers\DriveController::class, 'disconnect'])->name('settings.drive.disconnect');

@@ -228,7 +228,8 @@ class GoogleDrive
         } finally {
             fclose($in);
         }
-        if (! hash_equals(md5_file($path), (string) $done['md5'])) {
+        $md5 = $done['md5'] ?? self::api()->get(self::API.'/files/'.rawurlencode($done['id']), ['fields' => 'md5Checksum'])->throw()->json('md5Checksum');
+        if (! hash_equals(md5_file($path), (string) $md5)) {
             self::trash($done['id']);
             throw new RuntimeException("The copy of $name on Google Drive is damaged.");
         }

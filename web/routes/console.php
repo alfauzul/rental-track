@@ -5,6 +5,7 @@ use App\Billing\Billing;
 use App\Billing\DailySummary;
 use App\Billing\MonthlySummary;
 use App\Support\GoogleDrive;
+use App\Support\ServerFiles;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
@@ -44,6 +45,20 @@ Artisan::command('billing:daily {--no-email : Only make the billing lines} {--mo
     return $backup; // a failed backup shows as a failed task in Plesk
 })->purpose('Make today\'s billing lines and send the invoice summary emails');
 
+// Files that Google Drive did not take when they were made (update-101). Runs with backup:daily.
+Artisan::command('files:to-drive', function () {
+    try {
+        $done = ServerFiles::sendAll(300);
+        $this->info("Files moved to Google Drive: {$done['sent']}, still on the server: {$done['left']}");
+        array_map(fn ($p) => $this->warn($p), $done['problems']);
+    } catch (\Throwable $e) {
+        report($e);
+        $this->warn('Files not moved: '.$e->getMessage());
+    }
+
+    return 0;
+})->purpose('Move files that are only on the server to Google Drive');
+
 // The daily backup to Google Drive (update-100): its own Plesk scheduled task at 12 midnight (zul 25 Dec). The 8 AM task above
 // starts it too, whatever happened to the emails; that does nothing when the midnight backup is there.
 Artisan::command('backup:daily {--again : Also when there is a backup of today already}', function () {
@@ -52,6 +67,7 @@ Artisan::command('backup:daily {--again : Also when there is a backup of today a
 
         return 0;
     }
+    $this->call('files:to-drive'); // also when the backup is there already; its problems never stop the backup
     if (Backup::doneToday() && ! $this->option('again')) {
         $this->info('Today\'s backup is on Google Drive already.');
 

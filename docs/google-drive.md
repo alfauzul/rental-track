@@ -31,3 +31,12 @@ checksum. The table stays as the record of which Glide link became which Drive f
 
 Files that no record points to (report photos without a Cloudinary copy, earlier PMA certificates, time off attachments)
 are added to the list with SQL made by `scripts/import/glide_extras.py`.
+
+## Nothing is kept only on the server (update-101)
+
+Leave attachments go to `Rental Track / HR / Leave attachments`, report PDFs to the machine's report folder, Home cards to
+`Rental Track / Home cards`. `App\Support\ServerFiles` lists what is not on Drive yet; `php artisan files:to-drive` (part of
+`backup:daily`) and the button in Settings > Google Drive send it. A leave attachment or selfie is deleted from the server once
+Drive has a checked copy. Report PDFs and Home cards also keep a server copy, only to open fast; it is fetched from Drive when missing.
+
+A new kind of file must be added there too, or go to Drive directly.
