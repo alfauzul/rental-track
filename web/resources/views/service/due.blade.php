@@ -16,7 +16,7 @@
     </nav>
     <div class="table-wrap">
       <table class="jobs">
-        <thead><tr><th>Machine</th><th>Last PM</th><th>Next PM due</th><th class="num">Hours since PM</th><th class="wide">Where</th></tr></thead>
+        <thead><tr><th>Machine</th><th>Last PM</th><th>Next PM due</th><th class="num">Run hours since PM</th><th class="wide">Where</th></tr></thead>
         <tbody>
           @forelse ($rows as $r)
             @php $job = $jobs[$r->machine_id] ?? null; $next = $r->next_pm_due ? \Carbon\Carbon::parse($r->next_pm_due) : null; @endphp

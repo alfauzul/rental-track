@@ -24,7 +24,9 @@
             <small>Client</small><strong>{{ $job->client->name ?? '–' }}</strong><span class="muted">See all jobs with this client ›</span>
           </a>
           <div class="fixed-card">
-            <small>Machine</small><strong>{{ $job->machine?->label() ?? '–' }}</strong>
+            <small>Machine</small>
+            @if ($job->machine && Gate::allows('module', 'master'))<a class="link-inline" href="{{ route('fleet.show', $job->machine) }}"><strong>{{ $job->machine->label() }}</strong></a>
+            @else<strong>{{ $job->machine?->label() ?? '–' }}</strong>@endif
             @if ($canSwap ?? false)<a class="link" href="{{ route('rental.swap', $job) }}">Machine broke down? Swap machine ›</a>
             @else<span class="muted">The machine changes only by a swap after a breakdown.</span>@endif
           </div>

@@ -30,7 +30,7 @@
       <p class="notice">Replacement machine. This rental continues <a class="link" href="{{ route('rental.show', $job->replacedJob) }}">{{ $job->replacedJob->number() }} ({{ $job->replacedJob->machine->unit_id ?? '–' }})</a> after a breakdown.</p>
     @endif
     @if ($due?->next_pm_due && $due->next_pm_due->lte($job->end_date) && in_array($phase, ['on_rent', 'upcoming'], true))
-      <p class="notice warn">{{ $due->overdue ? 'PM overdue' : 'PM due during this rental' }}: the last quarterly PM was {{ $due->last_pm_date?->format('j M Y') ?? 'not recorded' }}, due {{ $due->next_pm_due->format('j M Y') }}.@if ($due->hours_since_pm !== null && $due->hours_since_pm >= 0) {{ number_format($due->hours_since_pm, 0) }} hours since.@endif Plan the PM at site.</p>
+      <p class="notice warn">{{ $due->overdue ? 'PM overdue' : 'PM due during this rental' }}: the last quarterly PM was {{ $due->last_pm_date?->format('j M Y') ?? 'not recorded' }}, due {{ $due->next_pm_due->format('j M Y') }}{{ $due->overdue ? ' ('.(int) $due->next_pm_due->diffInDays(today()).' '.\Illuminate\Support\Str::plural('day', (int) $due->next_pm_due->diffInDays(today())).' ago)' : '' }}.@if ($due->hours_since_pm !== null && $due->hours_since_pm >= 0 && $job->machine->current_hourmeter !== null) The machine has run {{ number_format($due->hours_since_pm, 0) }} hours since that PM (hourmeter {{ number_format($job->machine->current_hourmeter - $due->hours_since_pm, 1) }} to {{ number_format($job->machine->current_hourmeter, 1) }}).@endif Plan the PM at site.</p>
     @endif
 
     @if ($late)
@@ -65,8 +65,8 @@
       <div class="panel">
         <h2>Job</h2>
         <dl class="facts">
-          <dt>Client</dt><dd>@if ($job->client)<a class="link" href="{{ route('clients.show', $job->client) }}">{{ $job->client->name }}</a>@else – @endif</dd>
-          <dt>Machine</dt><dd>{{ $job->machine?->label() ?? '–' }}<x-pma :machine="$job->machine" />@if ($job->machine?->pma_expiry) <span class="muted">(PMA {{ $job->machine->pmaState() === 'expired' ? 'expired' : 'expires' }} {{ $job->machine->pma_expiry->format('j M Y') }})</span>@endif</dd>
+          <dt>Client</dt><dd>@if ($job->client)<a class="link-inline" href="{{ route('clients.show', $job->client) }}">{{ $job->client->name }}</a>@else – @endif</dd>
+          <dt>Machine</dt><dd>@if ($job->machine && Gate::allows('module', 'master'))<a class="link-inline" href="{{ route('fleet.show', $job->machine) }}">{{ $job->machine->label() }}</a>@else{{ $job->machine?->label() ?? '–' }}@endif<x-pma :machine="$job->machine" />@if ($job->machine?->pma_expiry) <span class="muted">(PMA {{ $job->machine->pmaState() === 'expired' ? 'expired' : 'expires' }} {{ $job->machine->pma_expiry->format('j M Y') }})</span>@endif</dd>
           <dt>Rental period</dt><dd>{{ $job->start_date->format('j M Y') }} – {{ $job->end_date->format('j M Y') }} <span class="muted">({{ $job->start_date->diffInDays($job->end_date) + 1 }} days)</span></dd>
           <dt>Rate</dt><dd>{{ $job->rateText() }}</dd>
           <dt>Transport</dt><dd>{{ RentalJob::TRANSPORT[$job->transport] ?? '–' }}@if ((float) $job->transport_charge > 0) · RM {{ number_format((float) $job->transport_charge, 2) }}@endif</dd>

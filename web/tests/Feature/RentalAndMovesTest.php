@@ -608,4 +608,20 @@ class RentalAndMovesTest extends TestCase
         $this->actingAs($sales)->get("/rental/{$job->id}")->assertSee('The rental continues as')->assertSee($new->number());
         $this->actingAs($sales)->get("/rental/{$new->id}")->assertSee('Replacement machine');
     }
+
+    /** update-96: the machine opens its page like the client does, and the PM notice says what the hours are. */
+    public function test_job_page_links_the_machine_and_explains_run_hours(): void
+    {
+        $m = $this->machine('RH', now()->subMonths(5)->toDateString()); // PM at 90 h, now 100 h
+        $sales = $this->person('sales', ['master' => 'view']);
+        $this->actingAs($sales)->post('/rental', $this->jobInput($m, ['start_date' => today()->toDateString()]));
+        $job = RentalJob::where('machine_id', $m->id)->firstOrFail();
+        $this->get('/rental/'.$job->id)->assertOk()->assertSee(route('fleet.show', $m), false)
+            ->assertSee('The machine has run 10 hours since that PM (hourmeter 90.0 to 100.0).')->assertSee('days ago)');
+        $this->get(route('rental.edit', $job))->assertOk()->assertSee(route('fleet.show', $m), false);
+
+        // Without fleet access: plain text, no dead link.
+        $this->actingAs($this->person('sales', ['master' => 'none']))->get('/rental/'.$job->id)->assertOk()
+            ->assertDontSee(route('fleet.show', $m), false)->assertSee($m->unit_id);
+    }
 }

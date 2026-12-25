@@ -46,7 +46,7 @@
         <dl class="facts">
           <dt>Last PM</dt><dd>{{ $due?->last_pm_date?->format('j M Y') ?? '–' }}@if ($due?->last_pm_report) <span class="muted">({{ $due->last_pm_report }})</span>@endif</dd>
           <dt>Next PM due</dt><dd>@if ($due?->next_pm_due)<span @class(['due-text' => $due->overdue])>{{ $due->next_pm_due->format('j M Y') }}</span>@else – @endif</dd>
-          <dt>Hours since PM</dt><dd>{{ $due?->hours_since_pm !== null && $due->hours_since_pm >= 0 ? number_format($due->hours_since_pm, 0).' h' : '–' }}</dd>
+          <dt>Run hours since PM</dt><dd>{{ $due?->hours_since_pm !== null && $due->hours_since_pm >= 0 ? number_format($due->hours_since_pm, 0).' h' : '–' }}</dd>
           <dt>Open tasks</dt><dd>{{ $tasks->where('done', false)->count() ?: 'None' }}</dd>
         </dl>
       </div>
