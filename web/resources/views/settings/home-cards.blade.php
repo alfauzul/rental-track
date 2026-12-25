@@ -17,7 +17,7 @@
       <x-flash />
       <div>
         <h2 style="margin:0">Home cards</h2>
-        <p class="muted" style="margin:4px 0 0">Greetings, safety sharing and memos, shown to everyone on Home below the fleet figures. The newest card comes first.</p>
+        <p class="muted" style="margin:4px 0 0">Greetings, safety sharing and memos, shown to everyone on Home below the fleet figures. A new card goes first; change the order with the arrows below.</p>
       </div>
       <label class="field">Picture or PDF
         <input type="file" name="file" accept="image/jpeg,image/png,image/webp,application/pdf" required class="card-file">
@@ -32,13 +32,20 @@
       <div class="form-actions plain"><button class="btn" type="submit">Add card</button></div>
     </form>
 
-    <div class="panel form">
+    <div class="panel form" id="cards">
       <h2 style="margin:0">Cards ({{ count($cards) }})</h2>
       @forelse ($cards as $card)
         <div class="card-row">
           <a href="{{ route('cards.show', $card['id']) }}" target="_blank" rel="noopener" class="flash-card" aria-label="Open {{ $card['title'] }}"><x-home-card :card="$card" /></a>
           <div class="card-info"><strong>{{ $card['title'] }}</strong><small @class(['muted', 'off' => HomeCards::state($card) !== 'showing'])>{{ $when($card) }}</small>
             <small class="muted">Added by {{ $card['by'] }}, {{ $day($card['at']) }}</small></div>
+          @if (count($cards) > 1)
+            <form method="post" action="{{ route('settings.cards.move', $card['id']) }}" class="card-move">
+              @csrf
+              <button class="me-btn" name="to" value="earlier" aria-label="Move {{ $card['title'] }} up" @disabled($loop->first)>↑</button>
+              <button class="me-btn" name="to" value="later" aria-label="Move {{ $card['title'] }} down" @disabled($loop->last)>↓</button>
+            </form>
+          @endif
           <form method="post" action="{{ route('settings.cards.destroy', $card['id']) }}" onsubmit="return confirm('Remove this card? Its file is deleted too.')">
             @csrf @method('DELETE')
             <button class="btn danger small" type="submit" aria-label="Remove {{ $card['title'] }}">Remove</button>

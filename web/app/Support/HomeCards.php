@@ -8,7 +8,7 @@ use Illuminate\Support\Str;
 
 /**
  * The announcement cards under the figures on Home: greetings, safety sharing, memos (update-97).
- * The list is one app_settings value, newest first; the files are in storage/app/home-cards, outside the website, and not
+ * The list is one app_settings value, in the order shown (a new card goes first, admins can move it: update-98); the files are in storage/app/home-cards, outside the website, and not
  * on Google Drive, so Home opens fast. Only signed-in people can open them.
  *
  * @phpstan-type Card array{id: string, title: string, mime: string, from: ?string, until: ?string, by: string, at: string}
@@ -68,6 +68,18 @@ class HomeCards
     {
         self::save(array_values(array_filter(self::all(), fn ($c) => $c['id'] !== $card['id'])), $by);
         File::delete(self::path($card));
+    }
+
+    /** Moves the card one place towards the front ($step -1) or the back (1); nothing happens at either end. */
+    public static function move(string $id, int $step, string $by): void
+    {
+        $cards = self::all();
+        $at = array_search($id, array_column($cards, 'id'), true);
+        if ($at === false || ! isset($cards[$at + $step])) {
+            return;
+        }
+        [$cards[$at], $cards[$at + $step]] = [$cards[$at + $step], $cards[$at]];
+        self::save($cards, $by);
     }
 
     /** @param Card $card */

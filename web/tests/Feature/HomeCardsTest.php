@@ -67,6 +67,29 @@ class HomeCardsTest extends TestCase
         $this->get('/cards/'.$xmas['id'])->assertNotFound();
     }
 
+    public function test_admin_changes_the_order(): void
+    {
+        $this->actingAs($this->person('admin'));
+        foreach (['C', 'B', 'A'] as $title) {
+            $this->post('/settings/home-cards', ['file' => $this->pdf(), 'title' => $title]);
+        }
+        $id = array_column(HomeCards::all(), 'id', 'title');
+        $order = fn () => implode('', array_column(HomeCards::showing(), 'title'));
+        $move = fn (string $t, string $to) => $this->post("/settings/home-cards/{$id[$t]}/move", ['to' => $to])->assertRedirect();
+        $this->assertSame('ABC', $order());
+        $move('C', 'earlier');
+        $this->assertSame('ACB', $order());
+        $move('A', 'later');
+        $this->assertSame('CAB', $order());
+        $move('C', 'earlier'); // already first
+        $move('B', 'later'); // already last
+        $this->assertSame('CAB', $order());
+        $this->post('/settings/home-cards/gone/move', ['to' => 'later'])->assertRedirect();
+        $this->post("/settings/home-cards/{$id['A']}/move", ['to' => 'x'])->assertSessionHasErrors('to');
+        $this->actingAs($this->person('sales'))->post("/settings/home-cards/{$id['A']}/move", ['to' => 'later'])->assertForbidden();
+        $this->assertSame('CAB', $order());
+    }
+
     public function test_dates_decide_when_a_card_shows(): void
     {
         $this->actingAs($this->person('admin'));

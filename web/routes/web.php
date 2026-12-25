@@ -260,6 +260,7 @@ Route::middleware('auth')->group(function () {
         Route::post('/settings/side-menu', [SettingsController::class, 'saveMenu'])->name('settings.menu.update');
         Route::get('/settings/home-cards', [\App\Http\Controllers\HomeCardController::class, 'index'])->name('settings.cards');
         Route::post('/settings/home-cards', [\App\Http\Controllers\HomeCardController::class, 'store'])->name('settings.cards.store');
+        Route::post('/settings/home-cards/{id}/move', [\App\Http\Controllers\HomeCardController::class, 'move'])->name('settings.cards.move');
         Route::delete('/settings/home-cards/{id}', [\App\Http\Controllers\HomeCardController::class, 'destroy'])->name('settings.cards.destroy');
         Route::redirect('/settings/accounts', '/settings/emails'); // its place before update-84
         Route::get('/settings/emails', [SettingsController::class, 'emails'])->name('settings.emails');

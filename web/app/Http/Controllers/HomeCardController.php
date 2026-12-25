@@ -38,6 +38,15 @@ class HomeCardController extends Controller
         return redirect()->route('settings.cards')->with('status', 'Card "'.$data['title'].'" added.');
     }
 
+    /** One place earlier or later on Home (update-98). */
+    public function move(Request $request, string $id)
+    {
+        $data = $request->validate(['to' => ['required', 'in:earlier,later']]);
+        HomeCards::move($id, $data['to'] === 'earlier' ? -1 : 1, $request->user()->name);
+
+        return redirect()->to(route('settings.cards').'#cards');
+    }
+
     public function destroy(Request $request, string $id)
     {
         if ($card = HomeCards::find($id)) { // already gone = nothing to do

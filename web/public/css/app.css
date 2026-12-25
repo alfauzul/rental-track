@@ -1131,9 +1131,10 @@ dialog.flash-view { width: min(900px, calc(100vw - 24px)); max-width: none; max-
 .card-row .flash-face.pdf { padding: 0 10px; gap: 0; }
 .card-row .flash-face.pdf strong { font-size: 11px; }
 .card-row .flash-face.pdf small { display: none; }
+.card-move { display: flex; gap: 6px; }
 .card-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
 .card-info small.off { color: var(--warn-ink); }
-@media (max-width: 520px) { .card-row { flex-wrap: wrap; } .card-row .flash-card { flex-basis: 110px; } .card-row form { width: 100%; display: flex; justify-content: flex-end; } }
+@media (max-width: 520px) { .card-row { flex-wrap: wrap; } .card-row .flash-card { flex-basis: 110px; } .card-row .card-info { flex-basis: calc(100% - 130px); } .card-row form:last-child { margin-left: auto; } }
 @media (min-width: 1024px) {
   .flash-track { margin: 0 -28px; padding: 2px 28px 4px; scroll-padding: 0 28px; gap: 16px; }
   .flash-track .flash-card, .flash-track.one .flash-card { flex-basis: 480px; max-width: 100%; }
