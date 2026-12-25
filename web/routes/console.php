@@ -15,7 +15,7 @@ Artisan::command('inspire', function () {
 
 // Every morning (Plesk scheduled task at 8:00 AM): make the day's billing lines, the PMA expiry alerts, then the emails
 // that Settings > Email notifications has switched on: the PMA list, the daily summary, and on the 1st the monthly summary.
-// Then the backup to Google Drive, see backup:daily below.
+// Then the backup to Google Drive, if the one at midnight did not work: see backup:daily below.
 Artisan::command('billing:daily {--no-email : Only make the billing lines} {--monthly : Send the monthly summary today too}', function () {
     try {
         $added = Billing::syncAll();
@@ -44,8 +44,8 @@ Artisan::command('billing:daily {--no-email : Only make the billing lines} {--mo
     return $backup; // a failed backup shows as a failed task in Plesk
 })->purpose('Make today\'s billing lines and send the invoice summary emails');
 
-// The daily backup to Google Drive (update-100). The 8 AM task above also starts it, whatever happened to the emails, so it needs
-// no task of its own; to back up at another hour as well, add a Plesk task for backup:daily.
+// The daily backup to Google Drive (update-100): its own Plesk scheduled task at 12 midnight (zul 25 Dec). The 8 AM task above
+// starts it too, whatever happened to the emails; that does nothing when the midnight backup is there.
 Artisan::command('backup:daily {--again : Also when there is a backup of today already}', function () {
     if (! GoogleDrive::connected()) {
         $this->info('No backup: Google Drive is not connected.');

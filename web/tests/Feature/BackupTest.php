@@ -184,8 +184,16 @@ class BackupTest extends TestCase
         $this->assertCount(6, $this->in($this->id(today()->toDateString())));
     }
 
-    public function test_the_8_am_task_makes_the_backup(): void
+    public function test_the_8_am_task_only_fills_in_for_the_midnight_backup(): void
     {
+        $this->travelTo('2026-12-26 00:00:05');
+        $this->artisan('backup:daily')->assertExitCode(0);
+        $n = count($this->uploads);
+        $this->travelTo('2026-12-26 08:00');
+        $this->artisan('billing:daily')->assertExitCode(0);
+        $this->assertCount($n, $this->uploads);
+
+        $this->travelTo('2026-12-27 08:00'); // nothing at midnight
         $this->artisan('billing:daily')->assertExitCode(0);
         $this->assertTrue(Backup::doneToday());
     }

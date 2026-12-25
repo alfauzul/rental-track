@@ -15,8 +15,8 @@
       <x-flash />
       <div>
         <h2 style="margin:0">Backup</h2>
-        <p class="muted" style="margin:4px 0 0">Every morning after 8 AM, the app saves all its records to Google Drive, in the folder <strong>Rental Track / Backups</strong>.
-          The {{ \App\Backup\Backup::KEEP }} newest days stay; older ones go to the Drive bin.</p>
+        <p class="muted" style="margin:4px 0 0">Every night at 12 midnight, the app saves all its records to Google Drive, in the folder <strong>Rental Track / Backups</strong>.
+          The {{ \App\Backup\Backup::KEEP }} newest days stay; older ones go to the Drive bin. If the midnight backup fails, it is tried again at 8 AM.</p>
       </div>
       @if (! $connected)
         <p class="notice warn">Google Drive is not connected, so no backup is made. <a class="link-inline" href="{{ route('settings.drive') }}">Connect Google Drive</a></p>

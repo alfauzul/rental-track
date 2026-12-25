@@ -40,7 +40,7 @@ Make sure `rentaltrack/storage` and `rentaltrack/bootstrap/cache` are writable (
 
 ## 5. Scheduled jobs (from Phase 3)
 
-One task, every morning at 8:00 AM (Malaysia time). It makes the day's billing lines, then emails
+Two tasks: `billing:daily` at 8:00 AM and `backup:daily` at 12 midnight (Malaysia time). The first makes the day's billing lines, then emails
 "Invoice Summary for Today" to accounts.
 
 Plesk: **Websites & Domains > Scheduled Tasks > Add Task**
@@ -57,10 +57,10 @@ php /home/boom-lift.com.my/rentaltrack/artisan billing:daily
 ```
 
 If the task has not run yet, opening Home or Invoices as an accounts person makes the day's lines anyway;
-only the email and the backup need the task.
+only the email needs the task.
 
-The same task then saves the backup to Google Drive (`backup:daily`, folder Rental Track / Backups, 3 newest days): the whole
-database as .sql.gz and Excel files per part of the business. Settings > Backup shows the last one. To restore, import the
+Add a second task the same way, arguments `backup:daily`, daily at 00:00. It saves the backup to Google Drive (folder Rental Track / Backups, 3 newest days): the whole
+database as .sql.gz and Excel files per part of the business. The 8 AM task tries again if there is no backup of that day yet. Settings > Backup shows the last one. To restore, import the
 "Database <date>.sql.gz" file in phpMyAdmin; it replaces all records. Code: `web/app/Backup`. A new table is in the database
 backup by itself; for Excel, add it to `ExcelExport::books()`.
 
