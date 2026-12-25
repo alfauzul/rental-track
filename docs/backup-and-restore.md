@@ -48,7 +48,7 @@ If you installed updates after Revision 1, install them again after step 10, in 
 
 - Entries made in the app after 25 December, 7:40 am are missing.
 - Everyone sets a new password with **Forgot your password?**, so email must work first.
-- Staff access goes back to the starting levels, and favourites, menus, Home cards and email settings go back to the defaults. Check Settings and HR Admin > Staff.
+- Sign in with your equip-inc.com account first: it is an admin there, and your Gmail account is not. Staff access goes back to the starting levels, and favourites, menus, Home cards and email settings go back to the defaults. Check Settings and HR Admin > Staff.
 - An admin connects Google Drive again in Settings > Google Drive.
 - Documents moved from Glide to Google Drive point to Glide again.
 
