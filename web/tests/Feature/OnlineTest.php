@@ -20,20 +20,17 @@ class OnlineTest extends TestCase
 
     private function person(string $name, string $role = 'sales', array $more = []): Staff
     {
-        return Staff::forceCreate(['name' => $name, 'email' => uniqid().'@equip-inc.com', 'role' => $role, 'active' => true] + $more)->fresh();
+        return Staff::forceCreate($more + ['name' => $name, 'email' => uniqid().'@equip-inc.com', 'role' => $role, 'active' => true])->fresh();
     }
 
     public function test_opening_a_page_puts_a_person_online_for_five_minutes(): void
     {
         [$ann, $bob] = [$this->person('Ann Lee'), $this->person('Bob <Tan>')];
-        $this->actingAs($ann)->get('/')->assertOk()->assertSee('Online now');
+        $this->actingAs($ann)->get('/')->assertOk()->assertDontSee('Online now');
         $this->assertEquals(now(), $ann->fresh()->last_active_at);
 
-        $this->actingAs($bob)->postJson('/online', ['active' => true])->assertOk()->assertJsonPath('count', 2);
-        $html = $this->postJson('/online')->json('html');
-        $this->assertStringContainsString('Ann Lee', $html);
-        $this->assertStringContainsString('You', $html);
-        $this->actingAs($ann)->get('/')->assertSee('Bob &lt;Tan&gt;', false)->assertDontSee('Bob <Tan>', false);
+        $this->actingAs($bob)->postJson('/online', ['active' => true])->assertOk()->assertJson(['count' => 2, 'ids' => [$ann->id, $bob->id]]);
+        $this->get('/')->assertSee('data-online-count >2</span>', false);
 
         $this->travel(6)->minutes();
         // A page left open and untouched asks for the list, but does not put its reader online.
@@ -68,9 +65,25 @@ class OnlineTest extends TestCase
         $this->postJson('/online')->assertJsonPath('count', 1);
     }
 
+    public function test_my_team_shows_phones_and_who_is_online_and_nothing_else(): void
+    {
+        $viewer = $this->person('Vera View', 'view_only');
+        $ann = $this->person('Ann Lee', 'sales', ['phone' => '012-345 6789', 'online_until' => now()->addMinute()]);
+        $bob = $this->person('Bob <Tan>', 'sales');
+        $gone = $this->person('Gone Girl', 'sales', ['active' => false]);
+        $members = Staff::where('active', true)->count();
+
+        $this->actingAs($viewer)->get('/profile')->assertOk()->assertSeeTextInOrder(['My Team', "$members members, 2 online"]);
+        $page = $this->get('/my-team')->assertOk()->assertSee('href="tel:0123456789"', false)->assertSee('012-345 6789')
+            ->assertSeeInOrder(['Ann Lee', 'Vera View (you)', 'Bob <Tan>'])->assertDontSee('Gone Girl')->assertDontSee($ann->email)->assertDontSee('<Tan>', false);
+        $this->assertMatchesRegularExpression('/data-member="'.$ann->id.'"\s+class="is-online"/', $page->getContent());
+        $this->assertDoesNotMatchRegularExpression('/data-member="'.$bob->id.'"\s+class="is-online"/', $page->getContent());
+    }
+
     public function test_only_signed_in_people_see_who_is_online(): void
     {
         $this->postJson('/online', ['active' => true])->assertUnauthorized();
+        $this->get('/my-team')->assertRedirect('/login');
     }
 
     public function test_only_admins_get_last_active_and_sign_in_on_the_staff_page(): void

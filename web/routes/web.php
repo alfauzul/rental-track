@@ -33,6 +33,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/', [HomeController::class, 'home'])->name('home');
     // Who is online: every open page asks once a minute (update-102).
     Route::post('/online', \App\Http\Controllers\OnlineController::class)->name('online');
+    Route::get('/my-team', [\App\Http\Controllers\OnlineController::class, 'team'])->name('team');
     Route::get('/services', [HomeController::class, 'services'])->name('services');
     // The picture or PDF of an announcement card on Home (update-97).
     Route::get('/cards/{id}', [\App\Http\Controllers\HomeCardController::class, 'show'])->name('cards.show');

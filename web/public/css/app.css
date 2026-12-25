@@ -1140,15 +1140,22 @@ dialog.flash-view { width: min(900px, calc(100vw - 24px)); max-width: none; max-
   .flash-track .flash-card, .flash-track.one .flash-card { flex-basis: 480px; max-width: 100%; }
 }
 
-/* Who is online (update-102): Home, and the foot of the side menu */
-.on-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #2fb457; flex: none; }
-.on-list { list-style: none; margin: 0; padding: 0; }
-.on-list .avatar { font-size: 12px; }
-.on-row { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; }
-.on-row li { flex: 0 0 64px; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 12px; }
-.on-row .avatar { width: 44px; height: 44px; border-radius: 22px; font-size: 14px; box-shadow: 0 0 0 2px var(--ground), 0 0 0 4px #2fb457; margin: 4px; }
-.on-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.side-online summary .on-dot { margin: 0 5px; }
-.side-online .on-list { max-height: 220px; overflow-y: auto; padding: 2px 0 6px; }
-.side-online li { display: flex; align-items: center; gap: 10px; padding: 4px 12px; font-size: 13px; color: #fff; }
-.side-online .avatar { width: 28px; height: 28px; border-radius: 14px; font-size: 11px; background: #fff; color: #14294d; }
+/* Who is online (update-103): the green number on the profile photo, and My Team */
+.with-count { position: relative; display: inline-flex; flex: none; }
+.online-count { background: #1f8a43; }
+.team-btn { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; padding: 6px 18px 6px 6px; border-radius: 999px; background: var(--card); box-shadow: var(--shadow); }
+.team-btn:hover { background: var(--brand-tint); }
+.team-btn .avatar { width: 48px; height: 48px; border-radius: 24px; background: linear-gradient(#5aa9f5, #2b6fd6); }
+.team-btn strong { font-size: 16px; }
+.team { list-style: none; margin: 0; padding: 4px 16px; display: block; }
+.team li { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line-soft); }
+.team li:last-child { border-bottom: 0; }
+.team-photo { position: relative; flex: none; }
+.team-who { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.team-who .muted { display: block; font-size: 13px; }
+.team .call { gap: 6px; flex: none; }
+.on-dot { position: absolute; right: 0; bottom: 0; width: 13px; height: 13px; border-radius: 50%; background: #2fb457; border: 2px solid var(--card); }
+.on-label { font-style: normal; font-size: 12px; font-weight: 700; color: #14783a; }
+[data-theme="dark"] .on-label { color: #8fdba5; }
+.team li:not(.is-online) .on-dot, .team li:not(.is-online) .on-label { display: none; }
+@media (min-width: 1024px) { .side .side-foot + a.side-user { margin-top: -18px; flex: none; } a.side-user { position: sticky; bottom: -20px; z-index: 1; background: var(--side); border-radius: 10px; padding-bottom: 10px; box-shadow: 0 0 0 4px var(--side); } a.side-user:hover { background: var(--side-hover); } }

@@ -1,7 +1,6 @@
 @extends('layouts.base')
 
 @section('frame')
-  @php $online = \App\Support\Online::people(auth()->user()); @endphp
   <div class="app" data-online-url="{{ route('online') }}">
     {{-- Desktop: side menu --}}
     <aside class="side" aria-label="Menu">
@@ -25,24 +24,21 @@
         @endforeach
       </nav>
       <div class="side-foot">
-        <details class="side-group side-online">
-          <summary data-tip="Who is using the app now."><i class="on-dot"></i><span><span data-online-count>{{ $online->count() }}</span> online</span><span class="chev"><x-icon name="chev" :size="16" color="currentColor" /></span></summary>
-          <ul class="on-list" data-online-list><x-online-people :people="$online" /></ul>
-        </details>
         <a href="{{ route('menu') }}" class="side-link" data-tip="Choose what this menu shows, and in what order."><x-icon name="sliders" :size="20" color="currentColor" />Customize menu</a>
         <x-theme-toggle :label="true" class="side-link" data-tip="Switch between day and night colours." />
         <form method="post" action="{{ route('logout') }}">
           @csrf
           <button type="submit" class="side-link" data-tip="Sign out of the app on this device."><x-icon name="logout" :size="20" color="currentColor" />Sign out</button>
         </form>
-        <div class="side-user">
-          <x-avatar :person="auth()->user()" class="small" />
-          <span>{{ auth()->user()->name }}<small>{{ \App\Support\Access::ROLES[auth()->user()->role] ?? '' }}</small></span>
-        </div>
       </div>
+      {{-- Always in view, however long the menu is: the photo carries the number of people online (update-103). --}}
+      <a href="{{ route('profile') }}" class="side-user" data-tip="Your profile, and My Team: who is online now.">
+        <span class="with-count"><x-avatar :person="auth()->user()" class="small" /><x-online-count /></span>
+        <span>{{ auth()->user()->name }}<small>{{ \App\Support\Access::ROLES[auth()->user()->role] ?? '' }}</small></span>
+      </a>
     </aside>
     <script src="{{ asset('js/side-tips.js') }}?v=90" defer></script>
-    <script src="{{ asset('js/online.js') }}?v=102" defer></script>
+    <script src="{{ asset('js/online.js') }}?v=103" defer></script>
 
     <main class="shell">
       @yield('content')

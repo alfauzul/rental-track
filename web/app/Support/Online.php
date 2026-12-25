@@ -32,26 +32,42 @@ class Online
         self::write($staff, ['online_until' => null]);
     }
 
-    /** The people online, the viewer first. Photos only for HR members, as everywhere else (HrController::photo). */
-    public static function people(Staff $viewer): Collection
+    /** Ids of the active people online now. */
+    public static function ids(): Collection
     {
         try {
-            $rows = DB::table('staff AS s')->leftJoin('hr_profiles AS p', 'p.staff_id', '=', 's.id')
-                ->where('s.active', true)->where('s.online_until', '>', now())
-                ->orderByRaw('s.id = ? DESC, COALESCE(p.short_name, s.name)', [$viewer->id])
-                ->get(['s.id', 's.name AS full_name', 'p.photo', DB::raw('COALESCE(p.short_name, s.name) AS name')]);
+            return DB::table('staff')->where('active', true)->where('online_until', '>', now())->pluck('id');
         } catch (QueryException) {
             return collect(); // the update's SQL has not been run yet
         }
+    }
+
+    public static function count(): int
+    {
+        return self::ids()->count();
+    }
+
+    /**
+     * My Team: everyone active in the app, those online first. Only what is needed to call a colleague: no email, role or
+     * access. Photos only for HR members, as everywhere else (HrController::photo).
+     */
+    public static function team(Staff $viewer): Collection
+    {
+        $online = self::ids()->flip();
         $photos = Hr::isMember($viewer);
 
-        return $rows->map(fn ($r) => (object) [
-            'name' => $r->name,
-            'full_name' => $r->full_name,
-            'me' => (int) $r->id === $viewer->id,
-            'initials' => (new Staff(['name' => $r->name]))->initials(),
-            'photo' => $photos && $r->photo ? route('hr.photo', ['staff' => $r->id, 'v' => substr(md5($r->photo), 0, 8)]) : null,
-        ]);
+        return Staff::query()->leftJoin('hr_profiles AS p', 'p.staff_id', '=', 'staff.id')->where('staff.active', true)
+            ->orderBy('staff.name')->get(['staff.id', 'staff.name', 'staff.phone', 'p.photo'])
+            ->map(fn (Staff $s) => (object) [
+                'id' => $s->id,
+                'name' => $s->name,
+                'phone' => $s->phone,
+                'tel' => preg_replace('/[^0-9+]/', '', (string) $s->phone),
+                'me' => $s->id === $viewer->id,
+                'online' => $online->has($s->id),
+                'initials' => $s->initials(),
+                'photo' => $photos && $s->photo ? route('hr.photo', ['staff' => $s->id, 'v' => substr(md5($s->photo), 0, 8)]) : null,
+            ])->sortByDesc('online')->values();
     }
 
     /** Never stops a page from opening: without the update's SQL the columns are missing. */

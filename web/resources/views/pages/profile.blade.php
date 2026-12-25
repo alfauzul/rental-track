@@ -3,6 +3,12 @@
 @section('content')
   <x-person-header :person="$person" :back="route('home')" title="Profile" />
   <div class="section" style="margin-top:-40px">
+    @php $members = \App\Models\Staff::where('active', true)->count(); @endphp
+    <a href="{{ route('team') }}" class="team-btn">
+      <span class="avatar"><x-icon name="team" :size="24" color="#fff" /></span>
+      <span class="team-who"><strong>My Team</strong><span class="muted">{{ $members }} {{ Str::plural('member', $members) }}, <span data-online-count>{{ \App\Support\Online::count() }}</span> online</span></span>
+      <span class="muted">›</span>
+    </a>
     <form method="post" action="{{ route('profile.update') }}" class="panel form" novalidate data-profile>
       @csrf
       <h2 style="margin:0">My details</h2>

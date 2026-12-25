@@ -29,12 +29,6 @@
     </div>
   </section>
 
-  @php $online = \App\Support\Online::people(auth()->user()); @endphp
-  <section class="section" aria-labelledby="online-h">
-    <h2 id="online-h"><i class="on-dot"></i> Online now (<span data-online-count>{{ $online->count() }}</span>)</h2>
-    <ul class="on-list on-row" data-online-list><x-online-people :people="$online" /></ul>
-  </section>
-
   <section class="section">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
       <h2>My favourites</h2>
