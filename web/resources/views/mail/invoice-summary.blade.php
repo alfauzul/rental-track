@@ -20,7 +20,7 @@
     </table>
   @endif
   @if ($earlier > 0)
-    <p style="margin:16px 0 0">Also <strong>{{ $earlier }}</strong> earlier {{ Str::plural('line', $earlier) }} not invoiced yet. <a href="{{ route('accounts') }}" style="color:#1f5bc8">See all in Rental Track</a></p>
+    <p style="margin:16px 0 0">Also <strong>{{ $earlier }}</strong> earlier {{ Str::plural('line', $earlier) }} not invoiced yet. <a href="{{ route('accounts', ['jobs' => 'all']) }}" style="color:#1f5bc8">See all in Rental Track</a></p>
   @endif
   <p style="margin:24px 0 0;color:#8a93a3;font-size:12px">Sent by Rental Track every morning. Amounts follow the billing rules; enter the actual invoice amount in the app.</p>
 </body></html>

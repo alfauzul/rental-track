@@ -4,16 +4,16 @@
   use App\Http\Controllers\AccountsController;
   $day = fn ($d) => $d?->format('d/m/Y') ?? '–';
   $keep = ['q' => $f['q'] ?: null, 'client' => $f['client'] ?: null, 'from' => $f['from'], 'to' => $f['to'], 'per' => $f['per'] !== 30 ? $f['per'] : null, 'sort' => request('sort'), 'dir' => request('dir'),
-    'jobs' => $kind !== 'all' ? $kind : null, 'job' => $job?->id];
+    'jobs' => $kind, 'job' => $job?->id];
 @endphp
 
 @section('content')
   <div class="acc-page">
     <x-acc-head title="Invoices" desc="Rental billing to your clients.">
-      {{-- All / Non-MMHE / MMHE (zul 23 Dec, update-74). Switching keeps the tab and filters, but leaves a single job's view. --}}
+      {{-- Non-MMHE / MMHE / All (zul 23 and 27 Dec, update-104). Switching keeps the tab and filters, but leaves a single job's view. --}}
       <nav class="view-toggle kind-toggle" aria-label="Jobs shown">
         @foreach (AccountsController::JOB_KINDS as $key => $label)
-          <a href="{{ route('accounts', array_filter(['jobs' => $key !== 'all' ? $key : null, 'job' => null, 'tab' => $flagged ? null : $tab, 'flagged' => $flagged ? 1 : null] + $keep, fn ($v) => $v !== null && $v !== '')) }}" @class(['on' => $kind === $key]) @if ($kind === $key) aria-current="true" @endif>{{ $label }}</a>
+          <a href="{{ route('accounts', array_filter(['jobs' => $key, 'job' => null, 'tab' => $flagged ? null : $tab, 'flagged' => $flagged ? 1 : null] + $keep, fn ($v) => $v !== null && $v !== '')) }}" @class(['on' => $kind === $key]) @if ($kind === $key) aria-current="true" @endif>{{ $label }}</a>
         @endforeach
       </nav>
       @can('module', ['accounts', 'edit'])<a href="{{ route('accounts.create') }}" class="btn small"><x-icon name="add" :size="16" color="#fff" />New</a>@endcan
@@ -36,7 +36,7 @@
         <a class="btn ghost small" href="{{ route('accounts', array_filter(['jobs' => $keep['jobs']])) }}">Show all</a></p>
     @endif
     @if ($flagCount && ! $flagged && ! $job)
-      <a class="notice flag-banner" href="{{ route('accounts', array_filter(['flagged' => 1, 'jobs' => $keep['jobs']])) }}"><strong>{{ $flagCount }} {{ Str::plural('invoice', $flagCount) }} to check</strong> after a machine swap or an end date change. Click to see {{ $flagCount === 1 ? 'it' : 'them' }} ›</a>
+      <a class="notice flag-banner" href="{{ route('accounts', ['flagged' => 1, 'jobs' => 'all']) }}"><strong>{{ $flagCount }} {{ Str::plural('invoice', $flagCount) }} to check</strong> after a machine swap or an end date change. Click to see {{ $flagCount === 1 ? 'it' : 'them' }} ›</a>
     @endif
 
     <div class="acc-card">

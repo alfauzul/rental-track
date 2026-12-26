@@ -155,7 +155,15 @@ class MmheProcedureTest extends TestCase
         [$u, $v] = [$mm->machine->unit_id, $other->machine->unit_id];
         $this->actingAs($this->person('accounts'));
 
-        $this->get('/accounts?tab=all&per=100')->assertSee($u)->assertSee($v);
+        // Opens on Non-MMHE; All is the last tab (zul 27 Dec).
+        $this->get('/accounts?per=100')->assertDontSee($u)->assertSee($v)->assertSeeInOrder(['>Non-MMHE</a>', '>MMHE</a>', '>All</a>'], false);
+        $this->get('/accounts?jobs=all&per=100')->assertSee($u)->assertSee($v);
+        $this->get("/accounts?job={$mm->id}")->assertSee($u);
+        // An MMHE invoice to check still shows in the banner on the Non-MMHE tab, and its link lists it.
+        BillingLine::query()->whereNotNull('flag_note')->update(['flag_ack_at' => now()]);
+        BillingLine::where('job_id', $mm->id)->limit(1)->update(['flag_note' => 'Machine swapped', 'flag_at' => now(), 'flag_ack_at' => null]);
+        $this->get('/accounts')->assertSee('1 invoice to check')->assertSee('flagged=1&amp;jobs=all', false);
+        $this->get('/accounts?flagged=1')->assertSee($u);
         $this->get('/accounts?jobs=mmhe&per=100')->assertSee($u)->assertDontSee($v)->assertDontSee($old);
         $this->get('/accounts?jobs=non_mmhe&per=100')->assertDontSee($u)->assertSee($v)->assertSee($old);
         $this->get("/accounts?jobs=mmhe&job={$mm->id}")->assertSee('Showing only the invoices of')->assertSee($u)->assertSee('picked');

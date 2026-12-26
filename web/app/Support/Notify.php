@@ -12,7 +12,8 @@ use Illuminate\Support\Facades\Log;
 /**
  * Notifications (update-47): each person turns them on or off and picks the kinds they want
  * (Profile > Notifications). Each one goes to the bell list in the app, and as a phone or computer
- * alert to every device where the person allowed alerts. The person who did the action is not told.
+ * alert to every device where the person allowed alerts. The person who did the action is not told,
+ * except for the kinds in TELLS_ACTOR.
  * A kind is offered only to people who can see its module (accounts ones only with Accounts access).
  */
 class Notify
@@ -32,6 +33,9 @@ class Notify
         'hr_request' => ['HR', 'Leave, time off or timesheet waiting for my approval', 'hr_boss'],
         'hr_decision' => ['HR', 'My leave, time off or timesheet approved or rejected', 'hr'],
     ];
+
+    /** Kinds that also go to the person who did it, as a confirmation (zul 27 Dec). Emails still leave them out. */
+    public const TELLS_ACTOR = ['accounts'];
 
     /** Bell list entries older than this are cleared by the daily run. */
     public const KEEP_DAYS = 60;
@@ -93,7 +97,7 @@ class Notify
         }
         try {
             $people = Staff::where('active', true)->where('notify_enabled', true)
-                ->when($actor, fn ($q) => $q->where('id', '!=', $actor->id))->get()
+                ->when($actor && ! in_array($type, self::TELLS_ACTOR, true), fn ($q) => $q->where('id', '!=', $actor->id))->get()
                 ->filter(fn (Staff $s) => self::wants($s, $type));
 
             return self::sendTo($people, $type, $title, $body, $url, $ref);

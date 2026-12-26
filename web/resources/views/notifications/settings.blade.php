@@ -7,7 +7,7 @@
       @csrf
       <x-flash />
       <label class="check switch-row"><input type="checkbox" name="enabled" value="1" data-notify-master @checked(old('enabled', $me->notify_enabled))>
-        <span><strong>Notifications</strong><br><small class="muted">On: what you tick below goes to your bell list, and as an alert to the devices you turn on further down. You are not told about things you did yourself.</small></span></label>
+        <span><strong>Notifications</strong><br><small class="muted">On: what you tick below goes to your bell list, and as an alert to the devices you turn on further down. You are not told about things you did yourself, except for Account status.</small></span></label>
 
       <div data-notify-types @class(['notify-types', 'off' => ! $me->notify_enabled])>
         @foreach ($groups as $group => $types)

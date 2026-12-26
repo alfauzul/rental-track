@@ -22,7 +22,7 @@
     <h2>Today for you</h2>
     <div class="today">
       @can('module', ['accounts'])
-        <a href="{{ route('accounts') }}" class="warn"><strong>{{ $today->invoices_due }}</strong><span>Invoices due today</span></a>
+        <a href="{{ route('accounts', ['jobs' => 'all']) }}" class="warn"><strong>{{ $today->invoices_due }}</strong><span>Invoices due today</span></a>
       @endcan
       <a href="{{ route('mob') }}"><strong>{{ $today->mobs_today }}</strong><span>Mobs today</span></a>
       <a href="{{ route('demob') }}"><strong>{{ $today->demobs_today }}</strong><span>Demobs today</span></a>

@@ -24,8 +24,8 @@ class AccountsController extends Controller
     /** Invoice tabs: All, then the four stages. */
     public const INVOICE_TABS = ['all' => 'All'] + InvoiceLine::STAGES;
 
-    /** The switch at the top of Invoices (?jobs=): every line, or by the MMHE tag of its rental job (zul 23 Dec). */
-    public const JOB_KINDS = ['all' => 'All', 'non_mmhe' => 'Non-MMHE', 'mmhe' => 'MMHE'];
+    /** The switch at the top of Invoices (?jobs=): by the MMHE tag of the rental job, or every line. Opens on Non-MMHE (zul 27 Dec). */
+    public const JOB_KINDS = ['non_mmhe' => 'Non-MMHE', 'mmhe' => 'MMHE', 'all' => 'All'];
 
     /** What an invoice line is dated by in the lists: its invoice date once invoiced, else the day it is due. */
     private const INVOICE_DATE = 'CASE WHEN invoiced THEN COALESCE(invoice_date, due_date) ELSE due_date END';
@@ -43,9 +43,13 @@ class AccountsController extends Controller
         Billing::syncAllOncePerDay();
         $f = $this->filterValues($request);
         $flagged = $request->boolean('flagged');
-        $kind = array_key_exists($request->query('jobs'), self::JOB_KINDS) ? $request->query('jobs') : 'all';
         // ?job={id}: only this rental job's invoices ("To issue invoice" on the MMHE page).
         $job = $request->filled('job') ? RentalJob::live()->with('machine', 'client')->find($request->integer('job')) : null;
+        $kind = match (true) {
+            array_key_exists($request->query('jobs'), self::JOB_KINDS) => $request->query('jobs'),
+            $job || $flagged => 'all', // A link to certain invoices shows them, MMHE or not.
+            default => 'non_mmhe',
+        };
 
         $ofKind = fn ($w) => $w->when($kind !== 'all', fn ($w) => $w->mmhe($kind === 'mmhe'));
         $base = fn () => $this->applyFilters($ofKind(InvoiceLine::query()), $f, self::INVOICE_DATE, ['machine_unit_id', 'client_name', 'invoice_no', 'cn_no'])
@@ -72,7 +76,8 @@ class AccountsController extends Controller
             $counts[$stage] = $base()->atStage($stage)
                 ->selectRaw('COUNT(*) n, COALESCE(SUM(CASE WHEN invoiced THEN net_amount ELSE amount_to_invoice END), 0) total')->first();
         }
-        $flagCount = $ofKind(InvoiceLine::query())->whereNotNull('flag_note')->whereNull('flag_ack_at')->count();
+        // The "to check" banner counts every invoice, so an MMHE one is not missed on the Non-MMHE tab.
+        $flagCount = ($flagged ? $ofKind(InvoiceLine::query()) : InvoiceLine::query())->whereNotNull('flag_note')->whereNull('flag_ack_at')->count();
         $clients = $this->clientNames();
 
         return view('accounts.index', compact('tab', 'f', 'lines', 'counts', 'flagged', 'flagCount', 'clients', 'kind', 'job'));
@@ -384,7 +389,7 @@ class AccountsController extends Controller
             return redirect()->route('credit-notes')->with('status', 'Credit note for '.$line->machine_unit_id.' removed: no CN needed.');
         }
 
-        return redirect()->route('accounts', ['flagged' => $line->flag_note && ! $line->flag_ack_at ? 1 : null])
+        return redirect()->route('accounts', ['flagged' => $line->flag_note && ! $line->flag_ack_at ? 1 : null, 'jobs' => $line->job?->mmhe ? 'mmhe' : null])
             ->with('status', 'Invoice for '.$line->machine_unit_id.' (due '.$line->due_date?->format('j M Y').') deleted.');
     }
 

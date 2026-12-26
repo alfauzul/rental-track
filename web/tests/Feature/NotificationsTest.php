@@ -132,6 +132,7 @@ class NotificationsTest extends TestCase
         $this->assertContains('Invoice INV-N1 for '.$m->unit_id.' issued by '.$acc->name, $this->titles($admin));
         $this->assertContains('Invoice INV-N1 for '.$m->unit_id.' issued by '.$acc->name, $this->titles($sales));
         $this->assertNotContains('Invoice INV-N1 for '.$m->unit_id.' issued by '.$acc->name, $this->titles($log));
+        $this->assertContains('Invoice INV-N1 for '.$m->unit_id.' issued by '.$acc->name, $this->titles($acc), 'accounts kinds also go to the person who did it');
         // Saving the same invoice again does not repeat it.
         $this->actingAs($acc)->post("/accounts/{$line->id}/invoice", ['invoiced' => '1', 'invoice_no' => 'INV-N1', 'invoice_date' => today()->toDateString(), 'invoiced_amount' => '2800']);
         $this->assertCount(1, array_filter($this->titles($admin), fn ($t) => str_starts_with($t, 'Invoice INV-N1')));
@@ -146,6 +147,14 @@ class NotificationsTest extends TestCase
         $bc = \App\Models\BackCharge::latest('id')->first();
         $this->actingAs($acc)->put("/back-charges/{$bc->id}", ['amount' => '300', 'sales_remarks' => 'Damaged guard rail', 'issued' => '1', 'invoice_no' => 'BC-N1', 'invoice_date' => today()->toDateString()])->assertRedirect();
         $this->assertContains('Backcharge BC-N1 for '.$m->unit_id.' issued by '.$acc->name, $this->titles($admin));
+        $this->assertContains('Payment RM 1,000.00 for '.$m->unit_id.' received by '.$acc->name, $this->titles($acc));
+        $this->assertContains('Credit note CN-N1 for '.$m->unit_id.' issued by '.$acc->name, $this->titles($acc));
+        $this->assertContains('Backcharge BC-N1 for '.$m->unit_id.' issued by '.$acc->name, $this->titles($acc));
+        // Unless they switched the kind off for themselves.
+        $acc->forceFill(['notify_off' => 'accounts'])->save();
+        $this->actingAs($acc->fresh())->post("/accounts/{$line->id}/payments", ['payment_date' => today()->toDateString(), 'amount' => '500'])->assertRedirect();
+        $this->assertNotContains('Payment RM 500.00 for '.$m->unit_id.' received by '.$acc->name, $this->titles($acc));
+        $this->assertContains('Payment RM 500.00 for '.$m->unit_id.' received by '.$acc->name, $this->titles($admin));
     }
 
     public function test_pma_countdown_once_a_day_and_renewal(): void

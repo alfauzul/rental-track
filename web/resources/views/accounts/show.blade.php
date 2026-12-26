@@ -17,7 +17,7 @@
     $l->stage === 'payment_overdue' => ['Overdue', 'red'],
     default => ['Awaiting payment', 'orange'],
   };
-  $list = $isCredit ? ['Credit Notes', route('credit-notes')] : ['Invoices', route('accounts', ['tab' => $l->stage])];
+  $list = $isCredit ? ['Credit Notes', route('credit-notes')] : ['Invoices', route('accounts', ['tab' => $l->stage, 'jobs' => $job?->mmhe ? 'mmhe' : null])];
   // MMHE job with steps still to do: "Record invoice" shows a message instead (zul 23 Dec, update-75).
   $mmheBlocked = $canEdit && ! $isCredit && ! $l->invoiced && $job?->mmheBlocksInvoice();
   $title = $isCredit ? 'View Credit Note' : 'View Invoice';
