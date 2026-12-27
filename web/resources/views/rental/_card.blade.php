@@ -12,7 +12,7 @@
   @if ($job->site_name)<div class="muted clamp">{{ $job->site_name }}</div>@endif
   <div class="job-meta">
     <span>{{ \App\Models\RentalJob::day($job->start_date) }} – {{ $job->end_date->format('j M Y') }}</span>
-    <span>{{ $job->rateText() }}</span>
+    @if (\App\Support\Money::can())<span>{{ $job->rateText() }}</span>@endif
   </div>
   <div class="chips">
     @if ($serviceDue)<span class="chip orange">Service due {{ \App\Models\RentalJob::day($due->next_pm_due) }}</span>@endif

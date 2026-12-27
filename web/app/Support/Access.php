@@ -12,13 +12,13 @@ use Illuminate\Support\Facades\DB;
 class Access
 {
     public const MODULES = [
-        'rental' => ['name' => 'Rental jobs', 'hint' => 'Jobs, rates, remarks'],
+        'rental' => ['name' => 'Rental jobs', 'hint' => 'Jobs, dates, sites, remarks'],
         'move' => ['name' => 'MOB and DEMOB', 'hint' => 'Transport, hourmeter'],
         'service' => ['name' => 'Service', 'hint' => 'Service calls, PM, PMA'],
-        'accounts' => ['name' => 'Accounts', 'hint' => 'Invoice, payment, CN'],
-        'back_charge' => ['name' => 'Back charge', 'hint' => 'Charges to clients'],
+        'accounts' => ['name' => 'Accounts', 'hint' => 'Invoice, payment, CN. Also needed to see any rate or amount in the app'],
+        'back_charge' => ['name' => 'Back charge', 'hint' => 'Charges to clients (amounts need Accounts)'],
         'master' => ['name' => 'Master data', 'hint' => 'Fleet, clients, drivers'],
-        'reports' => ['name' => 'Reports', 'hint' => 'Analysis, download'],
+        'reports' => ['name' => 'Reports', 'hint' => 'Analysis, Rental Rate (both also need Accounts)'],
         'hr_admin' => ['name' => 'HR Admin', 'hint' => 'Everyone\'s leave, timesheets, HR settings'],
     ];
 

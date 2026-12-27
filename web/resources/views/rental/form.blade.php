@@ -1,6 +1,10 @@
 @extends('layouts.app', ['title' => $job->exists ? 'Edit job' : 'New rental job'])
 @php
   use App\Models\RentalJob;
+  use App\Support\Money;
+  // Without Accounts access the rate of an existing job, or of the job being copied, is not shown and stays as it is (update-105).
+  $money = Money::can();
+  $rateFrom = $money ? null : ($job->exists ? $job : ($copy ?? null));
   $v = fn ($field, $default = null) => old($field, $job->{$field} instanceof \DateTimeInterface ? $job->{$field}->format('Y-m-d') : ($job->{$field} ?? $default));
 @endphp
 
@@ -52,7 +56,7 @@
         </label>
       @endif
 
-      <h2>Period and rate</h2>
+      <h2>{{ $rateFrom ? 'Period' : 'Period and rate' }}</h2>
       <div class="field-grid">
         @if ($job->exists)
           @foreach (['start' => 'Start date', 'end' => 'End date'] as $f => $label)
@@ -72,6 +76,12 @@
         @endif
         <label class="field">MOB date<input type="date" name="mob_date" value="{{ $v('mob_date') }}"><small class="hint">Blank = start date</small></label>
         <label class="field">DEMOB date<input type="date" name="demob_date" value="{{ $v('demob_date') }}"><small class="hint">Blank = end date</small></label>
+        @if ($rateFrom)
+          <div class="field">Rental type and rate
+            <div class="date-lock">{{ RentalJob::TYPES[$rateFrom->rental_type] ?? $rateFrom->rental_type }}</div>
+            <small class="hint">{{ $job->exists ? 'The rate and charges can only be seen and changed with Accounts access.' : 'Same rate and charges as '.$rateFrom->number().'.' }}</small>
+          </div>
+        @else
         <label class="field">Rental type
           <select name="rental_type" required>@foreach (RentalJob::TYPES as $k => $l)<option value="{{ $k }}" @selected($v('rental_type') === $k)>{{ $l }}</option>@endforeach</select>
         </label>
@@ -79,13 +89,14 @@
           <label for="rate-input">Rate (RM)</label>
           <div class="rate-row">
             <input id="rate-input" type="number" name="rate" step="0.01" min="0" inputmode="decimal" value="{{ $v('rate') }}" required>
-            <button type="button" class="btn ghost small" id="check-rates">Check rates</button>
+            @if ($money)<button type="button" class="btn ghost small" id="check-rates">Check rates</button>@endif
           </div>
         </div>
+        @endif
         <label class="field">Transport
           <select name="transport">@foreach (RentalJob::TRANSPORT as $k => $l)<option value="{{ $k }}" @selected($v('transport') === $k)>{{ $l }}</option>@endforeach</select>
         </label>
-        <label class="field">Transport charge (RM)<input type="number" name="transport_charge" step="0.01" min="0" inputmode="decimal" value="{{ $v('transport_charge') }}"></label>
+        @unless ($rateFrom)<label class="field">Transport charge (RM)<input type="number" name="transport_charge" step="0.01" min="0" inputmode="decimal" value="{{ $v('transport_charge') }}"></label>@endunless
         <label class="field">Status
           <select name="status">@foreach (RentalJob::STATUSES as $k => $l)<option value="{{ $k }}" @selected($v('status') === $k)>{{ $l }}</option>@endforeach</select>
         </label>
@@ -133,7 +144,7 @@
         <small class="hint">In Google Maps, drop a pin on the site, tap Share, then Copy link, and paste it here.
           <a href="https://www.google.com/maps" target="_blank" rel="noopener" class="link" onclick="const a=document.getElementById('site_address').value.trim(); if (a) this.href='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(a);">Open Google Maps ›</a></small>
       </label>
-      <label class="field">Notes<textarea name="remarks" rows="2">{{ $v('remarks') }}</textarea></label>
+      <label class="field">Notes<textarea name="remarks" rows="2">{{ old('remarks', Money::text($job->remarks)) }}</textarea>@error('remarks')<small class="err">{{ $message }}</small>@enderror</label>
 
       <div class="form-actions">
         @if ($job->exists && ! \App\Http\Controllers\RentalController::deleteBlocker($job, auth()->user()))
@@ -184,6 +195,7 @@
       </script>
     @endif
 
+    @if ($money)
     {{-- Check rates (zul 19 Dec, update-51): Rental Rate for the machine's model and the rental type. --}}
     <dialog id="dlg-rates" class="sheet rate-sheet" aria-labelledby="rates-title"
       data-card='@json($rateCard)' data-fixed-key="{{ $job->exists ? \App\Support\Analysis::modelKey($job->machine?->model) : '' }}" data-fixed-model="{{ $job->exists ? $job->machine?->model : '' }}">
@@ -251,5 +263,6 @@
         });
       })();
     </script>
+    @endif
   </div>
 @endsection

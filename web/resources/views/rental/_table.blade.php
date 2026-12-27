@@ -1,13 +1,15 @@
 {{-- Rental jobs as a table. The whole row opens the job; the unit link keeps it working without JavaScript. --}}
+@php $money = \App\Support\Money::can(); @endphp
 <div class="table-wrap">
   <table class="jobs">
     <thead>
       <tr>
         @if ($sortable ?? false)
           <x-sort-th key="unit" label="Unit" /><x-sort-th key="client" label="Client" /><x-sort-th key="site" label="Site" class="wide" /><x-sort-th key="period" label="Period" />
-          <x-sort-th key="rate" label="Rate" class="wide num" /><x-sort-th key="job" label="Job" class="wide" /><x-sort-th key="logged" label="Logged" class="wide" />
+          @if ($money)<x-sort-th key="rate" label="Rate" class="wide num" />@endif
+          <x-sort-th key="job" label="Job" class="wide" /><x-sort-th key="logged" label="Logged" class="wide" />
         @else
-          <th>Unit</th><th>Client</th><th class="wide">Site</th><th>Period</th><th class="wide num">Rate</th><th class="wide">Job</th><th class="wide">Logged</th>
+          <th>Unit</th><th>Client</th><th class="wide">Site</th><th>Period</th>@if ($money)<th class="wide num">Rate</th>@endif<th class="wide">Job</th><th class="wide">Logged</th>
         @endif
       </tr>
     </thead>
@@ -45,12 +47,12 @@
           </td>
           <td class="wide clip-cell">{{ $job->site_name ?? '–' }}</td>
           <td class="nowrap">{{ \App\Models\RentalJob::day($job->start_date) }} – {{ \App\Models\RentalJob::day($job->end_date) }}</td>
-          <td class="wide num nowrap">{{ $job->rateText() }}</td>
+          @if ($money)<td class="wide num nowrap">{{ $job->rateText() }}</td>@endif
           <td class="wide muted nowrap">{{ $job->number() }}</td>
           <td class="wide muted nowrap">{{ $job->created_at ? \App\Models\RentalJob::day($job->created_at) : '–' }}</td>
         </tr>
       @empty
-        <tr><td colspan="7" class="muted empty">{{ $empty ?? 'No jobs here.' }}</td></tr>
+        <tr><td colspan="{{ $money ? 7 : 6 }}" class="muted empty">{{ $empty ?? 'No jobs here.' }}</td></tr>
       @endforelse
     </tbody>
   </table>

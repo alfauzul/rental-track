@@ -23,11 +23,15 @@
       </section>
       <section class="doc-sec">
         <div><h2>Backcharge</h2><p>What is charged and why.</p></div>
+        @if ($b->exists && ! \App\Support\Money::can())
+          <p class="muted" style="margin:0">The amount and remarks can only be seen and changed with Accounts access.</p>
+        @else
         <div class="ro-grid form-grid">
           <label class="field"><span><i class="req">*</i> Amount (RM)</span><input type="number" step="0.01" min="0" name="amount" value="{{ old('amount', $b->amount) }}" required>@error('amount')<small class="err">{{ $message }}</small>@enderror</label>
           <div></div>
           <label class="field span-2"><span><i class="req">*</i> Remarks</span><textarea name="sales_remarks" rows="4" maxlength="4000" required placeholder="e.g. Fuel pump repair RM 2,206; diesel 38 L x RM 2.15">{{ old('sales_remarks', $b->sales_remarks) }}</textarea>@error('sales_remarks')<small class="err">{{ $message }}</small>@enderror</label>
         </div>
+        @endif
       </section>
       <section class="doc-sec">
         <div><h2>Invoice</h2><p>Accounts fill this in when the backcharge is invoiced.</p></div>

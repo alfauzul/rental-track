@@ -17,7 +17,7 @@
           <td class="nowrap">{{ $c->reported_at?->format('j M Y') ?? '–' }}<small>{{ $c->reported_at?->format('g:i A') }}</small></td>
           <td class="nowrap"><strong>{{ $c->machine->unit_id ?? '–' }}</strong><small>{{ $c->machine->model ?? '' }}</small></td>
           <td class="wide clip-cell">{{ $c->in_house ? 'In-house' : ($c->job?->client?->name ?? '–') }}</td>
-          <td class="clip-cell issue-cell">{{ \Illuminate\Support\Str::limit($c->issue ?? '–', 90) }}</td>
+          <td class="clip-cell issue-cell">{{ \Illuminate\Support\Str::limit(\App\Support\Money::text($c->issue) ?? '–', 90) }}</td>
           <td class="wide">{{ $c->category ?? '–' }}</td>
           <td class="nowrap"><span class="chip {{ $color }}">{{ $label }}</span>@if (($c->visits_count ?? 0) > 1)<small>{{ $c->visits_count }} visits</small>@endif @if ($c->chargeable)<small>Chargeable</small>@endif</td>
         </tr>

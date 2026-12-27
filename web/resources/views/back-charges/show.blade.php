@@ -2,6 +2,7 @@
 @php
   use App\Models\RentalJob;
   $job = $b->job;
+  $money = \App\Support\Money::can(); // amount, and the remarks that list it: Accounts access only (update-105)
   $canEdit = Gate::allows('module', ['back_charge', 'edit']);
   $d = fn ($v) => $v ? \Carbon\Carbon::parse($v)->format('d/m/Y') : '–';
 @endphp
@@ -30,9 +31,9 @@
       <section class="doc-sec">
         <div><h2>Backcharge Info</h2><p>What is charged, and its invoice.</p></div>
         <dl class="ro-grid">
-          <div><dt>Amount (RM)</dt><dd><strong>{{ $b->amount !== null ? number_format((float) $b->amount, 2) : '–' }}</strong></dd></div>
+          @if ($money)<div><dt>Amount (RM)</dt><dd><strong>{{ $b->amount !== null ? number_format((float) $b->amount, 2) : '–' }}</strong></dd></div>@endif
           <div><dt>Status</dt><dd>{{ $b->issued ? 'Invoiced' : 'To issue' }}</dd></div>
-          <div class="span-2"><dt>Remarks</dt><dd style="white-space:pre-line">{{ $b->sales_remarks ?: '–' }}</dd></div>
+          @if ($money)<div class="span-2"><dt>Remarks</dt><dd style="white-space:pre-line">{{ $b->sales_remarks ?: '–' }}</dd></div>@endif
           <div><dt>Invoice no.</dt><dd>{{ $b->invoice_no ?: '–' }}</dd></div>
           <div><dt>Invoice date</dt><dd>{{ $d($b->invoice_date) }}</dd></div>
           <div><dt>Invoiced by</dt><dd>{{ $b->issued_by ?: '–' }}</dd></div>

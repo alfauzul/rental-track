@@ -25,6 +25,12 @@ class ServiceCall extends Model
 
     public const MAX_PHOTOS = 10;
 
+    /** What was done: the closing remarks, or before closing what each visit says. */
+    public function workText(): string
+    {
+        return $this->service_remarks ?: $this->visits->pluck('work_done')->filter()->implode("\n");
+    }
+
     protected function casts(): array
     {
         return ['reported_at' => 'datetime', 'attended_at' => 'datetime', 'closed_at' => 'datetime', 'closed' => 'boolean',

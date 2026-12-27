@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Hr\AutoEntries;
+use App\Support\Money;
 use App\Support\Notify;
 use App\Http\Controllers\Concerns\KeepsPhotos;
 use App\Http\Controllers\Concerns\ListFilters;
@@ -139,6 +140,7 @@ class ServiceController extends Controller
     {
         abort_if($call->deleted_at, 404);
         $data = $this->validateCall($request);
+        $data['issue'] = Money::restore($data['issue'], $call->issue, 'issue');
         $data['reported_by'] = ($data['reported_by'] ?? null) ?: $call->reported_by;
         $data['job_id'] = $this->jobFor($data['machine_id'], $data['reported_at']) ?? ($data['machine_id'] == $call->machine_id ? $call->job_id : null);
         $call->update($data);
@@ -208,7 +210,7 @@ class ServiceController extends Controller
     /** Saves the visit (to a call or a workshop task) and puts it on the timesheets; returns the sentence about the timesheets. */
     private function saveVisit(Request $request, ServiceVisit $visit, array $data): string
     {
-        $visit->fill(['visited_at' => $data['visited_at'], 'attended_by' => $data['attended_by'], 'work_done' => $data['work_done'] ?? null,
+        $visit->fill(['visited_at' => $data['visited_at'], 'attended_by' => $data['attended_by'], 'work_done' => Money::restore($data['work_done'] ?? null, $visit->work_done, 'work_done'),
             'helpers' => self::helperIds($request) ?: null]);
         $visit->fill($visit->exists ? ['updated_at' => now()] : ['created_by' => $request->user()->name, 'created_at' => now()])->save();
 
@@ -242,6 +244,7 @@ class ServiceController extends Controller
             'amount_to_charge' => ['nullable', 'required_if:chargeable,1', 'numeric', 'min:0', 'max:9999999'],
             'remarks_to_accounts' => ['nullable', 'string', 'max:2000'],
         ], ['amount_to_charge.required_if' => 'Enter the amount to charge the client.', 'service_remarks.required' => 'Say what was done.']);
+        $data['service_remarks'] = Money::restore($data['service_remarks'], $call->workText(), 'service_remarks');
         if (! $request->boolean('chargeable')) {
             $data['amount_to_charge'] = null;
         }

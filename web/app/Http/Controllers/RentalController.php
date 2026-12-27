@@ -16,6 +16,7 @@ use App\Models\RentalJob;
 use App\Models\Staff;
 use App\Support\Access;
 use App\Support\Availability;
+use App\Support\Money;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
@@ -62,7 +63,7 @@ class RentalController extends Controller
                     ->orWhereHas('client', fn ($c) => $c->where('name', 'like', $like))
                     ->orWhere('id', ltrim(preg_replace('/\D/', '', $q), '0') ?: 0));
             })
-            ->tap(fn ($w) => $this->applySort($w, $request, self::SORT, fn ($d) => $d
+            ->tap(fn ($w) => $this->applySort($w, $request, Money::can() ? self::SORT : \Illuminate\Support\Arr::except(self::SORT, 'rate'), fn ($d) => $d
                 ->when($tab === 'on_rent', fn ($o) => $o->orderByRaw('rental_jobs.end_date < ? DESC', [$today]))
                 ->orderByDesc('rental_jobs.created_at')->orderByDesc('rental_jobs.id'), 'rental_jobs.id'))
             ->paginate(30)->withQueryString();
@@ -299,7 +300,8 @@ class RentalController extends Controller
 
         $msg = ($data['field'] === 'start' ? 'Start' : 'End').' date changed to '.$new->format('j M Y').'.';
         if ($credits) {
-            $msg .= ' '.count($credits).' credit '.(count($credits) === 1 ? 'note' : 'notes').' (RM '.number_format(-array_sum(array_map(fn ($c) => (float) $c->amount_to_invoice, $credits)), 2).') sent to accounts to check.';
+            $msg .= ' '.count($credits).' credit '.(count($credits) === 1 ? 'note' : 'notes')
+                .(Money::can() ? ' (RM '.number_format(-array_sum(array_map(fn ($c) => (float) $c->amount_to_invoice, $credits)), 2).')' : '').' sent to accounts to check.';
         }
 
         return redirect()->route('rental.edit', $job)->with('status', $msg);
@@ -353,7 +355,7 @@ class RentalController extends Controller
         abort_if((int) $remark->job_id !== (int) $job->id || $remark->deleted_at, 404);
         abort_unless($remark->canEdit($request->user()), 403);
         $data = $request->validate(['body' => ['required', 'string', 'max:2000']]);
-        $remark->update(['body' => $data['body'], 'edited_at' => now(), 'edited_by' => $request->user()->name]);
+        $remark->update(['body' => Money::restore($data['body'], $remark->body, 'body'), 'edited_at' => now(), 'edited_by' => $request->user()->name]);
 
         return redirect()->route('rental.show', $job)->with('status', 'Remark updated.');
     }
@@ -367,6 +369,11 @@ class RentalController extends Controller
             // Start and end dates change only through "Change date" (sales PIC), because of billing.
             $request->merge(['start_date' => $job->start_date->toDateString(), 'end_date' => $job->end_date->toDateString()]);
         }
+        $copyOf = $creating && $request->filled('duplicate_of') ? RentalJob::live()->find($request->integer('duplicate_of')) : null;
+        // Without Accounts access the form does not show the rate of an existing or copied job: it stays as it is (update-105).
+        $from = $creating ? $copyOf : $job;
+        $keep = $from && ! Money::can() ? $from->only(['rental_type', 'rate', 'transport_charge']) : [];
+        $request->merge($keep);
         $data = $request->validate([
             'client_name' => [Rule::requiredIf($creating), 'nullable', 'string', 'max:255'],
             'machine_id' => [Rule::requiredIf($creating), 'nullable', 'integer', Rule::exists('machines', 'id')],
@@ -389,6 +396,7 @@ class RentalController extends Controller
             'mmhe' => ['nullable', 'boolean'],
             'mmhe_project' => ['nullable', 'required_if_accepted:mmhe', 'string', 'max:255'],
         ], ['mmhe_project.required_if_accepted' => 'Enter the MMHE Project Name.', 'end_date.after_or_equal' => 'The end date cannot be before the start date.', 'site_map_url.url' => 'The map link must be a web link (https://...).']);
+        $data['remarks'] = Money::restore($data['remarks'] ?? null, $from?->remarks, 'remarks');
         if ($request->has('mmhe')) {
             $data['mmhe'] = $request->boolean('mmhe');
         }
@@ -435,7 +443,6 @@ class RentalController extends Controller
         }
 
         try {
-            $copyOf = $creating && $request->filled('duplicate_of') ? RentalJob::find($request->integer('duplicate_of')) : null;
             DB::transaction(function () use ($job, $data, $copyOf, $request) {
                 $job->fill($data)->save();
                 if ($copyOf) {
@@ -579,7 +586,7 @@ class RentalController extends Controller
             'salesPics' => RentalJob::whereNotNull('sales_pic')->distinct()->orderBy('sales_pic')->pluck('sales_pic'),
             // "Check rates" window (update-51): Rental Rate per model key, End User and Cross Rental Partners, by rental type.
             'mmheProjects' => RentalJob::live()->where('mmhe', true)->whereNotNull('mmhe_project')->groupBy('mmhe_project')->orderByRaw('MAX(start_date) DESC')->pluck('mmhe_project'),
-            'rateCard' => \App\Support\Analysis::rateCard(),
+            'rateCard' => Money::can() ? \App\Support\Analysis::rateCard() : [],
         ];
     }
 }

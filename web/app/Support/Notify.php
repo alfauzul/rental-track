@@ -87,6 +87,9 @@ class Notify
      */
     public static function send(string $type, string $title, ?string $body, ?string $url, ?Staff $actor = null, ?string $ref = null): int
     {
+        if ($type !== 'accounts' && $body !== null) {
+            $body = Money::mask($body); // Goes to people without Accounts access too.
+        }
         try {
             // Emails have their own settings (update-84). The PMA countdown goes out as one list: see EmailNotices::pmaExpiring().
             if ($type !== 'pma_expiring') {

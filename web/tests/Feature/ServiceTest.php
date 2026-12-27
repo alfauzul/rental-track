@@ -77,7 +77,7 @@ class ServiceTest extends TestCase
         $call->refresh();
         $this->assertTrue($call->closed);
         $this->assertSame(350.0, $call->amount_to_charge);
-        $this->actingAs($svc)->get("/service/calls/{$call->id}")->assertSee('RM 350.00')->assertSee('Reopen');
+        $this->actingAs($svc)->get("/service/calls/{$call->id}")->assertDontSee('350.00')->assertSee('Reopen'); // the amount needs Accounts access (update-105)
         $this->actingAs($svc)->post("/service/calls/{$call->id}/reopen")->assertRedirect();
         $this->assertFalse($call->fresh()->closed);
     }

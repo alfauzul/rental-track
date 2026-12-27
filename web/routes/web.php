@@ -224,7 +224,8 @@ Route::middleware('auth')->group(function () {
         Route::delete('/service/reports/{report}/photos/{photo}', [\App\Http\Controllers\ServiceReportController::class, 'deletePhoto'])->middleware('module:service,edit')->name('service.reports.photos.destroy');
     });
     // Analysis and Rental Rate (module "reports": sales, accounts, admin; rates edited with edit level = admin) (update-51).
-    Route::middleware('module:reports')->group(function () {
+    // All of it is income and rates, so it also needs Accounts access (update-105).
+    Route::middleware(['module:reports', 'module:accounts'])->group(function () {
         Route::get('/analysis', [\App\Http\Controllers\AnalysisController::class, 'index'])->name('analysis');
         Route::get('/rates', [\App\Http\Controllers\AnalysisController::class, 'rates'])->name('rates');
         Route::middleware('module:reports,edit')->group(function () {

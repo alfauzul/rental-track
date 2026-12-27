@@ -6,6 +6,8 @@ use App\Support\Notify;
 use App\Http\Controllers\Concerns\ListFilters;
 use App\Models\BackCharge;
 use App\Support\JobPicker;
+use App\Support\Money;
+use Illuminate\Support\Arr;
 use Illuminate\Http\Request;
 
 /** Back charges: charges to the client on top of the rental (repairs, fuel, extra MOB...). */
@@ -26,14 +28,14 @@ class BackChargeController extends Controller
                 ->leftJoin('clients as c', 'c.id', '=', 'j.client_id')
                 ->leftJoin('machines as m', 'm.id', '=', 'j.machine_id')
                 ->whereNull('b.deleted_at'),
-            $f, self::DATE, ['b.invoice_no', 'b.sales_remarks', 'b.client_name', 'c.name', 'b.machine_unit_id', 'm.unit_id'], 'c.name');
+            $f, self::DATE, [...(Money::can() ? ['b.sales_remarks'] : []), 'b.invoice_no', 'b.client_name', 'c.name', 'b.machine_unit_id', 'm.unit_id'], 'c.name');
         $lists = ['all' => fn ($w) => $w, 'to_issue' => fn ($w) => $w->where('b.issued', false), 'issued' => fn ($w) => $w->where('b.issued', true)];
         $rows = $lists[$tab]($base())
             ->select('b.*', 'c.name as job_client', 'c.id as job_client_id', 'm.unit_id as job_unit')
-            ->tap(fn ($w) => $this->applySort($w, $request, [
+            ->tap(fn ($w) => $this->applySort($w, $request, Arr::except([
                 'no' => 'b.invoice_no', 'date' => self::DATE, 'client' => 'COALESCE(c.name, b.client_name)', 'machine' => 'COALESCE(m.unit_id, b.machine_unit_id)',
                 'remarks' => 'b.sales_remarks', 'amount' => 'b.amount', 'status' => 'b.issued',
-            ], fn ($w) => $w->orderByRaw('b.issued')->orderByRaw(self::DATE.' DESC')->orderByDesc('b.id'), 'b.id'))
+            ], Money::can() ? [] : ['remarks', 'amount']), fn ($w) => $w->orderByRaw('b.issued')->orderByRaw(self::DATE.' DESC')->orderByDesc('b.id'), 'b.id'))
             ->paginate($f['per'])->withQueryString();
         $counts = [];
         foreach ($lists as $key => $scope) {
@@ -116,14 +118,16 @@ class BackChargeController extends Controller
     private function validated(Request $request, bool $creating): array
     {
         $issued = $request->input('issued') === '1';
-        $data = $request->validate([
+        // Without Accounts access an existing backcharge's amount and remarks are not shown, so they stay as they are (update-105).
+        $keep = ! $creating && ! Money::can();
+        $data = $request->validate(Arr::except([
             'job' => [$creating ? 'required' : 'prohibited', 'string', 'max:40'],
             'amount' => ['required', 'numeric', 'min:0', 'max:99999999'],
             'sales_remarks' => ['required', 'string', 'max:4000'],
             'issued' => ['required', 'in:0,1'],
             'invoice_no' => [$issued ? 'required' : 'nullable', 'string', 'max:255'],
             'invoice_date' => [$issued ? 'required' : 'nullable', 'date'],
-        ], [
+        ], $keep ? ['amount', 'sales_remarks'] : []), [
             'job.required' => 'Choose the rental job.', 'sales_remarks.required' => 'Say what is charged and why.',
             'invoice_no.required' => 'Enter the invoice number.', 'invoice_date.required' => 'Enter the invoice date.',
         ]);

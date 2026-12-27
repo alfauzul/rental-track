@@ -31,7 +31,7 @@
           <datalist id="staff">@foreach ($staff as $s)<option value="{{ $s }}">@endforeach</datalist>
         </label>
       </div>
-      <label class="field">Issue<textarea name="issue" rows="4" required placeholder="What is wrong with the machine?">{{ $v('issue') }}</textarea></label>
+      <label class="field">Issue<textarea name="issue" rows="4" required placeholder="What is wrong with the machine?">{{ old('issue', \App\Support\Money::text($call->issue)) }}</textarea></label>
       <label class="check"><input type="checkbox" name="in_house" value="1" @checked($v('in_house'))><span>In-house (machine in our workshop, not at a client)</span></label>
       <div class="form-actions">
         <a class="btn ghost" href="{{ $call->exists ? route('service.calls.show', $call) : route('service.calls') }}">Cancel</a>

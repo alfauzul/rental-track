@@ -1,6 +1,8 @@
 @extends('layouts.app', ['title' => $job->number()])
 @php
   use App\Models\RentalJob;
+  use App\Support\Money;
+  $money = Money::can(); // rates and amounts: Accounts access only (update-105)
   $due = $job->machine?->serviceDue;
   $phase = $job->phase();
   $phaseLabel = ['on_rent' => 'On rent', 'upcoming' => 'Upcoming', 'ended' => 'Ended', 'tentative' => 'Tentative', 'cancelled' => 'Cancelled'][$phase];
@@ -68,8 +70,8 @@
           <dt>Client</dt><dd>@if ($job->client)<a class="link-inline" href="{{ route('clients.show', $job->client) }}">{{ $job->client->name }}</a>@else – @endif</dd>
           <dt>Machine</dt><dd>@if ($job->machine && Gate::allows('module', 'master'))<a class="link-inline" href="{{ route('fleet.show', $job->machine) }}">{{ $job->machine->label() }}</a>@else{{ $job->machine?->label() ?? '–' }}@endif<x-pma :machine="$job->machine" />@if ($job->machine?->pma_expiry) <span class="muted">(PMA {{ $job->machine->pmaState() === 'expired' ? 'expired' : 'expires' }} {{ $job->machine->pma_expiry->format('j M Y') }})</span>@endif</dd>
           <dt>Rental period</dt><dd>{{ $job->start_date->format('j M Y') }} – {{ $job->end_date->format('j M Y') }} <span class="muted">({{ $job->start_date->diffInDays($job->end_date) + 1 }} days)</span></dd>
-          <dt>Rate</dt><dd>{{ $job->rateText() }}</dd>
-          <dt>Transport</dt><dd>{{ RentalJob::TRANSPORT[$job->transport] ?? '–' }}@if ((float) $job->transport_charge > 0) · RM {{ number_format((float) $job->transport_charge, 2) }}@endif</dd>
+          @if ($money)<dt>Rate</dt><dd>{{ $job->rateText() }}</dd>@endif
+          <dt>Transport</dt><dd>{{ RentalJob::TRANSPORT[$job->transport] ?? '–' }}@if ($money && (float) $job->transport_charge > 0) · RM {{ number_format((float) $job->transport_charge, 2) }}@endif</dd>
           <dt>Sales PIC</dt><dd>{{ $job->sales_pic ?? '–' }}</dd>
           <dt>Status</dt><dd>{{ RentalJob::STATUSES[$job->status] }}</dd>
           @if ($job->mmhe)<dt>MMHE</dt><dd>{{ $job->mmhe_project ?: 'No project name' }} · <a class="link-inline" href="{{ route('mmhe.show', $job) }}">{{ $job->mmheSteps()->doneCount() }} of {{ count(\App\Models\MmhePaperwork::STEPS) }} steps done ›</a></dd>@endif
@@ -88,7 +90,7 @@
           <dt>Site</dt><dd>{{ $job->site_name ?? '–' }}</dd>
           @if ($job->site_address)<dt>Address</dt><dd class="pre">{{ $job->site_address }}</dd>@endif
           <dt>Site PIC</dt><dd>{{ $job->site_pic_name ?? '–' }}@if ($job->site_pic_phone) · <a class="link-inline" href="tel:{{ preg_replace('/[^\d+]/', '', $job->site_pic_phone) }}">{{ $job->site_pic_phone }}</a>@endif</dd>
-          @if ($job->remarks)<dt>Notes</dt><dd class="pre">{{ $job->remarks }}</dd>@endif
+          @if ($job->remarks)<dt>Notes</dt><dd class="pre">{{ Money::text($job->remarks) }}</dd>@endif
         </dl>
         {{-- Shown when someone other than the sales PIC changed the site outside the job's Edit form. --}}
         @if ($job->site_updated_by)
@@ -162,11 +164,11 @@
           @forelse ($charges as $c)
             <a class="row" href="{{ route('back-charges.show', $c) }}">
               <div>
-                <strong>{{ Str::limit((string) $c->sales_remarks, 60) ?: 'Backcharge' }}</strong>
+                <strong>{{ $money ? (Str::limit((string) $c->sales_remarks, 60) ?: 'Backcharge') : 'Backcharge' }}</strong>
                 <small>{{ $c->invoice_date?->format('j M Y') ?? $c->created_at?->format('j M Y') }}@if ($c->invoice_no) · {{ $c->invoice_no }}@endif</small>
               </div>
               <div class="right">
-                <strong>RM {{ number_format((float) $c->amount, 2) }}</strong>
+                @if ($money)<strong>RM {{ number_format((float) $c->amount, 2) }}</strong>@endif
                 <small><span class="chip {{ $c->issued ? 'green' : 'orange' }}">{{ $c->issued ? 'Invoiced' : 'To issue' }}</span></small>
               </div>
             </a>
@@ -185,7 +187,7 @@
         @forelse ($calls as $c)
           @php [$sl, $sc] = \App\Models\ServiceCall::STATES[$c->state()]; @endphp
           <a class="row" href="{{ route('service.calls.show', $c) }}">
-            <div><strong>{{ $c->number() }}</strong> <span class="chip {{ $sc }}">{{ $sl }}</span><small>{{ \Illuminate\Support\Str::limit($c->issue, 120) }}</small></div>
+            <div><strong>{{ $c->number() }}</strong> <span class="chip {{ $sc }}">{{ $sl }}</span><small>{{ \Illuminate\Support\Str::limit(Money::text($c->issue), 120) }}</small></div>
             <div class="right"><small>{{ $c->reported_at?->format('j M Y') }}</small></div>
           </a>
         @empty
@@ -206,15 +208,15 @@
           <small>{{ $r->author ?? 'Someone' }} · {{ $r->created_at?->format('j M Y, g:i a') }}@if ($r->edited_at) · edited {{ $r->edited_at->format('j M, g:i a') }}@if ($r->edited_by && $r->edited_by !== $r->author) by {{ $r->edited_by }}@endif @endif</small>
           @if ($r->canEdit(auth()->user()))
             <details class="remark-edit">
-              <summary><span class="pre">{{ $r->body }}</span> <span class="link small-link">Edit</span></summary>
+              <summary><span class="pre">{{ Money::text($r->body) }}</span> <span class="link small-link">Edit</span></summary>
               <form method="post" action="{{ route('rental.remark.update', [$job, $r]) }}" class="remark-form">
                 @csrf @method('PUT')
-                <textarea name="body" rows="3" required maxlength="2000">{{ $r->body }}</textarea>
+                <textarea name="body" rows="3" required maxlength="2000">{{ Money::text($r->body) }}</textarea>
                 <button class="btn" type="submit">Save</button>
               </form>
             </details>
           @else
-            <div class="pre">{{ $r->body }}</div>
+            <div class="pre">{{ Money::text($r->body) }}</div>
           @endif
         </div>
       @empty

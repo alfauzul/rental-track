@@ -11,7 +11,7 @@
         <dl class="facts">
           <dt>Current machine</dt><dd>{{ $job->machine?->label() ?? '–' }}</dd>
           <dt>Rental period</dt><dd>{{ $job->start_date->format('j M Y') }} – {{ $job->end_date->format('j M Y') }}</dd>
-          <dt>Rate</dt><dd>{{ $job->rateText() }}</dd>
+          @if (\App\Support\Money::can())<dt>Rate</dt><dd>{{ $job->rateText() }}</dd>@endif
         </dl>
         <p class="muted" style="margin:0;font-size:13px">Invoices already issued for this machine from the swap date on are highlighted for accounts to check and amend.</p>
         <div class="form-actions plain">

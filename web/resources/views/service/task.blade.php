@@ -62,7 +62,7 @@
           <div class="visit">
             <div class="visit-head"><strong>Attendance {{ $n + 1 }}</strong><span>{{ $v->when() }}</span></div>
             <small class="muted">{{ $v->attended_by ?: 'Technician not recorded' }}@if ($v->helpers && ($names = $v->helperNames())) · helped by {{ $names }}@endif</small>
-            @if ($v->work_done)<p class="pre">{{ $v->work_done }}</p>@endif
+            @if ($v->work_done)<p class="pre">{{ \App\Support\Money::text($v->work_done) }}</p>@endif
             @if ($canEdit && ! $task->done)
               <details class="visit-edit" @if ($back) open @endif>
                 <summary><span class="link small-link" style="margin-left:0">Edit</span></summary>

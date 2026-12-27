@@ -1,6 +1,8 @@
 @extends('layouts.app', ['title' => $call->number()])
 @php
   use App\Models\ServiceCall;
+  use App\Support\Money;
+  $money = Money::can(); // amounts: Accounts access only (update-105)
   [$stateLabel, $stateColor] = ServiceCall::STATES[$call->state()];
   $canEdit = Gate::allows('module', ['service', 'edit']);
 @endphp
@@ -24,7 +26,7 @@
           <dt>Assigned to</dt><dd>{{ $call->assigned_to ?: '–' }}</dd>
         </dl>
         <h2 style="margin-top:12px">Issue</h2>
-        <p class="pre">{{ $call->issue ?: '–' }}</p>
+        <p class="pre">{{ Money::text($call->issue) ?: '–' }}</p>
         @include('service._call-photos', ['slot' => 'before', 'old' => $call->glidePhoto('before')])
       </div>
 
@@ -34,8 +36,8 @@
           <dt>Visits</dt><dd>{{ $call->visits->count() ?: '–' }}</dd>
           <dt>Closed</dt><dd>{{ $call->closed ? ($call->closed_at?->format('j M Y, g:i A') ?? 'Yes') : '–' }}@if ($call->closed && $call->closed_by) · {{ $call->closed_by }}@endif</dd>
           <dt>Report no.</dt><dd>{{ $call->service_report_no ?: '–' }}</dd>
-          <dt>Charge client</dt><dd>@if ($call->chargeable) Yes · RM {{ number_format((float) $call->amount_to_charge, 2) }} @elseif ($call->closed) No @else – @endif</dd>
-          @if ($call->remarks_to_accounts)<dt>To accounts</dt><dd>{{ $call->remarks_to_accounts }}</dd>@endif
+          <dt>Charge client</dt><dd>@if ($call->chargeable) Yes{{ $money ? ' · RM '.number_format((float) $call->amount_to_charge, 2) : '' }} @elseif ($call->closed) No @else – @endif</dd>
+          @if ($money && $call->remarks_to_accounts)<dt>To accounts</dt><dd>{{ $call->remarks_to_accounts }}</dd>@endif
         </dl>
         <h2 style="margin-top:12px">Visits</h2>
         @forelse ($call->visits as $n => $v)
@@ -43,7 +45,7 @@
           <div class="visit">
             <div class="visit-head"><strong>Visit {{ $n + 1 }}</strong><span>{{ $v->when() }}</span></div>
             <small class="muted">{{ $v->attended_by ?: 'Technician not recorded' }}@if ($v->helpers && ($names = $v->helperNames())) · helped by {{ $names }}@endif</small>
-            @if ($v->work_done)<p class="pre">{{ $v->work_done }}</p>@endif
+            @if ($v->work_done)<p class="pre">{{ Money::text($v->work_done) }}</p>@endif
             @if ($canEdit && ! $call->closed)
               <details class="visit-edit" @if ($back) open @endif>
                 <summary><span class="link small-link" style="margin-left:0">Edit</span></summary>
@@ -72,7 +74,7 @@
             </form>
           </details>
         @endif
-        @if ($call->service_remarks)<h2 style="margin-top:12px">What was done</h2><p class="pre">{{ $call->service_remarks }}</p>@endif
+        @if ($call->service_remarks)<h2 style="margin-top:12px">What was done</h2><p class="pre">{{ Money::text($call->service_remarks) }}</p>@endif
 
         @if ($canEdit && ! $call->closed)
           @include('service._call-photos', ['slot' => 'after', 'old' => $call->glidePhoto('after')])
@@ -80,7 +82,7 @@
             @csrf
             <h3>Close call</h3>
             <p class="muted" style="margin:0">Close it once the issue is fixed. If it needs another visit, add the visit above and leave the call open.</p>
-            <label class="field">What was done<textarea name="service_remarks" rows="3" required>{{ old('service_remarks', $call->service_remarks ?: $call->visits->pluck('work_done')->filter()->implode("\n")) }}</textarea></label>
+            <label class="field">What was done<textarea name="service_remarks" rows="3" required>{{ old('service_remarks', Money::text($call->workText())) }}</textarea></label>
             @if ($call->visits->isEmpty())
               @php $went = old('visited', '1') === '1'; @endphp
               <div class="field">Did someone visit?
@@ -105,7 +107,7 @@
               </div>
             </div>
             <div class="charge field-grid" @if (old('chargeable') !== '1') hidden @endif>
-              <label class="field">Amount to charge (RM)<input type="number" name="amount_to_charge" step="0.01" min="0" inputmode="decimal" value="{{ old('amount_to_charge') }}"></label>
+              <label class="field">Amount to charge (RM)<input type="number" name="amount_to_charge" step="0.01" min="0" inputmode="decimal" value="{{ old('amount_to_charge') }}">@unless ($money)<small class="hint">Goes to accounts. After closing, only people with Accounts access can see it.</small>@endunless</label>
               <label class="field">Remarks to accounts<input name="remarks_to_accounts" value="{{ old('remarks_to_accounts') }}"></label>
             </div>
             <div class="form-actions plain"><button class="btn" type="submit">Close call</button></div>

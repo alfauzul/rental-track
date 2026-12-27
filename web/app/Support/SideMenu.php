@@ -71,7 +71,7 @@ class SideMenu
                 ! $staff || Hr::isBoss($staff) ? self::page('hr.approvals', 'Approvals', null, 'Requests waiting for your decision.', ['hr.approvals']) : null,
                 ! $staff || Hr::seesAdmin($staff) ? self::page('hr.admin', 'HR Admin', null, 'Staff records, monthly summary and HR reports.', ['hr.admin']) : null,
             ]) : null,
-            $can('reports') ? self::page('analysis', 'Analysis', 'chart', 'Machine utilization, rental income and rental rates.', ['analysis', 'rates*']) : null,
+            $can('reports') && $accounts ? self::page('analysis', 'Analysis', 'chart', 'Machine utilization, rental income and rental rates.', ['analysis', 'rates*']) : null,
             ! $staff || Settings::pages($staff) ? self::page('settings', 'Settings', 'settings', 'App settings.', ['settings*']) : null,
             self::page('notifications', 'Notifications', 'bell', 'Your alerts, and which ones you want to get.', ['notifications*']),
             self::page('profile', 'Profile', 'user', 'Your phone, email, photo and password.', ['profile', 'password.*']),

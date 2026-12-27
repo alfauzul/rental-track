@@ -13,8 +13,8 @@
       @forelse ($items as $n)
         <a href="{{ route('notifications.open', $n->id) }}" @class(['notif', 'unread' => ! $n->read_at])>
           <span class="who">
-            <strong>{{ $n->title }}</strong>
-            @if ($n->body)<small class="muted">{{ $n->body }}</small>@endif
+            <strong>{{ \App\Support\Money::text($n->title) }}</strong>
+            @if ($n->body)<small class="muted">{{ \App\Support\Money::text($n->body) }}</small>@endif
             <small class="muted">{{ \Illuminate\Support\Carbon::parse($n->created_at)->diffForHumans() }}</small>
           </span>
           @if (! $n->read_at)<span class="dot" aria-label="Unread"></span>@endif
