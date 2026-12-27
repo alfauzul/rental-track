@@ -10,9 +10,6 @@
     </div>
   </div>
   @if ($search)
-    <form class="search" action="{{ route('soon') }}" role="search">
-      <x-icon name="search" :size="18" color="var(--muted)" />
-      <input type="search" name="q" aria-label="Search" placeholder="Search unit, client or invoice no.">
-    </form>
+    <x-search-box />
   @endif
 </header>

@@ -1159,3 +1159,9 @@ dialog.flash-view { width: min(900px, calc(100vw - 24px)); max-width: none; max-
 [data-theme="dark"] .on-label { color: #8fdba5; }
 .team li:not(.is-online) .on-dot, .team li:not(.is-online) .on-label { display: none; }
 @media (min-width: 1024px) { .side .side-foot + a.side-user { margin-top: -18px; flex: none; } a.side-user { position: sticky; bottom: -20px; z-index: 1; background: var(--side); border-radius: 10px; padding-bottom: 10px; box-shadow: 0 0 0 4px var(--side); } a.side-user:hover { background: var(--side-hover); } }
+
+/* Search bar on Home and the Search page (update-106) */
+.search button { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin: 0 -13px; padding: 0; border: 0; background: none; cursor: pointer; flex: none; }
+.search input { min-width: 0; }
+.search-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-top: 8px; }
+.search-head .link-inline { font-size: 14px; white-space: nowrap; }

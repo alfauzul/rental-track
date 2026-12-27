@@ -31,6 +31,8 @@ Route::middleware('auth')->group(function () {
     Route::post('/password', [LoginController::class, 'updatePassword'])->middleware('throttle:10,1')->name('password.update');
 
     Route::get('/', [HomeController::class, 'home'])->name('home');
+    // The search bar on Home (update-106).
+    Route::get('/search', \App\Http\Controllers\SearchController::class)->name('search');
     // Who is online: every open page asks once a minute (update-102).
     Route::post('/online', \App\Http\Controllers\OnlineController::class)->name('online');
     Route::get('/my-team', [\App\Http\Controllers\OnlineController::class, 'team'])->name('team');
