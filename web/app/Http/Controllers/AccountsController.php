@@ -269,6 +269,8 @@ class AccountsController extends Controller
         abort_if((int) $payment->line_id !== (int) $line->id || $payment->deleted_at, 404);
         $payment->update(['deleted_at' => now(), 'deleted_by' => $request->user()->name]);
         $line->refreshPaid($request->user()->name);
+        Notify::accountsDeleted('Payment', $line, $line->job, (float) $payment->amount, route('accounts.show', $line->id), $request->user(),
+            $line->invoice_no ? 'Invoice '.$line->invoice_no : null);
 
         return redirect()->route('accounts.show', $line->id)->with('status', 'Payment removed.');
     }
@@ -384,6 +386,11 @@ class AccountsController extends Controller
             return back()->with('error', 'This invoice is already issued. Set Invoiced? to No first if it was never sent.');
         }
         $line->update(['deleted_at' => now(), 'deleted_by' => $request->user()->name, 'updated_by' => $request->user()->name]);
+        // The deleted entry has no page any more: the notification opens its rental job, or the list.
+        $job = $line->job && ! $line->job->deleted_at ? $line->job : null;
+        Notify::accountsDeleted($line->credit_for_id ? 'Credit note entry' : 'To invoice entry', $line, $line->job, abs((float) $line->amount_to_invoice),
+            $job ? route('rental.show', $job) : route($line->credit_for_id ? 'credit-notes' : 'accounts'), $request->user(),
+            $line->due_date ? 'due '.$line->due_date->format('j M Y') : null);
 
         if ($line->credit_for_id) {
             return redirect()->route('credit-notes')->with('status', 'Credit note for '.$line->machine_unit_id.' removed: no CN needed.');
@@ -399,8 +406,13 @@ class AccountsController extends Controller
         abort_if($line->deleted_at, 404);
         $by = ['updated_by' => $request->user()->name];
         abort_unless($what === 'cn', 404);
+        [$no, $amount, $had] = [$line->cn_no, (float) $line->cn_amount, $line->cn_issued || $line->cn_no];
         $line->update(['cn_issued' => false, 'cn_no' => null, 'cn_date' => null, 'cn_amount' => null, 'cn_remarks' => null] + $by);
         $line->refreshPaid($request->user()->name);
+
+        if ($had) {
+            Notify::accountsDeleted(trim('Credit note '.$no), $line, $line->job, $amount, route('accounts.show', $line->id), $request->user());
+        }
 
         return redirect()->route('accounts.show', $line->id)->with('status', 'Credit note cleared.');
     }

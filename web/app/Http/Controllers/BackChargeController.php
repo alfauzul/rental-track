@@ -111,6 +111,9 @@ class BackChargeController extends Controller
             return back()->with('error', 'This backcharge is already invoiced. Set Invoiced? to No first if the invoice was never sent.');
         }
         $charge->update(['deleted_at' => now(), 'updated_by' => $request->user()->name, 'updated_at' => now()]);
+        $job = $charge->job && ! $charge->job->deleted_at ? $charge->job : null;
+        Notify::accountsDeleted('Backcharge', $charge, $charge->job, (float) $charge->amount,
+            $job ? route('rental.show', $job) : route('back-charges'), $request->user());
 
         return redirect()->route($charge->job_id ? 'rental.show' : 'back-charges', $charge->job_id ? [$charge->job_id] : [])->with('status', 'Backcharge deleted.');
     }

@@ -4,7 +4,9 @@ namespace App\Support;
 
 use App\Hr\Hr;
 use App\Models\Machine;
+use App\Models\RentalJob;
 use App\Models\Staff;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -21,9 +23,11 @@ class Notify
     /** kind => [group, label on the settings page, module needed to receive it] */
     public const TYPES = [
         'rental_new' => ['Rental job', 'New rental job created', 'rental'],
+        'rental_deleted' => ['Rental job', 'Rental job deleted', 'rental'],
         'mob_done' => ['MOB / DEMOB', 'Machine mobilized', 'move'],
         'demob_done' => ['MOB / DEMOB', 'Machine demobilized', 'move'],
         'accounts' => ['Account status', 'Invoice, credit note or backcharge issued, payment received', 'accounts'],
+        'accounts_deleted' => ['Account status', 'Invoice, credit note, backcharge or payment deleted', 'accounts'],
         'pma_expiring' => ['PMA status', 'PMA expiring (daily countdown from 7 days)', 'service'],
         'pma_renewed' => ['PMA status', 'PMA renewed', 'service'],
         'service_call_new' => ['Service Call', 'Service call created', 'service'],
@@ -34,8 +38,14 @@ class Notify
         'hr_decision' => ['HR', 'My leave, time off or timesheet approved or rejected', 'hr'],
     ];
 
-    /** Kinds that also go to the person who did it, as a confirmation (zul 27 Dec). Emails still leave them out. */
-    public const TELLS_ACTOR = ['accounts'];
+    /**
+     * Kinds that also go to the person who did it, as a confirmation (zul 27 Dec; deletions since update-107).
+     * Emails still leave them out.
+     */
+    public const TELLS_ACTOR = ['accounts', 'accounts_deleted', 'rental_deleted'];
+
+    /** Kinds only people with Accounts access receive: amounts may stay in the text. */
+    private const WITH_AMOUNTS = ['accounts', 'accounts_deleted'];
 
     /** Bell list entries older than this are cleared by the daily run. */
     public const KEEP_DAYS = 60;
@@ -87,7 +97,7 @@ class Notify
      */
     public static function send(string $type, string $title, ?string $body, ?string $url, ?Staff $actor = null, ?string $ref = null): int
     {
-        if ($type !== 'accounts' && $body !== null) {
+        if (! in_array($type, self::WITH_AMOUNTS, true) && $body !== null) {
             $body = Money::mask($body); // Goes to people without Accounts access too.
         }
         try {
@@ -179,6 +189,13 @@ class Notify
     }
 
     // ---- The events -------------------------------------------------------------------------------
+
+    /** An accounts entry was deleted (update-107). $what is e.g. "Backcharge"; $line is any row with machine_unit_id and client_name. */
+    public static function accountsDeleted(string $what, Model $line, ?RentalJob $job, float $amount, string $url, Staff $by, ?string $more = null): void
+    {
+        self::send('accounts_deleted', $what.' for '.($line->machine_unit_id ?: 'a machine').' deleted by '.$by->name,
+            implode(' · ', array_filter([$job?->number(), $line->client_name, 'RM '.number_format($amount, 2), $more])), $url, $by);
+    }
 
     public static function pmaRenewed(Machine $machine, ?Staff $by): void
     {

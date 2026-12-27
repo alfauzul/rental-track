@@ -230,6 +230,10 @@ class RentalController extends Controller
             $job->update(['deleted_at' => now(), 'updated_by' => $by]);
         });
 
+        Notify::send('rental_deleted', 'Rental job '.$job->number().' deleted by '.$by,
+            ($job->machine->unit_id ?? '–').' for '.($job->client->name ?? '–').' · '.RentalJob::day($job->start_date).' to '.RentalJob::day($job->end_date),
+            route('rental'), $request->user());
+
         return redirect()->route('rental', ['tab' => 'upcoming'])->with('status', $job->number().' ('.($job->machine->unit_id ?? '–').') deleted.');
     }
 
@@ -277,6 +281,7 @@ class RentalController extends Controller
             }
         }
 
+        $waiting = self::toInvoice($job);
         $credits = DB::transaction(function () use ($job, $data, $new, $oldStart, $oldEnd, $start, $end, $by) {
             $values = ['start_date' => $start->toDateString(), 'end_date' => $end->toDateString(), 'updated_by' => $by];
             // Planned MOB/DEMOB dates follow when they were on the old date (or now fall outside the rental).
@@ -298,6 +303,7 @@ class RentalController extends Controller
             return $credits;
         });
 
+        self::tellEntriesGone($job, $waiting, 'its '.$data['field'].' date was changed', $request->user());
         $msg = ($data['field'] === 'start' ? 'Start' : 'End').' date changed to '.$new->format('j M Y').'.';
         if ($credits) {
             $msg .= ' '.count($credits).' credit '.(count($credits) === 1 ? 'note' : 'notes')
@@ -442,6 +448,7 @@ class RentalController extends Controller
             $data['site_updated_at'] = null;
         }
 
+        $waiting = $creating ? 0 : self::toInvoice($job);
         try {
             DB::transaction(function () use ($job, $data, $copyOf, $request) {
                 $job->fill($data)->save();
@@ -465,9 +472,28 @@ class RentalController extends Controller
             Notify::send('rental_new', 'New rental job '.$job->number().' created by '.$request->user()->name,
                 ($job->machine->unit_id ?? '–').' for '.($job->client->name ?? '–').' · '.RentalJob::day($job->start_date).' to '.RentalJob::day($job->end_date),
                 route('rental.show', $job), $request->user());
+        } else {
+            self::tellEntriesGone($job, $waiting, $job->status === 'confirmed' ? 'the job was changed' : 'the job was set to '.RentalJob::STATUSES[$job->status], $request->user());
         }
 
         return redirect()->route('rental.show', $job)->with('status', $job->wasRecentlyCreated ? 'Rental job created.' : 'Rental job saved.');
+    }
+
+    /** Entries of the job waiting in To invoice. */
+    private static function toInvoice(RentalJob $job): int
+    {
+        return BillingLine::where('job_id', $job->id)->whereNull('deleted_at')->whereNull('credit_for_id')->where('invoiced', false)->count();
+    }
+
+    /** Changing a job can take its entries out of To invoice (cancelled, tentative, shorter dates): accounts are told (update-107). */
+    private static function tellEntriesGone(RentalJob $job, int $before, string $why, Staff $by): void
+    {
+        $gone = $before - self::toInvoice($job);
+        if ($gone > 0) {
+            $job->loadMissing('machine', 'client');
+            Notify::send('accounts_deleted', ($gone === 1 ? 'To invoice entry' : $gone.' To invoice entries').' for '.($job->machine->unit_id ?? 'a machine').' removed: '.$why.' by '.$by->name,
+                $job->number().' · '.($job->client->name ?? '–'), route('rental.show', $job), $by);
+        }
     }
 
     public const SWAP_WARNING = 'This action will end the rental of the current machine until today, and set a new rental for the '

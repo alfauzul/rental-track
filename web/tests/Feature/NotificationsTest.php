@@ -2,8 +2,11 @@
 
 namespace Tests\Feature;
 
+use App\Models\BackCharge;
+use App\Models\BillingLine;
 use App\Models\Machine;
 use App\Models\Movement;
+use App\Models\Payment;
 use App\Models\RentalJob;
 use App\Models\Staff;
 use App\Support\Notify;
@@ -181,6 +184,88 @@ class NotificationsTest extends TestCase
             'pma_no' => 'PMA-9', 'pma_expiry' => today()->addYear()->toDateString()])->assertRedirect();
         $this->assertSame(['PMA for '.$m->unit_id.' renewed'], $this->titles($svc));
         $this->assertSame([], $this->titles($admin));
+    }
+
+    /** zul 28 Dec (update-107): everyone sees when an invoice entry or a rental job is deleted, and by whom. */
+    public function test_deleting_invoices_and_jobs_is_told(): void
+    {
+        [$sales, $acc, $log] = [$this->person('sales'), $this->person('accounts'), $this->person('logistics')];
+        $input = fn (Machine $m, int $from) => ['client_name' => 'NOTIFY TEST SDN BHD', 'machine_id' => $m->id, 'status' => 'confirmed',
+            'start_date' => today()->addDays($from)->toDateString(), 'end_date' => today()->addDays($from + 2)->toDateString(), 'rental_type' => 'daily', 'rate' => '240'];
+        $all = fn (Staff $s) => DB::table('user_notifications')->where('staff_id', $s->id)->orderBy('id')->get();
+        $clear = fn () => DB::table('user_notifications')->delete();
+
+        // An entry in To invoice: people with Accounts access are told, the person who did it too, logistics not.
+        $m = $this->machine();
+        $this->actingAs($sales)->post('/rental', $input($m, 0))->assertRedirect();
+        $job = RentalJob::latest('id')->first();
+        $line = BillingLine::where('job_id', $job->id)->firstOrFail();
+        $clear();
+        $this->actingAs($acc)->delete("/accounts/{$line->id}")->assertRedirect();
+        foreach ([$sales, $acc] as $s) {
+            $n = $all($s)->sole();
+            $this->assertSame('To invoice entry for '.$m->unit_id.' deleted by '.$acc->name, $n->title);
+            $this->assertSame($job->number().' · NOTIFY TEST SDN BHD · RM 720.00 · due '.today()->format('j M Y'), $n->body);
+            $this->actingAs($s)->get("/notifications/{$n->id}/open")->assertRedirect(route('rental.show', $job));
+        }
+        $this->assertSame([], $this->titles($log));
+
+        // Payment, credit note and backcharge.
+        $inv = BillingLine::create(['job_id' => $job->id, 'machine_unit_id' => $m->unit_id, 'client_name' => 'NOTIFY TEST SDN BHD', 'due_date' => today(), 'manual' => true,
+            'amount_to_invoice' => 500, 'invoiced' => true, 'invoice_no' => 'TIV-107', 'invoiced_amount' => 500, 'invoice_date' => today(), 'cn_issued' => true, 'cn_no' => 'CN-107', 'cn_date' => today(), 'cn_amount' => 50]);
+        $pay = Payment::create(['line_id' => $inv->id, 'payment_date' => today(), 'amount' => 100, 'created_by' => 'x', 'created_at' => now()]);
+        $bc = BackCharge::create(['job_id' => $job->id, 'machine_unit_id' => $m->unit_id, 'client_name' => 'NOTIFY TEST SDN BHD', 'amount' => 80, 'issued' => false, 'created_at' => now()]);
+        $clear();
+        $this->actingAs($acc)->delete("/accounts/{$inv->id}/payments/{$pay->id}")->assertRedirect();
+        $this->actingAs($acc)->post("/accounts/{$inv->id}/clear/cn")->assertRedirect();
+        $this->actingAs($acc)->post("/accounts/{$inv->id}/clear/cn")->assertRedirect(); // nothing left to clear
+        $this->actingAs($this->person('admin', ['notify_enabled' => false]))->delete("/back-charges/{$bc->id}")->assertRedirect();
+        $got = $all($acc);
+        $this->assertCount(3, $got);
+        $this->assertStringStartsWith('Payment for '.$m->unit_id.' deleted by ', $got[0]->title);
+        $this->assertStringEndsWith('RM 100.00 · Invoice TIV-107', $got[0]->body);
+        $this->assertStringStartsWith('Credit note CN-107 for ', $got[1]->title);
+        $this->assertStringStartsWith('Backcharge for ', $got[2]->title);
+        // An issued invoice can't be deleted, so nobody is told.
+        $clear();
+        $this->actingAs($acc)->delete("/accounts/{$inv->id}")->assertSessionHas('error');
+        $this->assertSame([], $this->titles($acc));
+
+        // A job: everyone with Rental access, the sales PIC who deleted it included.
+        $m2 = $this->machine();
+        $this->actingAs($sales)->post('/rental', $input($m2, 5));
+        $job2 = RentalJob::latest('id')->first();
+        $clear();
+        $this->actingAs($log)->delete("/rental/{$job2->id}"); // not its sales PIC: refused
+        $this->assertSame([], $this->titles($acc));
+        $this->actingAs($sales)->delete("/rental/{$job2->id}")->assertRedirect('/rental?tab=upcoming');
+        foreach ([$sales, $acc, $log] as $s) {
+            $this->assertSame(['Rental job '.$job2->number().' deleted by '.$sales->name], $this->titles($s));
+        }
+        $this->assertStringStartsWith($m2->unit_id.' for NOTIFY TEST SDN BHD · ', $all($log)->sole()->body);
+        $this->actingAs($log)->get('/notifications/settings')->assertSee('Rental job deleted')->assertDontSee('payment deleted');
+    }
+
+    /** Entries that leave To invoice because the job changed are told to accounts as well. */
+    public function test_entries_removed_by_a_job_change_are_told(): void
+    {
+        [$sales, $acc] = [$this->person('sales'), $this->person('accounts')];
+        $m = $this->machine();
+        $input = ['client_name' => 'NOTIFY TEST SDN BHD', 'machine_id' => $m->id, 'status' => 'confirmed', 'start_date' => today()->toDateString(),
+            'end_date' => today()->addDays(4)->toDateString(), 'rental_type' => 'daily', 'rate' => '240'];
+        $this->actingAs($sales)->post('/rental', $input);
+        $job = RentalJob::latest('id')->first();
+        DB::table('user_notifications')->delete();
+        $this->actingAs($sales)->put("/rental/{$job->id}", ['rate' => '250'] + $input)->assertRedirect()->assertSessionHasNoErrors();
+        $this->actingAs($sales)->post("/rental/{$job->id}/dates", ['field' => 'end', 'date' => today()->addDays(6)->toDateString()])->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertSame([], $this->titles($acc), 'amount changed, nothing removed');
+        $this->actingAs($sales)->post("/rental/{$job->id}/dates", ['field' => 'start', 'date' => today()->addDays(2)->toDateString()])->assertSessionHasNoErrors();
+        $this->assertSame(['To invoice entry for '.$m->unit_id.' removed: its start date was changed by '.$sales->name], $this->titles($acc));
+
+        $this->actingAs($sales)->post("/rental/{$job->id}/dates", ['field' => 'start', 'date' => today()->toDateString()])->assertSessionHasNoErrors();
+        DB::table('user_notifications')->delete();
+        $this->actingAs($sales)->put("/rental/{$job->id}", ['status' => 'cancelled'] + $input)->assertSessionHasNoErrors();
+        $this->assertSame(['To invoice entry for '.$m->unit_id.' removed: the job was set to Cancelled by '.$sales->name], $this->titles($acc));
     }
 
     public function test_settings_choices_devices_and_test(): void
