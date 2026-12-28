@@ -18,8 +18,10 @@ use Illuminate\Support\Facades\DB;
  *   (Rental Rate page): a full calendar month earns the monthly rate, part of a month earns rate x days / days in month.
  * - Firmed income = confirmed jobs, priced by the billing rules; each billing period's amount is spread evenly
  *   over its days and only the days inside the range count.
- *   Transport charges are added once, when the job starts in the range.
+ *   Rental only: transport charges are left out (zul 28 Dec, update-109).
+ * - Transport income = transport charges of confirmed jobs, counted once, when the job starts in the range.
  * - Invoiced income = issued invoices dated in the range, net of credit notes (matches the Glide figure).
+ *   Accounts record the rental amount there, so it has no transport in it either.
  */
 class Analysis
 {
@@ -230,13 +232,9 @@ class Analysis
                 $name = $j->client->name ?? 'Unknown client';
                 $clients[$name] = ($clients[$name] ?? 0) + $v;
             }
-            // Transport charge: counted once, in the month the job starts.
+            // Transport charge: counted once, when the job starts, and kept apart from the rental income.
             if ((float) $j->transport_charge && CarbonImmutable::parse($j->start_date)->betweenIncluded($from, $to)) {
-                $tc = (float) $j->transport_charge;
-                $transport[$own] += $tc;
-                $trend[CarbonImmutable::parse($j->start_date)->format('Y-m')]['firmed'] += $tc;
-                $name = $j->client->name ?? 'Unknown client';
-                $clients[$name] = ($clients[$name] ?? 0) + $tc;
+                $transport[$own] += (float) $j->transport_charge;
             }
             // Rate achieved: the same job priced at the End User rate for its rental type.
             $list = $endUser[self::modelKey($modelById[$j->machine_id] ?? null)]['end_user_by_type'][$j->rental_type] ?? 0;
@@ -294,9 +292,9 @@ class Analysis
             'avg_on_rent' => $days ? $rented / $days : 0, 'units' => count($rows),
             'idle' => count(array_filter($rows, fn ($r) => $r['available'] && ! $r['rented'])),
             'potential' => $potential,
-            'firmed' => ['own_fleet' => $firmed['own_fleet'] + $transport['own_fleet'], 'cross_rent' => $firmed['cross_rent'] + $transport['cross_rent']],
-            'rental' => array_sum($firmed), 'transport' => array_sum($transport),
-            'firmed_total' => array_sum($firmed) + array_sum($transport), 'counted_firmed' => $countedFirmed,
+            'firmed' => $firmed, 'firmed_total' => array_sum($firmed),
+            'transport' => $transport, 'transport_total' => array_sum($transport),
+            'counted_firmed' => $countedFirmed,
             'dollar' => $potential ? $countedFirmed / $potential : null,
             'realisation' => $listValue ? $ownFirmedForList / $listValue : null,
             'invoiced' => $invoiced, 'invoiced_total' => array_sum($invoiced),

@@ -49,7 +49,7 @@
         <div class="an-kpi">
           <span>Total income: firmed jobs</span>
           <strong>{{ $rm($a['firmed_total']) }}</strong>
-          <small>{{ $rm($a['firmed']['own_fleet']) }} own fleet + {{ $rm($a['firmed']['cross_rent']) }} cross rent · includes {{ $rm($a['transport']) }} transport</small>
+          <small>{{ $rm($a['firmed']['own_fleet']) }} own fleet + {{ $rm($a['firmed']['cross_rent']) }} cross rent · rental only, no transport</small>
         </div>
         <div class="an-kpi">
           <span>Total income: invoiced</span>
@@ -75,6 +75,21 @@
 
     <section class="panel" aria-label="More figures">
       <h2>More for management</h2>
+      {{-- 11 figures, every row full: 6 + 5 on a wide screen, 4 + 4 + 3 on a smaller one, 2 per row on a phone. --}}
+      <style>
+        .an-more { grid-template-columns: 1fr 1fr; }
+        .an-more > :last-child { grid-column: 1 / -1; }
+        @media (min-width: 700px) {
+          .an-more { grid-template-columns: repeat(12, minmax(0, 1fr)); }
+          .an-more > * { grid-column: span 3; }
+          .an-more > :nth-child(n+9) { grid-column: span 4; }
+        }
+        @media (min-width: 1280px) {
+          .an-more { grid-template-columns: repeat(30, minmax(0, 1fr)); }
+          .an-more > * { grid-column: span 5; }
+          .an-more > :nth-child(n+7) { grid-column: span 6; }
+        }
+      </style>
       <div class="stat-row an-more">
         <div class="panel stat flat"><small>Average machines on rent</small><strong>{{ number_format($a['avg_on_rent'], 1) }} <small>of {{ $a['units'] }}</small></strong><small>per day in the range</small></div>
         <div class="panel stat flat"><small>Idle machines</small><strong>{{ $a['idle'] }}</strong><small>not rented at all in the range</small></div>
@@ -86,6 +101,7 @@
         <div class="panel stat flat"><small>Credit notes issued</small><strong>{{ $rm($a['credit_notes']) }}</strong><small>CN date in range</small></div>
         <div class="panel stat flat"><small>Owed by clients today</small><strong>{{ $rm($a['receivable']) }}</strong><small>{{ $rm($a['overdue']) }} past the payment term</small></div>
         <div class="panel stat flat"><small>Clients with firmed jobs</small><strong>{{ $a['client_count'] }}</strong><small>in the range</small></div>
+        <div class="panel stat flat"><small>Transport income</small><strong>{{ $rm($a['transport_total']) }}</strong><small>firmed jobs starting in the range</small></div>
       </div>
     </section>
 
@@ -210,7 +226,7 @@
         </script>
       </section>
       <section class="panel" aria-label="Top clients">
-        <h2>Top 10 clients <small class="muted">firmed income, own fleet and cross rent</small></h2>
+        <h2>Top 10 clients <small class="muted">firmed rental, own fleet and cross rent</small></h2>
         <div class="table-wrap flat">
           <table class="jobs">
             <thead><tr><th>Client</th><th class="num">Firmed (RM)</th><th class="num">Share</th></tr></thead>
@@ -231,9 +247,10 @@
       <ul class="plain-list">
         <li><b>Counted machines:</b> own fleet, Active, and ticked "count in own fleet totals" on the machine's Fleet page. A machine that joined during the range counts from its "Owned since" date.</li>
         <li><b>Potential income:</b> each counted machine rented every available day at its model's End User monthly rate on <a href="{{ route('rates') }}">Rental Rate</a> (a full month earns the monthly rate, part of a month pro rata).</li>
-        <li><b>Firmed income:</b> confirmed jobs priced by the billing rules (own fleet and cross rent); each billing period is spread over its days and only days inside the range count. A job's transport charge is added when the job starts in the range. Tentative and cancelled jobs are left out.</li>
-        <li><b>Invoiced income:</b> issued invoices with an invoice date in the range, less their credit notes.</li>
-        <li><b>Dollar utilization</b> and <b>Rate achieved</b> use rental only (no transport) of the counted machines.</li>
+        <li><b>Firmed income:</b> confirmed jobs priced by the billing rules (own fleet and cross rent); each billing period is spread over its days and only days inside the range count. Transport is not included. Tentative and cancelled jobs are left out.</li>
+        <li><b>Transport income:</b> the transport charges of confirmed jobs that start in the range (own fleet and cross rent). It is shown on its own and is not part of any other figure here.</li>
+        <li><b>Invoiced income:</b> issued invoices with an invoice date in the range, less their credit notes. It can be higher than firmed income (over 100%) when invoices in the range are for rentals before it.</li>
+        <li><b>Dollar utilization</b> and <b>Rate achieved</b> use the rental of own fleet machines only.</li>
         @if ($excluded->isNotEmpty())<li><b>Left out ({{ $excluded->count() }}):</b> {{ $excluded->implode(', ') }}. Cross rent machines are never counted for utilization.</li>@endif
         @if ($a['no_rate'])<li class="due-text"><b>No End User rate ({{ count($a['no_rate']) }}):</b> {{ collect($a['no_rate'])->map(fn ($r) => $r['unit'].' ('.($r['model'] ?: 'no model').')')->implode(', ') }}. Their potential is RM 0 until the model is added on <a href="{{ route('rates') }}">Rental Rate</a>.</li>@endif
       </ul>

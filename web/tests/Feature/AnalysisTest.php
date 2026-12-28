@@ -47,7 +47,11 @@ class AnalysisTest extends TestCase
         $this->assertSame(2, $r['units']);
         $this->assertEqualsWithDelta(0.5, $r['utilization'], 0.0001);
         $this->assertEqualsWithDelta(6000, $r['potential'], 0.01);
-        $this->assertEqualsWithDelta(3200, $r['firmed_total'], 0.01); // rent + transport
+        // Rent only; transport is a figure of its own (zul 28 Dec, update-109).
+        $this->assertEqualsWithDelta(3000, $r['firmed_total'], 0.01);
+        $this->assertEqualsWithDelta(3000, $r['trend']['2031-06']['firmed'], 0.01);
+        $this->assertEqualsWithDelta(3000, $r['clients']['Analysis client'], 0.01);
+        $this->assertEqualsWithDelta(200, $r['transport_total'], 0.01);
         $this->assertEqualsWithDelta(0.5, $r['dollar'], 0.0001);
         $this->assertEqualsWithDelta(1.0, $r['realisation'], 0.0001);
         $this->assertSame(1, $r['idle']);
@@ -56,6 +60,7 @@ class AnalysisTest extends TestCase
         $h = Analysis::build(CarbonImmutable::parse('2031-06-16'), CarbonImmutable::parse('2031-06-30'));
         $this->assertEqualsWithDelta(3000, $h['potential'], 0.01);
         $this->assertEqualsWithDelta(1500, $h['counted_firmed'], 0.01);
+        $this->assertEqualsWithDelta(0, $h['transport_total'], 0.01); // the job started before the range
     }
 
     public function test_utilization_table_by_model_or_category(): void
