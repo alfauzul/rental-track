@@ -7,9 +7,12 @@ use App\Billing\MonthlySummary;
 use App\Hr\Hr;
 use App\Models\Staff;
 use App\Support\Access;
+use App\Support\Availability;
 use App\Support\EmailNotices;
+use App\Support\ReadyRules;
 use App\Support\Settings;
 use App\Support\SideMenu;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -94,6 +97,37 @@ class SettingsController extends Controller
         abort_unless(Hr::isAdmin($request->user()), 403);
 
         return view('settings.hr', ['page' => $page]);
+    }
+
+    /** What keeps a machine from being Rental ready, and the periods (update-112), with the machines each rule holds now. */
+    public function service()
+    {
+        $today = CarbonImmutable::today();
+
+        return view('settings.service', [
+            'held' => Availability::check($today, $today, null, null, 'own_fleet')->whereNotNull('block')->groupBy('block'),
+        ]);
+    }
+
+    public function saveService(Request $request)
+    {
+        $data = $request->validate([
+            'pdi_days' => ['nullable', 'integer', 'min:1', 'max:'.ReadyRules::MAX_PDI_DAYS],
+            'pm_months' => [Rule::requiredIf(ReadyRules::pmMonthsAdjustable()), 'integer', 'min:1', 'max:'.ReadyRules::MAX_PM_MONTHS],
+        ], [
+            'pdi_days.*' => 'PDI: enter 1 to '.ReadyRules::MAX_PDI_DAYS.' days, or leave it empty if a PDI does not expire.',
+            'pm_months.*' => 'PM: enter 1 to '.ReadyRules::MAX_PM_MONTHS.' months.',
+        ]);
+        $on = [];
+        foreach (ReadyRules::RULES as $rule => $_) {
+            $on[$rule] = $request->boolean("on.$rule");
+        }
+        $changes = ReadyRules::save($on, isset($data['pdi_days']) ? (int) $data['pdi_days'] : null, isset($data['pm_months']) ? (int) $data['pm_months'] : null, $request->user()->name);
+        if ($changes) {
+            Hr::audit((int) $request->user()->id, 'ready_rules', 'settings', null, implode(', ', $changes));
+        }
+
+        return redirect()->route('settings.service')->with('status', $changes ? 'Saved. '.implode('. ', $changes).'.' : 'Nothing was changed.');
     }
 
     /** Email notifications (update-84): every email the app sends, on or off, and who gets it. */

@@ -1,5 +1,9 @@
 @extends('layouts.app', ['title' => 'Service reports'])
-@php use App\Models\InspectionReport; @endphp
+@php
+  use App\Models\InspectionReport;
+  use App\Support\ReadyRules;
+  $pdiDays = ReadyRules::pdiDays() ? ReadyRules::count(ReadyRules::pdiDays(), 'day') : null;
+@endphp
 
 @section('content')
   @php $tabs = ['all' => 'All', 'pm' => 'Preventive Maintenance', 'receiving' => 'Receiving Inspection', 'pdi' => 'Pre-Delivery Inspection', 'others' => 'Others']; @endphp
@@ -38,12 +42,13 @@
       <div class="panel wait-panel fold open" id="wait-panel" data-kind="{{ $kind }}">
         <button type="button" class="fold-head" aria-expanded="true" aria-controls="wait-body"><h2>{{ $kind === 'receiving' ? 'Waiting for receiving inspection' : 'Waiting for pre-delivery inspection' }} <small class="muted">{{ $waiting[$kind]->count() }}</small></h2><span class="chev" aria-hidden="true"></span></button>
         <div class="fold-body" id="wait-body">
-        <p class="muted" style="margin:0">{{ $kind === 'receiving' ? 'Demobbed machines. Once the RI is completed they move to Pre-Delivery Inspection.' : 'Machines become Rental ready once the PDI is completed (and no PM is overdue). A PDI older than 7 days has to be done again.' }}</p>
+        <p class="muted" style="margin:0">{{ $kind === 'receiving' ? 'Demobbed machines. '.(ReadyRules::on('pdi') ? 'Once the RI is completed they move to Pre-Delivery Inspection.' : 'They become Rental ready once the RI is completed'.(ReadyRules::on('pm') ? ' (and no PM is overdue)' : '').'.')
+          : 'Machines become Rental ready once the PDI is completed'.(ReadyRules::on('pm') ? ' (and no PM is overdue)' : '').'.'.($pdiDays ? ' A PDI older than '.$pdiDays.' has to be done again.' : '') }}</p>
         <ul class="wait-list">
           @foreach ($waiting[$kind] as $w)
             <li>
               <a href="{{ route('fleet.show', $w->machine->id) }}"><strong>{{ $w->machine->unit_id }}</strong><small>{{ $w->machine->model }}</small></a>
-              <span class="muted wait-why">{{ match ($w->stage) { 'ri' => 'Demobbed '.($w->since?->format('j M Y') ?? ''), 'pdi_old' => 'Last PDI over 7 days old', default => $w->since ? 'Since '.$w->since->format('j M Y') : 'No recent PDI' } }}</span>
+              <span class="muted wait-why">{{ match ($w->stage) { 'ri' => 'Demobbed '.($w->since?->format('j M Y') ?? ''), 'pdi_old' => 'Last PDI over '.$pdiDays.' old', default => $w->since ? 'Since '.$w->since->format('j M Y') : 'No recent PDI' } }}</span>
               @can('module', ['service', 'edit'])
                 @if ($w->draft)<a class="btn ghost small" href="{{ route('service.reports.edit', $w->draft) }}">Resume {{ $w->draft->report_no }}</a>
                 @else<a class="btn small" href="{{ route('service.reports.create', ['kind' => $kind, 'machine' => $w->machine->id]) }}">Start {{ $kind === 'receiving' ? 'RI' : 'PDI' }}</a>@endif

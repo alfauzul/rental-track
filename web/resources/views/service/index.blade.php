@@ -14,7 +14,7 @@
     <div class="section">
       <div class="panel wait-panel">
         <h2>Waiting for inspection</h2>
-        <p class="muted" style="margin:0">After DEMOB a machine is In service until its receiving inspection and pre-delivery inspection are completed.</p>
+        <p class="muted" style="margin:0">After DEMOB a machine is In service until its {{ implode(' and ', array_keys(array_filter(['receiving inspection' => \App\Support\ReadyRules::on('ri'), 'pre-delivery inspection' => \App\Support\ReadyRules::on('pdi')]))) }} {{ \App\Support\ReadyRules::on('ri') && \App\Support\ReadyRules::on('pdi') ? 'are' : 'is' }} completed.</p>
         <div class="wait-links">
           <a class="btn ghost" href="{{ route('service.reports', ['kind' => 'receiving']) }}">Receiving inspection <b>{{ $waiting['receiving']->count() }}</b></a>
           <a class="btn ghost" href="{{ route('service.reports', ['kind' => 'pdi']) }}">Pre-delivery inspection <b>{{ $waiting['pdi']->count() }}</b></a>

@@ -570,14 +570,15 @@ CREATE TABLE audit_log (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ---------------------------------------------------------------- views
--- Next service due (own fleet only): 3 months after the last quarterly PM; hours run since that PM.
+-- Next service due (own fleet only): the last quarterly PM + the months set in Settings > Service (3 at first); hours run since that PM.
+INSERT INTO app_settings (name, value, updated_by) VALUES ('pm_months', '3', 'schema');
 CREATE VIEW machine_service_due AS
 SELECT m.id AS machine_id, m.unit_id,
   lp.report_no AS last_pm_report,
   DATE(lp.report_date) AS last_pm_date,
-  DATE(DATE_ADD(lp.report_date, INTERVAL 3 MONTH)) AS next_pm_due,
+  DATE(DATE_ADD(lp.report_date, INTERVAL pm.months MONTH)) AS next_pm_due,
   m.current_hourmeter - lp.hourmeter AS hours_since_pm,
-  (DATE(DATE_ADD(lp.report_date, INTERVAL 3 MONTH)) < CURRENT_DATE) AS overdue,
+  (DATE(DATE_ADD(lp.report_date, INTERVAL pm.months MONTH)) < CURRENT_DATE) AS overdue,
   EXISTS (SELECT 1 FROM rental_jobs j WHERE j.machine_id = m.id AND j.deleted_at IS NULL
           AND j.status = 'confirmed' AND CURRENT_DATE BETWEEN j.start_date AND j.end_date) AS on_rent
 FROM machines m
@@ -588,6 +589,7 @@ LEFT JOIN (
     WHERE r.deleted_at IS NULL AND r.status = 'completed' AND r.inspection_type REGEXP 'quarterly|semi-annually|annually'
   ) x WHERE rn = 1
 ) lp ON lp.machine_id = m.id
+CROSS JOIN (SELECT COALESCE(NULLIF(MAX(CAST(value AS UNSIGNED)), 0), 3) AS months FROM app_settings WHERE name = 'pm_months') pm
 WHERE m.ownership = 'own_fleet';  -- cross rent machines: no PM monitoring (update-48)
 
 -- Fleet status for the Home cards.

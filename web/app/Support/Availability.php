@@ -6,12 +6,12 @@ use App\Models\Machine;
 use App\Models\RentalJob;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\DB;
 
 /**
  * Which machines can take a new rental for a period: rental ready first, then in service
  * (open workshop task, or between DEMOB and a fresh PDI: see Readiness), then on rental (booked on a confirmed job in the period),
  * each with the bookings that block it and the day it is free again.
+ * Which of these hold a machine back is set in Settings > Service (ReadyRules).
  * A machine whose rental ended without a DEMOB done is still On rental today (RentalJob::awaitingDemob).
  */
 class Availability
@@ -42,7 +42,7 @@ class Availability
         return Machine::rentable()->whereNotNull('category')->distinct()->pluck('category')->sortBy(fn ($c) => Machine::categoryOrder($c))->values();
     }
 
-    /** @return Collection<int, object{machine: Machine, state: string, jobs: Collection, freeFrom: ?CarbonImmutable, note: ?string, late: ?RentalJob}> */
+    /** @return Collection<int, object{machine: Machine, state: string, jobs: Collection, freeFrom: ?CarbonImmutable, note: ?string, late: ?RentalJob, block: ?string}> */
     public static function check(CarbonImmutable $start, CarbonImmutable $end, ?string $model, ?string $unit = null, ?string $owner = null, ?string $category = null): Collection
     {
         $machines = Machine::rentable()->with('serviceDue')
@@ -56,8 +56,7 @@ class Availability
         $jobs = RentalJob::live()->with('client')->where('status', 'confirmed')->whereIn('machine_id', $ids)
             ->where('start_date', '<=', $end->toDateString())->where('end_date', '>=', $start->toDateString())
             ->orderBy('start_date')->get()->groupBy('machine_id');
-        $openService = DB::table('service_tasks')->whereIn('machine_id', $ids)->whereNull('deleted_at')->where('done', false)
-            ->pluck('machine_id')->flip();
+        $openWork = Readiness::openWork();
         // DEMOB -> RI -> PDI -> ready (zul 20 Dec): machines between those steps are In service (still bookable).
         $stages = Readiness::stages($ids);
         // A machine on rent today but back before the new start date is still ready for the period; say so.
@@ -70,30 +69,35 @@ class Availability
             ->where('start_date', '>', $end->toDateString())->orderBy('start_date')->get()->unique('machine_id')->keyBy('machine_id');
         $order = array_flip(array_keys(self::STATES));
         $late = RentalJob::awaitingDemob()->with('client')->whereIn('machine_id', $ids)->orderBy('end_date')->get()->keyBy('machine_id');
+        $lateHolds = ReadyRules::on('demob');
         $fromToday = $start->lte(CarbonImmutable::today());
 
-        return $machines->map(function (Machine $m) use ($jobs, $openService, $onRentNow, $next, $stages, $late, $fromToday) {
+        return $machines->map(function (Machine $m) use ($jobs, $openWork, $onRentNow, $next, $stages, $late, $lateHolds, $fromToday) {
             $booked = $jobs->get($m->id, collect());
             $out = $late->get($m->id);
             $due = $m->serviceDue;
             $note = null;
+            $block = null; // the ReadyRules rule that holds it back
             $lateNote = $out ? 'Rental ended '.$out->end_date->format('j M Y').', DEMOB not done' : null;
             if ($booked->isNotEmpty()) {
                 $state = 'rented';
                 $note = $lateNote;
-            } elseif ($out && $fromToday) {
+            } elseif ($out && $fromToday && $lateHolds) {
                 // Still out: On rental until the DEMOB is marked done.
                 $state = 'rented';
+                $block = 'demob';
                 $note = $lateNote;
-            } elseif ($openService->has($m->id)) {
+            } elseif ($work = $openWork[$m->id] ?? null) {
                 $state = 'service';
-                $note = 'Open workshop task';
+                [$block, $note] = $work;
             } elseif (($stage = $stages[$m->id] ?? null) && $stage->stage !== 'pm') {
                 $state = 'service';
+                $block = $stage->stage === 'pdi_old' ? 'pdi' : $stage->stage;
                 $note = $stage->note;
             } elseif ($stage) {
                 // Inspections done, PM overdue: the PM note below says since when.
                 $state = 'service';
+                $block = 'pm';
             } else {
                 $state = 'ready';
                 $notes = array_filter([$lateNote]);
@@ -114,8 +118,8 @@ class Availability
             }
             $freeFrom = $booked->isNotEmpty() ? CarbonImmutable::parse($booked->max('end_date'))->addDay() : null;
 
-            return (object) ['machine' => $m, 'state' => $state, 'jobs' => $out && $fromToday ? $booked->concat([$out])->unique('id')->values() : $booked,
-                'freeFrom' => $freeFrom, 'note' => $note, 'late' => $out];
+            return (object) ['machine' => $m, 'state' => $state, 'jobs' => $out && $fromToday && $lateHolds ? $booked->concat([$out])->unique('id')->values() : $booked,
+                'freeFrom' => $freeFrom, 'note' => $note, 'late' => $out, 'block' => $block];
         })->sortBy(fn ($r) => [$order[$r->state], $r->machine->unit_id])->values();
     }
 }

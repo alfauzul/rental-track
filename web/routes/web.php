@@ -268,6 +268,8 @@ Route::middleware('auth')->group(function () {
         Route::post('/settings/home-cards', [\App\Http\Controllers\HomeCardController::class, 'store'])->name('settings.cards.store');
         Route::post('/settings/home-cards/{id}/move', [\App\Http\Controllers\HomeCardController::class, 'move'])->name('settings.cards.move');
         Route::delete('/settings/home-cards/{id}', [\App\Http\Controllers\HomeCardController::class, 'destroy'])->name('settings.cards.destroy');
+        Route::get('/settings/service', [SettingsController::class, 'service'])->name('settings.service');
+        Route::post('/settings/service', [SettingsController::class, 'saveService'])->name('settings.service.update');
         Route::redirect('/settings/accounts', '/settings/emails'); // its place before update-84
         Route::get('/settings/emails', [SettingsController::class, 'emails'])->name('settings.emails');
         Route::post('/settings/emails', [SettingsController::class, 'saveEmails'])->name('settings.emails.update');

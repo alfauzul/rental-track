@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Models\ServiceCall;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 
@@ -13,17 +14,16 @@ use Illuminate\Support\Facades\DB;
  *   PDI completed         -> Rental ready, unless a PM is overdue (then In service until the PM is done)
  *   PDI older than 7 days -> In service again, waiting for a new PDI
  *
+ * Each step can be switched off, and the 7 days changed, in Settings > Service (ReadyRules).
  * A machine whose last done movement is a MOB is out on site, so none of this applies until it comes back.
- * A machine never demobbed in the app (e.g. new to the fleet) only needs a PDI from the last 7 days.
+ * A machine never demobbed in the app (e.g. new to the fleet) only needs a PDI that is still valid.
  */
 class Readiness
 {
-    public const PDI_VALID_DAYS = 7;
-
     public const STAGES = [
         'ri' => 'Waiting for receiving inspection',
         'pdi' => 'Waiting for pre-delivery inspection',
-        'pdi_old' => 'PDI older than 7 days, waiting for a new PDI',
+        'pdi_old' => 'PDI older than %s, waiting for a new PDI',
         'pm' => 'Waiting for scheduled maintenance (PM overdue)',
     ];
 
@@ -54,6 +54,8 @@ class Readiness
         $pdi = $lastReport('pdi');
         $overdue = DB::table('machine_service_due')->whereIn('machine_id', $own)->where('overdue', 1)->pluck('machine_id')->flip();
 
+        [$needRi, $needPdi, $needPm] = [ReadyRules::on('ri'), ReadyRules::on('pdi'), ReadyRules::on('pm')];
+        $validDays = ReadyRules::pdiDays();
         $day = fn ($v) => $v ? CarbonImmutable::parse($v)->startOfDay() : null;
         $today = CarbonImmutable::today();
         $out = [];
@@ -66,23 +68,23 @@ class Readiness
             }
             $r = $day($ri[$id] ?? null);
             $p = $day($pdi[$id] ?? null);
-            if ($d && (! $r || $r->lt($d))) {
+            if ($needRi && $d && (! $r || $r->lt($d))) {
                 $out[$id] = self::stage('ri', $d);
 
                 continue;
             }
-            $from = $d ? $d->max($r) : null;
-            if (! $p || ($from && $p->lt($from))) {
+            $from = $d && $needRi ? $d->max($r) : $d;
+            if ($needPdi && (! $p || ($from && $p->lt($from)))) {
                 $out[$id] = self::stage('pdi', $from);
 
                 continue;
             }
-            if ($p->diffInDays($today) > self::PDI_VALID_DAYS) {
-                $out[$id] = self::stage('pdi_old', $p->addDays(self::PDI_VALID_DAYS + 1));
+            if ($needPdi && $validDays && $p->diffInDays($today) > $validDays) {
+                $out[$id] = self::stage('pdi_old', $p->addDays($validDays + 1));
 
                 continue;
             }
-            if ($overdue->has($id)) {
+            if ($needPm && $overdue->has($id)) {
                 $out[$id] = self::stage('pm', null);
             }
         }
@@ -96,8 +98,24 @@ class Readiness
         return self::stages([$machineId])[$machineId] ?? null;
     }
 
+    /**
+     * Open work that keeps a machine In service, own fleet or cross rent.
+     *
+     * @return array<int, array{0: string, 1: string}> machine id => [rule, note]
+     */
+    public static function openWork(): array
+    {
+        $calls = ReadyRules::on('call')
+            ? ServiceCall::live()->open()->whereNotNull('machine_id')->pluck('machine_id')->mapWithKeys(fn ($id) => [$id => ['call', 'Open service call']])->all() : [];
+        $tasks = ReadyRules::on('task')
+            ? DB::table('service_tasks')->whereNull('deleted_at')->where('done', false)->whereNotNull('machine_id')->pluck('machine_id')
+                ->mapWithKeys(fn ($id) => [$id => ['task', 'Open workshop task']])->all() : [];
+
+        return $tasks + $calls;
+    }
+
     private static function stage(string $stage, ?CarbonImmutable $since): object
     {
-        return (object) ['stage' => $stage, 'note' => self::STAGES[$stage], 'since' => $since];
+        return (object) ['stage' => $stage, 'note' => sprintf(self::STAGES[$stage], ReadyRules::count(ReadyRules::pdiDays() ?? 0, 'day')), 'since' => $since];
     }
 }

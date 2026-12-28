@@ -1,7 +1,7 @@
 @extends('layouts.app', ['title' => 'New workshop task'])
 
 @section('content')
-  <x-page-header title="New workshop task" sub="An open task shows the machine as In service" :back="route('service.tasks')" />
+  <x-page-header title="New workshop task" :sub="\App\Support\ReadyRules::on('task') ? 'An open task shows the machine as In service' : 'Repairs and other work on machines'" :back="route('service.tasks')" />
   <div class="section lift">
     <form method="post" action="{{ route('service.tasks.store') }}" class="panel form" novalidate>
       @csrf

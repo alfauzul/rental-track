@@ -3,6 +3,8 @@
 namespace App\Http\Controllers;
 
 use App\Support\Notify;
+use App\Support\Readiness;
+use App\Support\ReadyRules;
 use App\Billing\Billing;
 use App\Http\Controllers\Concerns\ListFilters;
 use App\Models\BackCharge;
@@ -573,15 +575,16 @@ class RentalController extends Controller
         return $job->status === 'confirmed' && $job->end_date->gt($job->start_date) && $job->end_date->gte(today()->subDays(31));
     }
 
-    /** Machines for the rest of the job: active, no open workshop task, free from the swap date to the end date. PM due is allowed. */
+    /** Machines for the rest of the job: active, not held by open work (Settings > Service), free from the swap date to the end date. PM due is allowed. */
     private function readyMachines(RentalJob $job, \DateTimeInterface $from)
     {
         $busy = RentalJob::live()->where('status', 'confirmed')->where('id', '!=', $job->id)
             ->where('start_date', '<=', $job->end_date->toDateString())->where('end_date', '>=', $from->format('Y-m-d'))
-            ->pluck('machine_id')->merge(RentalJob::awaitingDemob()->pluck('machine_id')); // ended, but still out
+            ->pluck('machine_id')
+            ->merge(ReadyRules::on('demob') ? RentalJob::awaitingDemob()->pluck('machine_id') : []); // ended, but still out
 
         return Machine::rentable()->with('serviceDue')->where('id', '!=', $job->machine_id)->whereNotIn('id', $busy)
-            ->whereNotIn('id', DB::table('service_tasks')->whereNull('deleted_at')->where('done', false)->whereNotNull('machine_id')->pluck('machine_id'))
+            ->whereNotIn('id', array_keys(Readiness::openWork()))
             ->orderBy('unit_id')->get()->values();
     }
 

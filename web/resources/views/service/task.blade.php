@@ -17,7 +17,7 @@
     .thumbs { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; margin: 6px 0; }
     .thumbs img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 10px; background: var(--seg); display: block; }
   </style>
-  <x-page-header :title="($task->machine->unit_id ?? '–').' · Workshop task'" :sub="$task->done ? 'Done' : 'Open · machine shows as In service'" :back="route('service.tasks', $task->done ? ['tab' => 'done'] : [])" />
+  <x-page-header :title="($task->machine->unit_id ?? '–').' · Workshop task'" :sub="$task->done ? 'Done' : (\App\Support\ReadyRules::on('task') ? 'Open · machine shows as In service' : 'Open')" :back="route('service.tasks', $task->done ? ['tab' => 'done'] : [])" />
   <div class="section lift">
     <x-flash />
     <div class="grid-2">

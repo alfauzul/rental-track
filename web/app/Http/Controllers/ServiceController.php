@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Hr\AutoEntries;
 use App\Support\Money;
 use App\Support\Notify;
+use App\Support\ReadyRules;
 use App\Http\Controllers\Concerns\KeepsPhotos;
 use App\Http\Controllers\Concerns\ListFilters;
 use App\Models\InspectionReport;
@@ -387,7 +388,7 @@ class ServiceController extends Controller
             'job_id' => $this->jobFor($data['machine_id'], now())]);
 
         return redirect()->route('service.tasks.show', $task)
-            ->with('status', 'Task added. The machine shows as In service until the task is done. Add updates below as the work goes on.');
+            ->with('status', 'Task added. '.(ReadyRules::on('task') ? 'The machine shows as In service until the task is done. ' : '').'Add updates below as the work goes on.');
     }
 
     public function showTask(ServiceTask $task)

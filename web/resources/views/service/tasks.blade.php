@@ -15,7 +15,7 @@
     .task-tools .select-search-note { grid-row: 4; grid-column: 1 / -1; }
     #task-results.loading { opacity: .55; transition: opacity .15s; }
   </style>
-  <x-page-header title="Workshop tasks" sub="An open task shows the machine as In service" :back="route('home')">
+  <x-page-header title="Workshop tasks" :sub="\App\Support\ReadyRules::on('task') ? 'An open task shows the machine as In service' : 'Repairs and other work on machines'" :back="route('home')">
     @can('module', ['service', 'edit'])<a href="{{ route('service.tasks.create', array_filter(['machine' => $machine])) }}" class="btn white">+ Add task</a>@endcan
   </x-page-header>
   <div class="section lift">

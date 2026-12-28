@@ -4,7 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 
-/** Read-only view: service due per machine (next PM = 3 months after the last quarterly PM). */
+/** Read-only view: service due per machine (next PM = the last quarterly PM + the months in Settings > Service). */
 class MachineServiceDue extends Model
 {
     protected $table = 'machine_service_due';

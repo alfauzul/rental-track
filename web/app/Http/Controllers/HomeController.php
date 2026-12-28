@@ -3,10 +3,11 @@
 namespace App\Http\Controllers;
 
 use App\Billing\Billing;
-use App\Models\RentalJob;
 use App\Support\Access;
+use App\Support\Availability;
 use App\Support\Shortcuts;
 use App\Support\SideMenu;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -17,25 +18,14 @@ class HomeController extends Controller
         if (auth()->user() && Access::allows(auth()->user(), 'accounts')) {
             Billing::syncAllOncePerDay();
         }
-        $fleet = DB::table('fleet_summary')->first();
-        if ($fleet) {
-            // Rental ended but DEMOB not done: still On rental until it is (zul 25 Dec, update-94).
-            $late = DB::table('machine_status')->where('ownership', 'own_fleet')->where('hidden', false)->where('in_fleet', true)
-                ->where('on_rent', 0)->whereIn('id', RentalJob::awaitingDemob()->pluck('machine_id'))->pluck('open_service', 'id');
-            $fleet->on_rent += $late->count();
-            $fleet->in_service -= $late->filter()->count();
-            $fleet->rental_ready -= $late->reject(fn ($open) => $open)->count();
-            // Machines waiting for RI / PDI / PM after DEMOB count as In service, like the Fleet page (update-60).
-            $ready = DB::table('machine_status')->where('ownership', 'own_fleet')->where('hidden', false)->where('in_fleet', true)
-                ->where('on_rent', 0)->where('open_service', 0)->whereNotIn('id', $late->keys())->pluck('id');
-            $waiting = count(\App\Support\Readiness::stages($ready));
-            $fleet->rental_ready -= $waiting;
-            $fleet->in_service += $waiting;
-        }
+        // The same status per machine as the Fleet page, which follows Settings > Service.
+        $day = CarbonImmutable::today();
+        $states = Availability::check($day, $day, null, null, 'own_fleet')->filter(fn ($r) => $r->machine->in_fleet)->countBy('state');
+        $fleet = (object) ['own_fleet' => $states->sum(), 'rental_ready' => $states['ready'] ?? 0, 'on_rent' => $states['rented'] ?? 0, 'in_service' => $states['service'] ?? 0];
         $today = DB::table('today_counts')->first();
 
         return view('pages.home', [
-            'fleet' => $fleet ?? (object) ['own_fleet' => 0, 'rental_ready' => 0, 'on_rent' => 0, 'in_service' => 0],
+            'fleet' => $fleet,
             'today' => $today ?? (object) ['invoices_due' => 0, 'mobs_today' => 0, 'demobs_today' => 0],
             // The cards open Service pages, so only people with Service access get them.
             'overdue' => Access::allows(auth()->user(), 'service') ? ServiceController::overdueCounts() : null,

@@ -2,7 +2,7 @@
 @php use App\Http\Controllers\ServiceController; @endphp
 
 @section('content')
-  <x-page-header title="Service Due" sub="PM overdue or due within 30 days. Own fleet, active machines; next PM = 3 months after the last quarterly PM." :back="route('home')" />
+  <x-page-header title="Service Due" :sub="'PM overdue or due within 30 days. Own fleet, active machines; next PM = '.\App\Support\ReadyRules::count(\App\Support\ReadyRules::pmMonths(), 'month').' after the last quarterly PM.'" :back="route('home')" />
   <div class="section lift">
     <form method="get" action="{{ route('service.due') }}" class="panel g-tools">
       @if ($tab !== 'due')<input type="hidden" name="tab" value="{{ $tab }}">@endif
