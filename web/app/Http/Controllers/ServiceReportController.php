@@ -125,7 +125,8 @@ class ServiceReportController extends Controller
     private function after(Request $request, InspectionReport $report)
     {
         if ($request->input('action') !== 'complete') {
-            return redirect()->route('service.reports.edit', $report)->with('status', $report->report_no.' saved as a draft. You can come back to it any time.');
+            return redirect()->route('service.reports.edit', $report)->with('status', $report->report_no.' saved as a draft. You can come back to it any time.')
+                ->with('to_checklist', $report->wasRecentlyCreated && $report->kind !== 'others');
         }
         $missing = $this->missing($report->fresh());
         if ($missing) {

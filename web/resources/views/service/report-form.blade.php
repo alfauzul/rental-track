@@ -6,6 +6,8 @@
   $v = fn ($f, $d = null) => old($f, $report->{$f} instanceof \DateTimeInterface ? $report->{$f}->format($f === 'checked_by_date' ? 'Y-m-d' : 'Y-m-d\TH:i') : ($report->{$f} ?? $d));
   $editing = $report->exists;
   $title = $editing ? $report->report_no.' · '.($report->client_machine ? "Client's machine" : ($report->machine->unit_id ?? '')) : 'New '.$names[$report->kind];
+  // A new PM, PDI or RI: the first save gives it its number and goes on to its checklist (zul 28 Dec).
+  $draftLabel = ! $editing && $report->kind !== 'others' ? 'Continue to checklist' : 'Save draft';
   $general = (array) $report->general_checks;
   $partsOther = collect($parts)->filter(fn ($p) => str_starts_with($p, 'Others: '))->map(fn ($p) => substr($p, 8))->implode("\n");
   $types = $editing ? [$report->machine_type] : array_keys(Checklists::PREFIX);
@@ -122,7 +124,7 @@
         <button type="button" class="fold-head" aria-expanded="false"><h2>Photos</h2><small class="fold-count" id="photo-count">{{ $editing && $photos->flatten()->count() ? $photos->flatten()->count().' added' : '' }}</small><span class="chev" aria-hidden="true"></span></button>
         <div class="fold-body">
         @if (! $editing)
-          <p class="muted" style="margin:0">Save as a draft first, then add the photos (tires, sides, panels, battery, hour meter…).</p>
+          <p class="muted" style="margin:0">Press {{ $draftLabel }} first, then add the photos (tires, sides, panels, battery, hour meter…).</p>
         @elseif (! $drive)
           <p class="notice warn" style="margin:0">Google Drive is not connected, so photos can't be saved yet. An admin can connect it under Settings &gt; Google Drive.</p>
         @else
@@ -192,7 +194,7 @@
 
       <div class="report-actions">
         <span class="muted" id="cl-progress"></span>
-        <button class="btn ghost" type="submit" name="action" value="draft">Save draft</button>
+        <button class="btn ghost" type="submit" name="action" value="draft">{{ $draftLabel }}</button>
         <button class="btn" type="submit" name="action" value="complete">Complete</button>
       </div>
     </form>
@@ -374,6 +376,12 @@
         if (!document.querySelector('[data-fold="general"]').classList.contains('all-done')) setFold('general', true);
       @endif
 
+      // Came from "Continue to checklist": start at the checklist, with the general checks open.
+      @if (session('to_checklist'))
+        setFold('general', true);
+        document.querySelector('[data-fold="general"]').scrollIntoView();
+      @endif
+
       // Save draft / Complete: the buttons wait while the report is being saved (Complete also makes the PDF), so it
       // is sent once. They come back if the page is shown again from the browser's history.
       form.addEventListener('submit', (e) => {
@@ -387,7 +395,7 @@
       });
       window.addEventListener('pageshow', () => {
         form.querySelectorAll('.report-actions button').forEach((x) => { x.disabled = false; });
-        form.querySelector('.report-actions [value=draft]').textContent = 'Save draft';
+        form.querySelector('.report-actions [value=draft]').textContent = @json($draftLabel);
         form.querySelector('.report-actions [value=complete]').textContent = 'Complete';
         form.querySelectorAll(':scope > input[type=hidden][name=action]').forEach((x) => x.remove());
       });

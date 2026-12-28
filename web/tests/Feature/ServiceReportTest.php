@@ -528,4 +528,22 @@ class ServiceReportTest extends TestCase
         $this->assertSame(1, substr_count($html, 'photo could not be loaded'));
         $this->assertStringContainsString('data:image/jpeg;base64', $html);
     }
+
+    public function test_a_new_report_continues_to_its_checklist(): void
+    {
+        $svc = $this->person('service');
+        foreach (['pm', 'pdi', 'receiving'] as $kind) {
+            $this->actingAs($svc)->get("/service/reports/new?kind=$kind")->assertOk()->assertSee('value="draft">Continue to checklist<', false)
+                ->assertSee('Press Continue to checklist first')->assertDontSee('value="draft">Save draft<', false);
+        }
+        $this->actingAs($svc)->get('/service/reports/new?kind=others')->assertOk()->assertSee('value="draft">Save draft<', false);
+
+        // The first save goes on to the checklist; later saves are "Save draft" and stay where they were.
+        $m = $this->machine('boom_lift');
+        $body = ['kind' => 'pdi', 'machine_id' => $m->id, 'report_date' => now()->format('Y-m-d\TH:i'), 'power_type' => 'RT', 'inspected_by_name' => 'Saiful', 'action' => 'draft'];
+        $this->actingAs($svc)->post('/service/reports', $body)->assertSessionHas('to_checklist', true);
+        $r = InspectionReport::latest('id')->first();
+        $this->actingAs($svc)->get("/service/reports/{$r->id}/edit")->assertOk()->assertSee('value="draft">Save draft<', false);
+        $this->actingAs($svc)->put("/service/reports/{$r->id}", $body)->assertSessionHas('to_checklist', false);
+    }
 }
