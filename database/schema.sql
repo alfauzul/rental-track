@@ -470,6 +470,7 @@ CREATE TABLE inspection_reports (
   power_type      VARCHAR(10),              -- DC / RT (boom, scissor), AC / DC (AWP) (update-46)
   category        VARCHAR(255),             -- Claimable / Non-Claimable
   mob_demob       VARCHAR(255),
+  pma_expiry      DATE,                     -- as recorded in Glide with the report; app reports use the machine's (update-120)
   general_checks  JSON,                    -- pre-delivery and general YES/NO items
   remarks         TEXT,
   damage_notes    TEXT,                     -- scratch / dents / damage

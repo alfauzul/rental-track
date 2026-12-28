@@ -21,7 +21,7 @@ class InspectionReport extends Model
 
     protected function casts(): array
     {
-        return ['report_date' => 'datetime', 'completed_at' => 'datetime', 'updated_at' => 'datetime', 'checked_by_date' => 'date',
+        return ['report_date' => 'datetime', 'completed_at' => 'datetime', 'updated_at' => 'datetime', 'checked_by_date' => 'date', 'pma_expiry' => 'date',
             'hourmeter' => 'float', 'general_checks' => 'array', 'client_machine' => 'boolean'];
     }
 
@@ -40,6 +40,34 @@ class InspectionReport extends Model
     public function sections(): array
     {
         return \App\Support\Checklists::forReport($this->machine_type, $this->kind, $this->inspection_type, $this->power());
+    }
+
+    /** Came over from Glide and was not changed in the app since (the app always sets updated_at). */
+    public function fromGlide(): bool
+    {
+        return ! $this->isDraft() && $this->updated_at === null;
+    }
+
+    /**
+     * The sections as shown for reading. A Glide report also keeps every answer that today's checklist would leave out
+     * (engine items on a DC boom, an annual item answered at 500 h).
+     */
+    public function sectionsFor(array $answers): array
+    {
+        $shown = $this->sections();
+        if (! $this->fromGlide()) {
+            return $shown;
+        }
+        $out = [];
+        foreach (\App\Support\Checklists::sections($this->machine_type, $this->power_type) as $section => $items) {
+            $keys = array_column($shown[$section] ?? [], 'key');
+            $items = array_filter($items, fn ($it) => in_array($it['key'], $keys, true) || \App\Support\Checklists::answer($answers, $section, $it));
+            if ($items) {
+                $out[$section] = array_values($items);
+            }
+        }
+
+        return $out;
     }
 
     /** Fleet unit ID, or "Client's machine" for a machine that is not ours. */
@@ -109,10 +137,13 @@ class InspectionReport extends Model
         return $this->client_machine ? trim("Client's machine ".($this->client_model ?? '')) : ($this->machine->unit_id ?? 'Machine');
     }
 
-    /** Where "Open PDF" goes: always through the app, never straight to the Drive copy (it is private to the company account). */
+    /**
+     * Where "Open PDF" goes: always through the app, never straight to the Drive copy (it is private to the company account).
+     * Every completed report has one: a Glide report that came without a PDF gets it made from its saved answers (update-120).
+     */
     public function pdfLink(): ?string
     {
-        return $this->pdf_url ? route('service.reports.pdf', $this) : null;
+        return $this->pdf_url || (! $this->isDraft() && \App\Support\Checklists::supports($this->machine_type)) ? route('service.reports.pdf', $this) : null;
     }
 
     public function isDraft(): bool

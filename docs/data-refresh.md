@@ -32,3 +32,6 @@ What happens to each kind of data:
 
 Billing: `last_alert_date` is set to the export date on every imported job, so the app bills only periods that start
 after the export. `BILLING_START_DATE` in `.env` does not need changing. Files on Google Drive are not touched.
+
+After a refresh, run `scripts/import/report_fixes.py` on the same "Service Apps.xlsx" and import its SQL: it adds the service report
+answers the importer leaves out (update-120). The PDFs of reports that came without one are made from those answers.

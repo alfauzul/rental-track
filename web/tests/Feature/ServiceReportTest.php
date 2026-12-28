@@ -424,4 +424,87 @@ class ServiceReportTest extends TestCase
         $this->actingAs($svc)->post("/service/reports/{$d->id}/photos", ['slot' => 'A1', 'photo' => UploadedFile::fake()->image('t.jpg', 50, 40)], ['Accept' => 'application/json'])->assertOk();
         Cache::forget('drive_access_token');
     }
+
+    /** A completed report as the Glide import left it (updated_at empty), with the given answers. */
+    private function glideReport(array $fields, array $answers): InspectionReport
+    {
+        $r = InspectionReport::create($fields + ['report_no' => 'PM-X-'.random_int(100000, 999999), 'machine_id' => $this->machine($fields['machine_type'])->id,
+            'kind' => 'pm', 'status' => 'completed', 'completed_at' => '2026-05-01 10:00', 'report_date' => '2026-05-01 10:00', 'hourmeter' => 100]);
+        foreach ($answers as [$section, $item, $result]) {
+            DB::table('checklist_answers')->insert(['report_id' => $r->id, 'section' => $section, 'item' => $item, 'result' => $result]);
+        }
+
+        return $r->fresh();
+    }
+
+    /** item label => printed result, from the page the PDF is made from. */
+    private function printed(InspectionReport $r): array
+    {
+        $out = [];
+        \Illuminate\Support\Facades\View::composer('pdf.report', function ($v) use (&$out) {
+            $out = $v->getData()['results'];
+        });
+        \App\Support\ReportPdf::html($r);
+
+        return $out;
+    }
+
+    public function test_glide_report_without_pdf_opens_one_made_from_its_answers(): void
+    {
+        $r = $this->glideReport(['machine_type' => 'scissor_lift', 'inspection_type' => 'Daily / Every 8 Hours'],
+            [['pre_operational', 'Nuts, bolts, fasteners : Component damage, improper installation', 'pass'], ['service_maintenance', 'Inspect Batteries', 'fail']]);
+        $user = $this->person('service');
+        $url = route('service.reports.pdf', $r);
+        $this->actingAs($user)->get(route('service.reports.show', $r))->assertOk()->assertSee($url)->assertSee('Open PDF');
+        $this->get(route('fleet.show', $r->machine))->assertOk()->assertSee($url);
+        $this->assertStringStartsWith('%PDF', $this->get($url)->assertOk()->assertHeader('Content-Type', 'application/pdf')->getContent());
+        $this->assertNull($r->fresh()->pdf_file);
+
+        // A report with a Glide PDF still opens that one; a draft and an "other" machine have no button.
+        $r->update(['glide_row_id' => 'g'.$r->id, 'pdf_url' => 'https://drive.google.com/file/d/ABCDEFGHIJ1234567890/view']);
+        $this->get($url)->assertRedirect('https://drive.google.com/file/d/ABCDEFGHIJ1234567890/view');
+        $this->assertNull((new InspectionReport(['machine_type' => 'scissor_lift', 'status' => 'draft']))->pdfLink());
+        $this->assertNull((new InspectionReport(['machine_type' => 'other', 'status' => 'completed']))->pdfLink());
+    }
+
+    public function test_glide_report_pdf_drops_and_moves_no_answer(): void
+    {
+        $engine = 'Engine : Oil leak, oil level, radiator fluid level, drive motors, fuel, fasteners, exhaust, air filter, etc';
+        $r = $this->glideReport(['machine_type' => 'boom_lift', 'boom_type' => 'DC', 'inspection_type' => 'Semi-Annually / Every 500 Hours'], [
+            ['pre_operational', $engine, 'fail'],                                          // engine item on a DC boom
+            ['service_maintenance', 'Perform Engine Maintenance', 'pass'],                 // annual item answered at 500 h
+            ['function_test', 'Test Emergency Stop', 'pass'],                              // same answer on both panels
+            ['function_test', 'Platform Control: Test Emergency Controls', 'na'],          // platform only
+        ]);
+        $p = $this->printed($r);
+        $this->assertSame('✕', $p['pre_operational'][$engine]);
+        $this->assertSame('✓', $p['service_maintenance']['Perform Engine Maintenance']);
+        $this->assertSame('-', $p['service_maintenance']['Check Boom Wear Pads']);
+        $this->assertSame('✓', $p['function_test']['Ground Control: Test Emergency Stop']);
+        $this->assertSame('✓', $p['function_test']['Platform Control: Test Emergency Stop']);
+        $this->assertSame('-', $p['function_test']['Ground Control: Test Emergency Controls']);
+        $this->assertSame('NA', $p['function_test']['Platform Control: Test Emergency Controls']);
+        $this->actingAs($this->person('service'))->get(route('service.reports.show', $r))->assertOk()->assertSee('Perform Engine Maintenance');
+    }
+
+    public function test_glide_report_without_answers_says_so_and_prints_its_own_pma_date(): void
+    {
+        $r = $this->glideReport(['machine_type' => 'scissor_lift', 'pma_expiry' => '2024-07-11'], []);
+        $html = \App\Support\ReportPdf::html($r);
+        $this->assertStringContainsString('were not in the records taken over', $html);
+        $this->assertStringNotContainsString('TYPE OF INSPECTION', $html);
+        $this->assertStringContainsString('11/07/2024', $html);
+        $this->assertStringNotContainsString($r->machine->pma_expiry->format('d/m/Y'), $html);
+    }
+
+    public function test_photo_that_cannot_be_loaded_is_not_shown_as_blank(): void
+    {
+        Http::fake(['*good*' => Http::response(UploadedFile::fake()->image('p.jpg', 40, 30)->getContent()), '*' => Http::response('', 500)]);
+        $r = $this->glideReport(['machine_type' => 'scissor_lift'], []);
+        $r->photos()->create(['slot' => 'A1', 'source_url' => 'https://res.cloudinary.com/good.jpg']);
+        $r->photos()->create(['slot' => 'A2', 'source_url' => 'https://res.cloudinary.com/gone.jpg']);
+        $html = \App\Support\ReportPdf::html($r->fresh());
+        $this->assertSame(1, substr_count($html, 'photo could not be loaded'));
+        $this->assertStringContainsString('data:image/jpeg;base64', $html);
+    }
 }

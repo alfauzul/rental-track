@@ -5,7 +5,7 @@
   <x-page-header :title="($report->report_no ?? 'Report').' · '.$report->unitLabel()" :sub="(InspectionReport::KINDS[$report->kind] ?? $report->kind).($report->inspection_type ? ' · '.$report->inspection_type : '')" :back="route('service.reports', ['kind' => $report->kind])">
     @if ($report->isDraft())
       @can('module', ['service', 'edit'])<a href="{{ route('service.reports.edit', $report) }}" class="btn white">Resume draft</a>@endcan
-    @elseif ($report->pdf_url)<a href="{{ $report->pdfLink() }}" class="btn white" target="_blank" rel="noopener">Open PDF</a>@endif
+    @elseif ($report->pdfLink())<a href="{{ $report->pdfLink() }}" class="btn white" target="_blank" rel="noopener">Open PDF</a>@endif
     @if (! $report->isDraft() && auth()->user()->isAdmin() && Checklists::supports($report->machine_type))
       <form method="post" action="{{ route('service.reports.reopen', $report) }}" class="inline" onsubmit="return confirm('Reopen {{ $report->report_no }} as a draft? The PDF is made again when it is completed.')">@csrf<button class="btn white ghostish" type="submit">Reopen</button></form>
     @endif
@@ -71,7 +71,7 @@
     @endphp
     @foreach ($sections as $section => $items)
       @php
-        $got = collect($items)->map(fn ($it) => $answers[$section][$it['key']] ?? ($it['legacy'] ? ($answers[$section][$it['legacy']] ?? null) : null));
+        $got = collect($items)->map(fn ($it) => Checklists::answer($answers, $section, $it));
         $fails = $got->filter(fn ($a) => ($a['result'] ?? null) === 'fail')->count();
         $done = $got->filter(fn ($a) => $a && ($a['result'] || $a['value']))->count();
       @endphp

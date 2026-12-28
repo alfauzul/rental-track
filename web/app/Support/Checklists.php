@@ -385,6 +385,12 @@ class Checklists
         return $all;
     }
 
+    /** The saved answer of one item (past reports: also under its Glide name), or null. */
+    public static function answer(array $answers, string $section, array $item): ?array
+    {
+        return $answers[$section][$item['key']] ?? ($item['legacy'] ? ($answers[$section][$item['legacy']] ?? null) : null);
+    }
+
     /** Parts that can be ticked as replaced (engine parts only on RT machines; any on a report without an option). */
     public static function parts(?string $type, ?string $power): array
     {

@@ -54,7 +54,7 @@
   <td style="width:50%">
     @if ($boom && ! $r->power_type)
       <table class="box" style="width:85%"><tr><td style="padding:3pt 6pt">BOOM TYPE &nbsp;:&nbsp; {!! $box($r->boom_type === 'IC') !!} IC &nbsp;&nbsp;&nbsp;&nbsp; {!! $box($r->boom_type === 'DC') !!} DC</td></tr></table>
-    @elseif (isset(Checklists::POWER[$type]))
+    @elseif (isset(Checklists::POWER[$type]) && ! ($glide && ! $power))
       {{-- update-46: power option for every type (boom / scissor: DC or RT, AWP: AC or DC). --}}
       <table class="box" style="width:85%"><tr><td style="padding:3pt 6pt">{{ $boom ? 'BOOM TYPE' : 'POWER' }} &nbsp;:&nbsp; @foreach (Checklists::POWER[$type] as $p){!! $box($power === $p) !!} {{ $p }} &nbsp;&nbsp;&nbsp;&nbsp; @endforeach</td></tr></table>
     @endif
@@ -74,7 +74,7 @@
       @endif
       <tr><td class="k">PMA NO. (ON EQUIPMENT)</td><td class="colon">:</td><td>{{ $m->pma_no ?? '' }}</td></tr>
       <tr><td class="k">PMA CERT. NO.</td><td class="colon">:</td><td></td></tr>
-      <tr><td class="k">PMA CERT. EXPIRY DATE</td><td class="colon">:</td><td>{{ $date($m->pma_expiry ?? null) }}</td></tr>
+      <tr><td class="k">PMA CERT. EXPIRY DATE</td><td class="colon">:</td><td>{{ $date($pmaExpiry) }}</td></tr>
     </table>
   </td>
   <td style="width:2%"></td>
@@ -99,7 +99,7 @@
         <tr><td>{{ $item === 'General Items Available' ? 'General items Available' : $item }}</td><td class="c">{{ $yn($item, 'Yes') }}</td><td class="c">{{ $yn($item, 'No') }}</td><td class="c">{{ isset($g[$item]) ? $r->report_date?->format('d/m/Y') : '' }}</td></tr>
       @endforeach
     </table>
-    <div class="lbl" style="margin-top:3pt;font-size:6.8pt">**See Page 2 &amp; 3 for inspection checklist.</div>
+    @unless ($nothing)<div class="lbl" style="margin-top:3pt;font-size:6.8pt">**See Page 2 &amp; 3 for inspection checklist.</div>@endunless
   </td>
   <td style="width:2%"></td>
   <td>
@@ -153,9 +153,12 @@
   </tr>
 </table>
 
+@if ($nothing)
+<div style="margin-top:8pt">The checklist answers and photos of this report were not in the records taken over from the previous system.</div>
+@else
 {{-- ---------------------------------------------------------------- Checklist --}}
 <div class="page"></div>
-<div style="font-weight:bold;font-size:6.8pt;margin-bottom:3pt">INSTRUCTION : MARK ( / ) FOR GOOD/SATISFACTORY CONDITION, ( X ) FOR POOR CONDITION THAT NEEDS REPAIR, (NA) FOR NOT APPLICABLE.</div>
+<div style="font-weight:bold;font-size:6.8pt;margin-bottom:3pt">INSTRUCTION : MARK ( / ) FOR GOOD/SATISFACTORY CONDITION, ( X ) FOR POOR CONDITION THAT NEEDS REPAIR, (NA) FOR NOT APPLICABLE.@if ($glide) ( - ) NOT PART OF THIS INSPECTION OR NO RESULT RECORDED.@endif</div>
 <table class="grid">
   <thead><tr><th colspan="3" style="text-align:left">TYPE OF INSPECTION</th><th class="res">RESULTS</th></tr></thead>
   @foreach ($sections as $section => $items)
@@ -212,7 +215,7 @@
     <tr><td class="no" rowspan="{{ count($chunks) * 2 + 1 }}">{{ $scissor ? $photoNo : '' }}</td><td colspan="{{ $cols }}" style="text-align:left;background:#f2f2f2">{{ $group === 'Machine overall view' ? 'Machine Overal View' : $group }}</td></tr>
     @foreach ($chunks as $chunk)
       <tr>@foreach ($chunk as $code => $label)<td style="width:{{ 100 / $cols }}%">{{ $label }}</td>@endforeach @for ($i = count($chunk); $i < $cols; $i++)<td></td>@endfor</tr>
-      <tr>@foreach ($chunk as $code => $label)<td style="height:{{ $cols === 4 ? 38 : 54 }}mm;vertical-align:middle">@if ($ph = $photos[$code][0] ?? null)<img src="{{ $ph['src'] }}" alt="">@else<span class="muted">blank</span>@endif</td>@endforeach @for ($i = count($chunk); $i < $cols; $i++)<td></td>@endfor</tr>
+      <tr>@foreach ($chunk as $code => $label)<td style="height:{{ $cols === 4 ? 38 : 54 }}mm;vertical-align:middle">@if (($ph = $photos[$code][0] ?? null) && $ph['src'])<img src="{{ $ph['src'] }}" alt="">@elseif ($ph)<span class="muted">photo could not be loaded</span>@else<span class="muted">blank</span>@endif</td>@endforeach @for ($i = count($chunk); $i < $cols; $i++)<td></td>@endfor</tr>
     @endforeach
   </table>
 @endforeach
@@ -223,8 +226,9 @@
     <table class="grid ph keep" style="margin-top:-0.6pt">
       @if ($loop->first)<tr><td colspan="2" style="text-align:left;font-weight:bold;border:none;padding:0 0 3pt">ADDITIONAL PHOTOS</td></tr>@endif
       <tr>@foreach ($pair as $p)<td style="width:50%;text-align:left">{{ $p['title'] ?: 'Photo' }}@if ($p['description'])<span class="muted"> – {{ $p['description'] }}</span>@endif</td>@endforeach @if (count($pair) === 1)<td></td>@endif</tr>
-      <tr>@foreach ($pair as $p)<td style="height:54mm;vertical-align:middle"><img src="{{ $p['src'] }}" alt=""></td>@endforeach @if (count($pair) === 1)<td></td>@endif</tr>
+      <tr>@foreach ($pair as $p)<td style="height:54mm;vertical-align:middle">@if ($p['src'])<img src="{{ $p['src'] }}" alt="">@else<span class="muted">photo could not be loaded</span>@endif</td>@endforeach @if (count($pair) === 1)<td></td>@endif</tr>
     </table>
   @endforeach
+@endif
 @endif
 </body></html>

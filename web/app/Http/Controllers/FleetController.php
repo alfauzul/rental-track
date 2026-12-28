@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Support\Notify;
+use App\Models\InspectionReport;
 use App\Models\Machine;
 use App\Models\RentalJob;
 use App\Support\Availability;
@@ -108,8 +109,8 @@ class FleetController extends Controller
         $next = $jobs->where('status', 'confirmed')->filter(fn ($j) => $j->start_date->gt($today))->sortBy('start_date')->first();
         $tasks = DB::table('service_tasks')->where('machine_id', $machine->id)->whereNull('deleted_at')
             ->orderBy('done')->orderByDesc('added_at')->limit(8)->get();
-        $reports = DB::table('inspection_reports')->where('machine_id', $machine->id)->whereNull('deleted_at')
-            ->orderByDesc('report_date')->limit(10)->get(['id', 'report_no', 'status', 'kind', 'inspection_type', 'report_date', 'hourmeter', 'customer', 'pdf_url']);
+        $reports = InspectionReport::live()->where('machine_id', $machine->id)
+            ->orderByDesc('report_date')->limit(10)->get(['id', 'report_no', 'machine_type', 'status', 'kind', 'inspection_type', 'report_date', 'hourmeter', 'customer', 'pdf_url']);
 
         return view('fleet.show', compact('machine', 'status', 'jobs', 'next', 'tasks', 'reports'));
     }

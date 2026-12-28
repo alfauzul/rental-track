@@ -43,8 +43,10 @@ class ServiceReportController extends Controller
         abort_if($report->deleted_at, 404);
         $report->load('machine', 'job.client', 'photos');
 
-        return view('service.report', ['report' => $report, 'parts' => $report->parts(), 'answers' => $report->answers(),
-            'batteries' => $report->batteries(), 'sections' => Checklists::supports($report->machine_type) ? $report->sections() : []]);
+        $answers = $report->answers();
+
+        return view('service.report', ['report' => $report, 'parts' => $report->parts(), 'answers' => $answers,
+            'batteries' => $report->batteries(), 'sections' => Checklists::supports($report->machine_type) ? $report->sectionsFor($answers) : []]);
     }
 
     public function edit(InspectionReport $report)
@@ -334,7 +336,7 @@ class ServiceReportController extends Controller
     /**
      * The PDF, served by the app so nobody needs their own Google Drive access: the stored copy, or made now
      * (drafts get a fresh preview each time). Reports from Glide have no stored copy: their original PDF opens
-     * on Drive, where those files are already shared by link.
+     * on Drive, where those files are already shared by link; those without one get it made from their answers each time.
      */
     public function pdf(Request $request, InspectionReport $report)
     {
