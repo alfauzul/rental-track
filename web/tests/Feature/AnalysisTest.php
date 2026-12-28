@@ -54,7 +54,6 @@ class AnalysisTest extends TestCase
         $this->assertEqualsWithDelta(200, $r['transport_total'], 0.01);
         $this->assertEqualsWithDelta(0.5, $r['dollar'], 0.0001);
         $this->assertEqualsWithDelta(1.0, $r['realisation'], 0.0001);
-        $this->assertSame(1, $r['idle']);
 
         // Half of June: half the potential and half the rent.
         $h = Analysis::build(CarbonImmutable::parse('2031-06-16'), CarbonImmutable::parse('2031-06-30'));
@@ -80,6 +79,7 @@ class AnalysisTest extends TestCase
         $this->assertSame(1, $cats['No category']['units']);
 
         $this->actingAs($this->person('admin'))->get('/analysis')->assertOk()->assertSee('data-by="category"', false)
+            ->assertSee('Transport income')->assertDontSee('Idle machines')
             ->assertSee('data-col="dollar"', false)->assertSee('Scissor<wbr>Electric32', false)->assertSee('1 of 2 without End User rate');
     }
 }

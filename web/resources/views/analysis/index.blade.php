@@ -75,24 +75,8 @@
 
     <section class="panel" aria-label="More figures">
       <h2>More for management</h2>
-      {{-- 11 figures, every row full: 6 + 5 on a wide screen, 4 + 4 + 3 on a smaller one, 2 per row on a phone. --}}
-      <style>
-        .an-more { grid-template-columns: 1fr 1fr; }
-        .an-more > :last-child { grid-column: 1 / -1; }
-        @media (min-width: 700px) {
-          .an-more { grid-template-columns: repeat(12, minmax(0, 1fr)); }
-          .an-more > * { grid-column: span 3; }
-          .an-more > :nth-child(n+9) { grid-column: span 4; }
-        }
-        @media (min-width: 1280px) {
-          .an-more { grid-template-columns: repeat(30, minmax(0, 1fr)); }
-          .an-more > * { grid-column: span 5; }
-          .an-more > :nth-child(n+7) { grid-column: span 6; }
-        }
-      </style>
       <div class="stat-row an-more">
         <div class="panel stat flat"><small>Average machines on rent</small><strong>{{ number_format($a['avg_on_rent'], 1) }} <small>of {{ $a['units'] }}</small></strong><small>per day in the range</small></div>
-        <div class="panel stat flat"><small>Idle machines</small><strong>{{ $a['idle'] }}</strong><small>not rented at all in the range</small></div>
         <div class="panel stat flat"><small>Income lost to idle days</small><strong>{{ $rm(max(0, $a['potential'] - $a['counted_firmed'])) }}</strong><small>potential − firmed (counted machines)</small></div>
         <div class="panel stat flat"><small>Tentative jobs</small><strong>{{ $rm($a['tentative']) }}</strong><small>not yet firmed, days in range</small></div>
         <div class="panel stat flat"><small>Waiting to be invoiced</small><strong>{{ $rm($a['to_invoice']) }}</strong><small>billing due today or earlier, not invoiced</small></div>

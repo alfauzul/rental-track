@@ -290,7 +290,6 @@ class Analysis
             'utilization' => $available ? $rented / $available : null,
             'available' => $available, 'rented' => $rented, 'days' => $days,
             'avg_on_rent' => $days ? $rented / $days : 0, 'units' => count($rows),
-            'idle' => count(array_filter($rows, fn ($r) => $r['available'] && ! $r['rented'])),
             'potential' => $potential,
             'firmed' => $firmed, 'firmed_total' => array_sum($firmed),
             'transport' => $transport, 'transport_total' => array_sum($transport),
