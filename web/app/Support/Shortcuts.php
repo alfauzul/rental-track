@@ -16,9 +16,6 @@ class Shortcuts
     /** Most favourites a person can pick (plus "More" = three rows of four). */
     public const MAX = 11;
 
-    /** Access answers already worked out in this request. */
-    private static array $allowed = [];
-
     /** What Home showed before favourites could be changed. */
     public const DEFAULT = ['rental', 'mob', 'demob', 'service_call', 'invoice', 'schedule', 'service', 'hr'];
 
@@ -39,7 +36,7 @@ class Shortcuts
             'pm_due' => ['PM due', 'pm', 'service.due'],
             'pdi' => ['PDI', 'pdi', ['service.reports', ['kind' => 'pdi']]],
             'ri' => ['RI', 'ri', ['service.reports', ['kind' => 'receiving']]],
-            'pma' => ['PMA', 'pma', ['fleet', ['sort' => 'pma']]],
+            'pma' => ['PMA', 'pma', 'service.pma'],
         ],
         'Accounts' => [
             'invoice' => ['Invoice', 'invoice', 'accounts'],
@@ -98,6 +95,31 @@ class Shortcuts
         return array_filter(self::all(), fn ($t) => $t['route'] && self::canOpen($staff, $t['route']));
     }
 
+    /**
+     * The tiles of All services, by group heading: only pages this person can open (update-126).
+     * A page still to come shows when its group has an open one.
+     *
+     * @return array<string, array<string, array>>
+     */
+    public static function servicesFor(Staff $staff): array
+    {
+        $out = [];
+        foreach (collect(self::all())->groupBy('group', true) as $group => $tiles) {
+            $open = $tiles->filter(fn ($t) => $t['route'] && self::canOpen($staff, $t['route']));
+            if ($open->isNotEmpty()) {
+                $out[self::heading($staff, $group)] = $tiles->filter(fn ($t, $key) => ! $t['route'] || $open->has($key))->all();
+            }
+        }
+
+        return $out;
+    }
+
+    /** Backcharge has its own access level, so without Accounts it stands under its own name. */
+    public static function heading(Staff $staff, string $group): string
+    {
+        return $group === 'Accounts' && ! Access::allows($staff, 'accounts') ? 'Back charge' : $group;
+    }
+
     /** @return list<string> the person's favourite keys, in order (the default set until they change it) */
     public static function keysFor(Staff $staff): array
     {
@@ -123,7 +145,7 @@ class Shortcuts
         return array_slice($keys, 0, self::MAX);
     }
 
-    /** True when the route's own "module:" guards let this person in. */
+    /** True when this person can open the page: its own guards, and the HR and Settings rules. */
     public static function canOpen(Staff $staff, string $routeName): bool
     {
         $route = Route::getRoutes()->getByName($routeName);
@@ -139,17 +161,7 @@ class Shortcuts
         if ($routeName === 'hr.timesheet' && ! Hr::opensTimesheets($staff)) {
             return false;
         }
-        foreach ($route->gatherMiddleware() as $m) {
-            if (is_string($m) && str_starts_with($m, 'module:')) {
-                $args = explode(',', substr($m, 7));
-                $memo = $staff->id.'|'.$m;
-                self::$allowed[$memo] ??= Access::allows($staff, $args[0], $args[1] ?? 'view');
-                if (! self::$allowed[$memo]) {
-                    return false;
-                }
-            }
-        }
 
-        return true;
+        return Access::opensRoute($staff, $route);
     }
 }

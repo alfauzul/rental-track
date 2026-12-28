@@ -30,8 +30,8 @@
         <tbody>
           @forelse ($machines as $m)
             @php $st = $m->pmaState(); $left = $m->pma_expiry ? (int) today()->diffInDays($m->pma_expiry, false) : null; @endphp
-            <tr data-href="{{ route('fleet.show', $m) }}">
-              <td class="nowrap"><a href="{{ route('fleet.show', $m) }}"><strong>{{ $m->unit_id }}</strong></a><small>{{ $m->model }}</small></td>
+            <tr @rowhref('fleet.show', $m)>
+              <td class="nowrap"><a @href('fleet.show', $m)><strong>{{ $m->unit_id }}</strong></a><small>{{ $m->model }}</small></td>
               <td class="nowrap">{{ $m->pma_no ?: '–' }}</td>
               <td class="nowrap">@if ($m->pma_expiry)<span @class(['pma-past' => $st === 'expired'])>{{ $m->pma_expiry->format('j M Y') }}</span>@else – @endif</td>
               <td class="nowrap">

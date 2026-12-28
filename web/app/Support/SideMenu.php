@@ -33,7 +33,7 @@ class SideMenu
         $moves = $can('master|move');
         $hr = ! $staff || Hr::isMember($staff);
 
-        return array_values(array_filter([
+        $items = array_values(array_filter([
             self::page('home', 'Home', 'home', 'Fleet numbers, today\'s work and your favourites.'),
             self::page('rental', 'Rental', 'rental', 'All rental jobs. Add, edit and follow each job.'),
             self::page('schedule', 'Schedule', 'cal', 'See which machines are booked, and when.'),
@@ -51,7 +51,8 @@ class SideMenu
                 self::page('service.due', 'Service Due', null, 'Machines with PM overdue or due soon.', ['service.due']),
                 self::page('service.tasks', 'Workshop tasks', null, 'Repair and maintenance work at the workshop.', ['service.tasks*']),
             ]) : null,
-            self::group('group.accounts', 'Accounts', 'invoice', 'Invoices, payments, credit notes and backcharges.', ['accounts', 'accounts.*', 'credit-notes', 'payments', 'back-charges'], [
+            // Backcharge has its own access level: without Accounts the group is named after it, so Accounts never shows (update-126).
+            self::group('group.accounts', $accounts ? 'Accounts' : 'Backcharge', $accounts ? 'invoice' : 'back', $accounts ? 'Invoices, payments, credit notes and backcharges.' : 'Extra charges billed to clients.', ['accounts', 'accounts.*', 'credit-notes', 'payments', 'back-charges'], [
                 $accounts ? self::page('accounts', 'Invoices', null, 'Invoices to issue and invoices already issued.') : null,
                 $accounts ? self::page('credit-notes', 'Credit Notes', null, 'Credit for days not used after an early end date.', ['credit-notes']) : null,
                 $accounts ? self::page('payments', 'Payments', null, 'Payments received from clients.', ['payments']) : null,
@@ -77,6 +78,26 @@ class SideMenu
             self::page('notifications', 'Notifications', 'bell', 'Your alerts, and which ones you want to get.', ['notifications*']),
             self::page('profile', 'Profile', 'user', 'Your phone, email, photo and password.', ['profile', 'password.*']),
         ]));
+
+        return $staff ? self::openOnly($staff, $items) : $items;
+    }
+
+    /** Leaves out every page the person's access does not open, and groups with no page left (update-126). */
+    private static function openOnly(Staff $staff, array $items): array
+    {
+        $out = [];
+        foreach ($items as $item) {
+            if ($item['children']) {
+                $item['children'] = self::openOnly($staff, $item['children']);
+                if ($item['children']) {
+                    $out[] = $item;
+                }
+            } elseif (Shortcuts::canOpen($staff, $item['key'])) {
+                $out[] = $item;
+            }
+        }
+
+        return $out;
     }
 
     /** Everything this person could show, in their order, each with 'shown' true or false. Null = the default menu itself. */

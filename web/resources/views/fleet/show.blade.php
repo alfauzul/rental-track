@@ -35,12 +35,13 @@
         <dl class="facts">
           @if ($status && $status->jobs->first())
             @php $now = $status->jobs->first(); @endphp
-            <dt>On rental</dt><dd><a class="link-inline" href="{{ route('rental.show', $now) }}">{{ $now->number() }}</a> · {{ $now->client->name ?? '–' }}<br><span class="muted">{{ $now->start_date->format('j M Y') }} – {{ $now->end_date->format('j M Y') }}</span></dd>
+            <dt>On rental</dt><dd><a class="link-inline" @href('rental.show', $now)>{{ $now->number() }}</a> · {{ $now->client->name ?? '–' }}<br><span class="muted">{{ $now->start_date->format('j M Y') }} – {{ $now->end_date->format('j M Y') }}</span></dd>
           @endif
           @if ($status?->note)<dt>Note</dt><dd>{{ $status->note }}</dd>@endif
-          <dt>Next booking</dt><dd>@if ($next)<a class="link-inline" href="{{ route('rental.show', $next) }}">{{ $next->number() }}</a> · {{ $next->client->name ?? '–' }} · {{ $next->start_date->format('j M Y') }}@else – @endif</dd>
+          <dt>Next booking</dt><dd>@if ($next)<a class="link-inline" @href('rental.show', $next)>{{ $next->number() }}</a> · {{ $next->client->name ?? '–' }} · {{ $next->start_date->format('j M Y') }}@else – @endif</dd>
           <dt>Hourmeter</dt><dd>{{ $hours !== null ? number_format($hours, 1).' hrs' : '–' }}</dd>
-          <dt>Schedule</dt><dd><a class="link-inline" href="{{ route('schedule', ['q' => $machine->unit_id]) }}">See on the schedule ›</a></dd>
+          @opens('schedule')<dt>Schedule</dt><dd><a class="link-inline" href="{{ route('schedule', ['q' => $machine->unit_id]) }}">See on the schedule ›</a></dd>@endopens
+
         </dl>
       </div>
       <div class="panel">
@@ -91,7 +92,7 @@
     <div class="panel">
       <div class="row" style="border-top:0;padding:0"><h2>Rental history</h2><small class="muted">Latest 10</small></div>
       @forelse ($jobs as $j)
-        <a class="row" href="{{ route('rental.show', $j) }}">
+        <a class="row" @href('rental.show', $j)>
           <div><strong>{{ $j->client->name ?? '–' }}</strong><small>{{ $j->number() }} · {{ $j->site_name ?? '–' }}</small></div>
           <div class="right"><small>{{ $j->start_date->format('j M Y') }} – {{ $j->end_date->format('j M Y') }}</small>
             @php $ph = ($status->late ?? null)?->is($j) ? 'late' : $j->phase(); @endphp

@@ -32,7 +32,7 @@
               @if ($rows->isNotEmpty())
                 <details class="rule-held">
                   <summary>Holding {{ ReadyRules::count($rows->count(), 'machine') }} now</summary>
-                  <p>@foreach ($rows as $r)<a class="link-inline" href="{{ route('fleet.show', $r->machine) }}">{{ $r->machine->unit_id }}</a>@if (! $loop->last), @endif @endforeach</p>
+                  <p>@foreach ($rows as $r)<a class="link-inline" @href('fleet.show', $r->machine)>{{ $r->machine->unit_id }}</a>@if (! $loop->last), @endif @endforeach</p>
                 </details>
               @endif
             </div>

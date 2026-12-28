@@ -4,13 +4,16 @@
 @endphp
 
 @section('content')
-  <x-header />
+  <x-header :flat="! $fleet" />
+  {{-- Each number shows only to people who can open the page behind it (update-126). --}}
+  @if ($fleet)
   <section class="stats" aria-label="Fleet">
     <a class="card stat" href="{{ route('fleet', ['owner' => 'own_fleet']) }}"><span>Own fleet</span><strong>{{ $fleet->own_fleet }} units</strong><em>All depots</em></a>
     <a class="card stat" href="{{ route('fleet', ['tab' => 'ready', 'owner' => 'own_fleet']) }}"><span>Rental ready</span><strong>{{ $fleet->rental_ready }} units</strong><em>{{ $pct($fleet->rental_ready, $fleet->own_fleet) }}</em></a>
     <a class="card stat" href="{{ route('fleet', ['tab' => 'rented', 'owner' => 'own_fleet']) }}"><span>On rental</span><strong>{{ $fleet->on_rent }} units</strong><em>{{ $pct($fleet->on_rent, $fleet->own_fleet) }}</em></a>
     <a class="card stat" href="{{ route('fleet', ['tab' => 'service', 'owner' => 'own_fleet']) }}"><span>In service</span><strong>{{ $fleet->in_service }} units</strong><em>{{ $pct($fleet->in_service, $fleet->own_fleet) }}</em></a>
   </section>
+  @endif
   @if (session('status'))<div class="section"><p class="notice" style="margin:0">{{ session('status') }}</p></div>@endif
   @if (auth()->user()?->isAdmin() && $warning = \App\Backup\Backup::warning())
     <div class="section"><p class="notice warn" style="margin:0">{{ $warning }} <a class="link-inline" href="{{ route('settings.backup') }}">Open Backup</a></p></div>
@@ -18,14 +21,17 @@
   <x-home-cards />
   <div class="section"><x-install-card :dismissable="true" /></div>
 
+  @can('module', 'accounts|move|service')
   <section class="section">
     <h2>Today for you</h2>
     <div class="today">
       @can('module', ['accounts'])
         <a href="{{ route('accounts', ['jobs' => 'all']) }}" class="warn"><strong>{{ $today->invoices_due }}</strong><span>Invoices due today</span></a>
       @endcan
+      @opens('mob')
       <a href="{{ route('mob') }}"><strong>{{ $today->mobs_today }}</strong><span>Mobs today</span></a>
       <a href="{{ route('demob') }}"><strong>{{ $today->demobs_today }}</strong><span>Demobs today</span></a>
+      @endopens
     </div>
     @if ($overdue)
       <div class="today">
@@ -35,6 +41,7 @@
       </div>
     @endif
   </section>
+  @endcan
 
   <section class="section">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">

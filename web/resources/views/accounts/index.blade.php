@@ -32,7 +32,7 @@
     </dialog>
     <x-flash />
     @if ($job)
-      <p class="notice flash-row"><span>Showing only the invoices of <a class="link-inline" href="{{ route('rental.show', $job) }}">{{ $job->number() }}</a>: {{ $job->machine->unit_id ?? '–' }}, {{ $job->client->name ?? '–' }}{{ $job->mmhe && $job->mmhe_project ? ' – '.$job->mmhe_project : '' }}.</span>
+      <p class="notice flash-row"><span>Showing only the invoices of <a class="link-inline" @href('rental.show', $job)>{{ $job->number() }}</a>: {{ $job->machine->unit_id ?? '–' }}, {{ $job->client->name ?? '–' }}{{ $job->mmhe && $job->mmhe_project ? ' – '.$job->mmhe_project : '' }}.</span>
         <a class="btn ghost small" href="{{ route('accounts', array_filter(['jobs' => $keep['jobs']])) }}">Show all</a></p>
     @endif
     @if ($flagCount && ! $flagged && ! $job)
@@ -72,7 +72,7 @@
                 <td class="nowrap"><a href="{{ route('accounts.show', $l->id) }}">{{ $l->invoice_no ?: '—' }}</a>@if (! $l->invoiced && $l->invoice_no)<small>not issued</small>@endif</td>
                 <td class="wide nowrap">{{ $day($l->invoiced ? ($l->invoice_date ?? $l->due_date) : $l->due_date) }}</td>
                 <td class="client">
-                  @if ($l->job?->client_id)<a href="{{ route('clients.show', $l->job->client_id) }}">{{ $l->client_name ?: '–' }}</a>@else{{ $l->client_name ?: '–' }}@endif
+                  @if ($l->job?->client_id)<a @href('clients.show', $l->job->client_id)>{{ $l->client_name ?: '–' }}</a>@else{{ $l->client_name ?: '–' }}@endif
                   <span class="narrow-chips">
                     <span @class(['chip', 'only-narrow', 'orange' => $late || $stage === 'payment_overdue', 'green' => $stage === 'payment_received'])>{{ $l->machine_unit_id }} · {{ $when }}</span>
                     @if ($l->credit_for_id)<a class="chip" href="{{ route('credit-notes.show', $l->id) }}">Credit note {{ $l->cn_issued ? $l->cn_no : 'to issue' }}</a>@endif

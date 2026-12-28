@@ -40,8 +40,8 @@
               $phase === 'ended' && ! $late && ($showEnded ?? false) ? ['grey', 'Ended'] : null,
           ]);
         @endphp
-        <tr data-href="{{ route('rental.show', $job) }}" @class(['due' => $serviceDue, 'flagged' => $late])>
-          <td class="nowrap"><a href="{{ route('rental.show', $job) }}"><strong>{{ $job->machine->unit_id ?? '–' }}</strong></a><x-pma :machine="$job->machine" /><small>{{ $job->machine->model ?? '' }}</small></td>
+        <tr @rowhref('rental.show', $job) @class(['due' => $serviceDue, 'flagged' => $late])>
+          <td class="nowrap"><a @href('rental.show', $job)><strong>{{ $job->machine->unit_id ?? '–' }}</strong></a><x-pma :machine="$job->machine" /><small>{{ $job->machine->model ?? '' }}</small></td>
           <td class="client">{{ $job->client->name ?? '–' }}@if ($job->mmhe && $job->mmhe_project) <span class="project">– {{ $job->mmhe_project }}</span>@endif
             @if ($chips)<span class="narrow-chips">@foreach ($chips as [$c, $t])<span class="chip {{ $c }}">{{ $t }}</span>@endforeach</span>@endif
           </td>

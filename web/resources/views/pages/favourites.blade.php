@@ -43,7 +43,7 @@
         <p class="notice" id="fav-full" style="margin:0" hidden>That's the most ({{ $max }}). Take one off to add another.</p>
         @foreach (collect($choices)->groupBy('group', true) as $group => $tiles)
           <div style="display:flex;flex-direction:column;gap:14px">
-            <h2 style="margin:0;font-size:17px">{{ $group }}</h2>
+            <h2 style="margin:0;font-size:17px">{{ \App\Support\Shortcuts::heading(auth()->user(), $group) }}</h2>
             <div class="tiles">
               @foreach ($tiles as $key => $t)
                 <button type="button" class="tile tint" data-key="{{ $key }}" aria-pressed="false"><i><x-icon :name="$t['icon']" /></i>{{ $t['label'] }}</button>

@@ -47,10 +47,11 @@
     {{-- Phone: bottom bar with Home raised in the middle. Inside Service it switches to the service bar (zul 19 Dec). --}}
     @if (request()->routeIs('service', 'service.*'))
       @php $kind = request('kind'); @endphp
-      <nav class="tabs" aria-label="Service">
+      <nav class="tabs" aria-label="Service" @unless (\App\Support\Access::opens(auth()->user(), 'service.new')) style="grid-template-columns: repeat(4, minmax(0, 1fr))" @endunless>
         <a href="{{ route('service.calls') }}" @class(['on' => request()->routeIs('service.calls*')])><x-icon name="call" :size="24" color="currentColor" />Service Call</a>
         <a href="{{ route('service.pma') }}" @class(['on' => request()->routeIs('service.pma')])><x-icon name="pma" :size="24" color="currentColor" />PMA</a>
-        <a href="{{ route('service.new') }}" @class(['home-btn', 'bare', 'on' => request()->routeIs('service.new', 'service.reports.create')]) aria-label="New service job"><span><x-icon name="add" :size="28" color="#fff" /></span></a>
+        @opens('service.new')<a href="{{ route('service.new') }}" @class(['home-btn', 'bare', 'on' => request()->routeIs('service.new', 'service.reports.create')]) aria-label="New service job"><span><x-icon name="add" :size="28" color="#fff" /></span></a>@endopens
+
         <a href="{{ route('service.reports') }}" @class(['on' => request()->routeIs('service.reports', 'service.reports.show')])><x-icon name="pm" :size="24" color="currentColor" />PM</a>
         <a href="{{ route('service.due') }}" @class(['on' => request()->routeIs('service.due')])><x-icon name="cal" :size="24" color="currentColor" />Service Due</a>
       </nav>
@@ -66,12 +67,19 @@
         <a href="{{ route('hr.attendance') }}" @if (! $sheets) style="grid-column: span 2" @endif @class(['on' => request()->routeIs('hr.attendance')])><x-icon name="pin" :size="24" color="currentColor" />Attendance</a>
       </nav>
     @else
-    <nav class="tabs" aria-label="Main">
-      <a href="{{ route('rental') }}" @class(['on' => request()->routeIs('rental')])><x-icon name="rental" :size="24" color="currentColor" />Rental</a>
-      <a href="{{ route('mob') }}" @class(['on' => request()->routeIs('mob')])><x-icon name="mob" :size="24" color="currentColor" />MOB</a>
-      <a href="{{ route('home') }}" @class(['home-btn', 'on' => request()->routeIs('home')]) aria-label="Home"><span><x-icon name="home" :size="28" color="#fff" /></span>Home</a>
-      <a href="{{ route('demob') }}" @class(['on' => request()->routeIs('demob')])><x-icon name="demob" :size="24" color="currentColor" />DEMOB</a>
-      <a href="{{ route('service') }}" @class(['on' => request()->routeIs('service', 'service.*')])><x-icon name="service" :size="24" color="currentColor" />Service</a>
+    {{-- Only pages this person can open (update-126). Home stays in the middle of whatever is left. --}}
+    @php
+      $tabs = array_values(array_filter([['rental', 'Rental'], ['mob', 'MOB'], ['demob', 'DEMOB'], ['service', 'Service']], fn ($t) => \App\Support\Access::opens(auth()->user(), $t[0])));
+      array_splice($tabs, intdiv(count($tabs) + 1, 2), 0, [['home', 'Home']]);
+    @endphp
+    <nav class="tabs" aria-label="Main" style="grid-template-columns: repeat({{ count($tabs) }}, minmax(0, 1fr))">
+      @foreach ($tabs as [$tab, $label])
+        @if ($tab === 'home')
+          <a href="{{ route('home') }}" @class(['home-btn', 'on' => request()->routeIs('home')]) aria-label="Home"><span><x-icon name="home" :size="28" color="#fff" /></span>Home</a>
+        @else
+          <a href="{{ route($tab) }}" @class(['on' => request()->routeIs($tab)])><x-icon :name="$tab" :size="24" color="currentColor" />{{ $label }}</a>
+        @endif
+      @endforeach
     </nav>
     @endif
   </div>

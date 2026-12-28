@@ -9,9 +9,7 @@
   </header>
   <div class="section">
     <div class="panel">
-      @foreach (collect(\App\Support\Shortcuts::all())->groupBy('group', true) as $name => $tiles)
-        @continue($name === 'HR' && ! \App\Hr\Hr::isMember(auth()->user()))
-        @continue($name === 'Settings' && ! \App\Support\Settings::pages(auth()->user()))
+      @foreach (\App\Support\Shortcuts::servicesFor(auth()->user()) as $name => $tiles)
         <div style="display:flex;flex-direction:column;gap:14px">
           <h2 style="margin:0;font-size:17px">{{ $name }}</h2>
           <div class="tiles">

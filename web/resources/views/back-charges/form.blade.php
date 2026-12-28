@@ -1,6 +1,6 @@
 @extends('layouts.app', ['title' => $b->exists ? 'Edit backcharge' : 'New backcharge'])
 @php
-  $back = $b->exists ? route('back-charges.show', $b) : ($job ? route('rental.show', $job) : route('back-charges'));
+  $back = $b->exists ? route('back-charges.show', $b) : ($job && Gate::allows('module', 'rental') ? route('rental.show', $job) : route('back-charges'));
   $issued = old('issued', $b->issued ? '1' : '0');
 @endphp
 
@@ -15,7 +15,7 @@
         <div><h2>Client & Job</h2><p>The client and machine come from the rental job.</p></div>
         <div class="ro-grid form-grid"><div class="span-2">
           @if ($b->exists)
-            <div class="ro-one"><span class="lbl">Rental job</span><div class="ro-val">@if ($job)<a href="{{ route('rental.show', $job) }}">{{ $job->number() }}</a> · {{ $job->client?->name }} · {{ $job->machine?->unit_id }}@else – @endif</div></div>
+            <div class="ro-one"><span class="lbl">Rental job</span><div class="ro-val">@if ($job)<a @href('rental.show', $job)>{{ $job->number() }}</a> · {{ $job->client?->name }} · {{ $job->machine?->unit_id }}@else – @endif</div></div>
           @else
             <x-job-picker :job="$job" :jobs="$jobs" />
           @endif

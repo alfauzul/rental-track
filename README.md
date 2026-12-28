@@ -25,7 +25,7 @@ The migration plan, data model and billing rules are in the project's plan docum
 
 ## Access levels
 
-Each user has a role (admin, sales, accounts, logistics, service, view only). The role fills in the default access for each module (rental, MOB/DEMOB, service, accounts, back charge, master data, reports); admins change these defaults in Settings > Access level. In HR Admin > Staff (Settings > Staff for admins without HR Admin Edit) an admin gives a person the default or customized levels. HR Admin is only set person by person. Rates, amounts and Analysis show only to people with Accounts access (view or edit), whatever their other levels: see `web/app/Support/Money.php`. See `role_defaults` and `staff_access` in the schema and `web/app/Support/Access.php`.
+Each user has a role (admin, sales, accounts, logistics, service, view only). The role fills in the default access for each module (rental, MOB/DEMOB, service, accounts, back charge, master data, reports); admins change these defaults in Settings > Access level. In HR Admin > Staff (Settings > Staff for admins without HR Admin Edit) an admin gives a person the default or customized levels. HR Admin is only set person by person. Rates, amounts and Analysis show only to people with Accounts access (view or edit), whatever their other levels: see `web/app/Support/Money.php`. See `role_defaults` and `staff_access` in the schema and `web/app/Support/Access.php`. Icons, buttons and links show only to people who can open the page behind them: use `@opens`, `@href` and `@rowhref` (see `web/app/Support/Access.php`), and `HiddenWithoutAccessTest` checks every page at every level.
 
 ## Running the import
 

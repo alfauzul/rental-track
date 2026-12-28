@@ -20,8 +20,8 @@
         <tbody>
           @forelse ($rows as $r)
             @php $job = $jobs[$r->machine_id] ?? null; $next = $r->next_pm_due ? \Carbon\Carbon::parse($r->next_pm_due) : null; @endphp
-            <tr data-href="{{ route('fleet.show', $r->machine_id) }}" @class(['due' => $job && $r->overdue])>
-              <td class="nowrap"><a href="{{ route('fleet.show', $r->machine_id) }}"><strong>{{ $r->unit_id }}</strong></a><small>{{ $r->model }}</small></td>
+            <tr @rowhref('fleet.show', $r->machine_id) @class(['due' => $job && $r->overdue])>
+              <td class="nowrap"><a @href('fleet.show', $r->machine_id)><strong>{{ $r->unit_id }}</strong></a><small>{{ $r->model }}</small></td>
               <td class="nowrap">{{ $r->last_pm_date ? \Carbon\Carbon::parse($r->last_pm_date)->format('j M Y') : 'Not recorded' }}<small>{{ $r->last_pm_report }}</small></td>
               <td class="nowrap">@if ($next)<span @class(['due-text' => $r->overdue])>{{ $next->format('j M Y') }}</span><small>{{ $r->overdue ? $next->diffInDays(today()).' days overdue' : 'in '.today()->diffInDays($next).' days' }}</small>@else – @endif</td>
               <td class="num nowrap">{{ $r->hours_since_pm !== null && $r->hours_since_pm >= 0 ? number_format($r->hours_since_pm, 0).' h' : '–' }}</td>

@@ -27,7 +27,7 @@
               <tr data-href="{{ $href }}">
                 <td class="nowrap"><a href="{{ $href }}">{{ $b->invoice_no && ! str_starts_with($b->invoice_no, '-') ? $b->invoice_no : '—' }}</a></td>
                 <td class="wide nowrap">{{ $day($b->invoice_date ?? $b->created_at) }}</td>
-                <td class="client">@if ($b->job_client_id)<a href="{{ route('clients.show', $b->job_client_id) }}">{{ $b->job_client ?: $b->client_name ?: '–' }}</a>@else{{ $b->client_name ?: '–' }}@endif
+                <td class="client">@if ($b->job_client_id)<a @href('clients.show', $b->job_client_id)>{{ $b->job_client ?: $b->client_name ?: '–' }}</a>@else{{ $b->client_name ?: '–' }}@endif
                   <span class="narrow-chips"><span @class(['chip', 'only-narrow', 'green' => $b->issued, 'orange' => ! $b->issued])>{{ $b->issued ? 'Issued' : 'To issue' }} · {{ $b->job_unit ?: $b->machine_unit_id }}</span></span>
                 </td>
                 <td class="wide nowrap">{{ $b->job_unit ?: $b->machine_unit_id ?: '–' }}</td>

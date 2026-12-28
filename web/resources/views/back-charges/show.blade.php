@@ -22,8 +22,8 @@
       <section class="doc-sec">
         <div><h2>Client & Job</h2><p>Who is charged, and for which rental job.</p></div>
         <dl class="ro-grid">
-          <div><dt>Client</dt><dd>@if ($job?->client_id)<a href="{{ route('clients.show', $job->client_id) }}">{{ $job->client?->name ?: $b->client_name }}</a>@else{{ $b->client_name ?: '–' }}@endif</dd></div>
-          <div><dt>Rental job</dt><dd>@if ($job)<a href="{{ route('rental.show', $job) }}">{{ $job->number() }}</a> · {{ RentalJob::day($job->start_date) }} – {{ $job->end_date ? RentalJob::day($job->end_date) : '–' }}@else – @endif</dd></div>
+          <div><dt>Client</dt><dd>@if ($job?->client_id)<a @href('clients.show', $job->client_id)>{{ $job->client?->name ?: $b->client_name }}</a>@else{{ $b->client_name ?: '–' }}@endif</dd></div>
+          <div><dt>Rental job</dt><dd>@if ($job)<a @href('rental.show', $job)>{{ $job->number() }}</a> · {{ RentalJob::day($job->start_date) }} – {{ $job->end_date ? RentalJob::day($job->end_date) : '–' }}@else – @endif</dd></div>
           <div><dt>Machine</dt><dd>{{ $job?->machine?->unit_id ?: ($b->machine_unit_id ?: '–') }}@if ($job?->machine) · {{ $job->machine->model }}@endif</dd></div>
           <div><dt>Sales PIC</dt><dd>{{ $job?->sales_pic ?: '–' }}</dd></div>
         </dl>

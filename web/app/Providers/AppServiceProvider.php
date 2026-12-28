@@ -6,6 +6,7 @@ use App\Models\Staff;
 use App\Support\Access;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Notifications\Messages\MailMessage;
+use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\ServiceProvider;
 
@@ -33,5 +34,11 @@ class AppServiceProvider extends ServiceProvider
         // Module access, e.g. @can('module', ['accounts', 'edit'])
         Gate::define('module', fn (Staff $staff, string $module, string $level = 'view') => Access::allows($staff, $module, $level));
         Gate::define('mark-moves', fn (Staff $staff) => Access::canMarkMoves($staff));
+
+        // Buttons and links show only to people who can open the page behind them (update-126):
+        // @opens('fleet.show') ... @endopens around a button; <a @href('fleet.show', $m)> for a name that stays as plain text; <tr @rowhref(...)> for a row.
+        Blade::if('opens', fn (string $route) => Access::opens(auth()->user(), $route));
+        Blade::directive('href', fn (string $args) => "<?php echo \\App\\Support\\Access::link('href', $args); ?>");
+        Blade::directive('rowhref', fn (string $args) => "<?php echo \\App\\Support\\Access::link('data-href', $args); ?>");
     }
 }

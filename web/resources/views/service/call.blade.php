@@ -18,8 +18,8 @@
         <h2>Call</h2>
         <dl class="facts">
           <dt>Status</dt><dd><span class="chip {{ $stateColor }}">{{ $stateLabel }}</span></dd>
-          <dt>Machine</dt><dd>@if ($call->machine)<a class="link" href="{{ route('fleet.show', $call->machine) }}">{{ $call->machine->label() }}</a><x-pma :machine="$call->machine" />@else – @endif</dd>
-          <dt>Rental job</dt><dd>@if ($call->job)<a class="link" href="{{ route('rental.show', $call->job) }}">{{ $call->job->number() }}</a> · {{ $call->job->client->name ?? '–' }}@elseif ($call->in_house) In-house (workshop) @else – @endif</dd>
+          <dt>Machine</dt><dd>@if ($call->machine)<a class="link" @href('fleet.show', $call->machine)>{{ $call->machine->label() }}</a><x-pma :machine="$call->machine" />@else – @endif</dd>
+          <dt>Rental job</dt><dd>@if ($call->job)<a class="link" @href('rental.show', $call->job)>{{ $call->job->number() }}</a> · {{ $call->job->client->name ?? '–' }}@elseif ($call->in_house) In-house (workshop) @else – @endif</dd>
           <dt>Reported</dt><dd>{{ $call->reported_at?->format('j M Y, g:i A') ?? '–' }}@if ($call->reported_by) · {{ $call->reported_by }}@endif</dd>
           <dt>Machine hours</dt><dd>{{ $call->machine_hours !== null ? number_format($call->machine_hours, 1).' h' : '–' }}</dd>
           <dt>Category</dt><dd>{{ $call->category ?? '–' }}@if ($call->engine_category) · {{ $call->engine_category }}@endif</dd>

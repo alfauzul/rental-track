@@ -30,7 +30,7 @@
                 <td class="nowrap"><a href="{{ route('credit-notes.show', $l->id) }}">{{ $l->cn_no ?: '—' }}</a></td>
                 <td class="wide nowrap">{{ $day($since) }}</td>
                 <td class="client">
-                  @if ($l->job?->client_id)<a href="{{ route('clients.show', $l->job->client_id) }}">{{ $l->client_name ?: '–' }}</a>@else{{ $l->client_name ?: '–' }}@endif
+                  @if ($l->job?->client_id)<a @href('clients.show', $l->job->client_id)>{{ $l->client_name ?: '–' }}</a>@else{{ $l->client_name ?: '–' }}@endif
                   <span class="narrow-chips">
                     <span @class(['chip', 'only-narrow', 'green' => $issued, 'orange' => ! $issued])>{{ $issued ? 'Issued' : 'To issue' }} · {{ $invNo ?: '–' }}</span>
                     @if ($l->credit_for_id)<span class="chip">Early end</span>@endif

@@ -23,7 +23,7 @@
       <x-step-bar :steps="$steps" :waiting="$toInvoice" />
     </div>
 
-    <form method="post" action="{{ route('mmhe.update', $job) }}" class="panel form" id="mmhe-form">
+    <form method="post" @if ($canEdit) action="{{ route('mmhe.update', $job) }}" @endif class="panel form" id="mmhe-form">
       @csrf @method('PUT')
       <input type="hidden" name="seen" value="{{ $steps->updated_at?->format('Y-m-d H:i:s') }}">
       <h2>Steps</h2>

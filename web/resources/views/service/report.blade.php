@@ -32,11 +32,11 @@
         <h2>Report</h2>
         <dl class="facts">
           <dt>Date</dt><dd>{{ $report->report_date?->format('j M Y, g:i A') ?? '–' }}</dd>
-          <dt>Machine</dt><dd>@if ($report->client_machine)Client's machine · {{ $report->client_model }}<small class="muted"> · S/N {{ $report->client_serial_no ?: '–' }}</small>@elseif ($report->machine)<a class="link" href="{{ route('fleet.show', $report->machine) }}">{{ $report->machine->label() }}</a>@else – @endif</dd>
+          <dt>Machine</dt><dd>@if ($report->client_machine)Client's machine · {{ $report->client_model }}<small class="muted"> · S/N {{ $report->client_serial_no ?: '–' }}</small>@elseif ($report->machine)<a class="link" @href('fleet.show', $report->machine)>{{ $report->machine->label() }}</a>@else – @endif</dd>
           <dt>Hourmeter</dt><dd>{{ $report->hourmeter !== null ? number_format($report->hourmeter, 1).' h' : '–' }}</dd>
           <dt>Client</dt><dd>{{ $report->customer ?: '–' }}</dd>
           <dt>Site</dt><dd>{{ $report->site_location ?: '–' }}</dd>
-          @if ($report->job)<dt>Rental job</dt><dd><a class="link" href="{{ route('rental.show', $report->job) }}">{{ $report->job->number() }}</a></dd>@endif
+          @if ($report->job)<dt>Rental job</dt><dd><a class="link" @href('rental.show', $report->job)>{{ $report->job->number() }}</a></dd>@endif
           @if ($report->mob_demob)<dt>MOB / DEMOB</dt><dd>{{ $report->mob_demob }}</dd>@endif
           @if ($report->category)<dt>Category</dt><dd>{{ $report->category }}</dd>@endif
           @if ($report->power())<dt>Power</dt><dd>{{ Checklists::POWER_LABELS[$report->power()] ?? $report->power() }}</dd>@elseif ($report->boom_type)<dt>Boom type</dt><dd>{{ $report->boom_type }}</dd>@endif

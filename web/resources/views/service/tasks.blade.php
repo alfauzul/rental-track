@@ -57,7 +57,7 @@
                 <td class="task-cell"><a href="{{ route('service.tasks.show', $t) }}"><strong>{{ $t->item }}</strong></a>@if ($t->description && $t->description !== $t->item)<small>{{ $t->description }}</small>@endif
                   @if ($t->visits_count)<span class="last-update">{{ $t->visits_count }} {{ Str::plural('attendance', $t->visits_count) }} · latest {{ \Carbon\Carbon::parse($t->visits_max_visited_at)->format('j M') }}</span>@endif
                   @if ($t->latestUpdate)<span class="last-update">{{ $t->updates_count }} {{ Str::plural('update', $t->updates_count) }} · latest {{ $t->latestUpdate->added_at?->format('j M') }}: {{ $t->latestUpdate->note ?: 'photos' }}</span>@endif</td>
-                <td class="wide nowrap">@if ($t->job)<a class="link" href="{{ route('rental.show', $t->job) }}">{{ $t->job->number() }}</a><small>{{ $t->job->client->name ?? '' }}</small>@else – @endif</td>
+                <td class="wide nowrap">@if ($t->job)<a class="link" @href('rental.show', $t->job)>{{ $t->job->number() }}</a><small>{{ $t->job->client->name ?? '' }}</small>@else – @endif</td>
                 <td class="nowrap">{{ $t->added_at?->format('j M Y') ?? '–' }}<small>{{ $t->added_by }}</small></td>
                 <td class="nowrap">@if ($tab === 'done'){{ $t->done_at?->format('j M Y') ?? '–' }}<small>{{ $t->done_by }}</small>@else<span @class(['due-text' => $t->target_date && $t->target_date->lt(today())])>{{ $t->target_date?->format('j M Y') ?? '–' }}</span>@endif</td>
                 <td class="nowrap"><a class="btn ghost small" href="{{ route('service.tasks.show', $t) }}">Open ›</a></td>

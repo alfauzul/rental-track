@@ -36,8 +36,8 @@
       <section class="doc-sec">
         <div><h2>Client & Job</h2><p>Who is credited, and for which rental job.</p></div>
         <dl class="ro-grid">
-          <div><dt>Client</dt><dd>@if ($job?->client_id)<a href="{{ route('clients.show', $job->client_id) }}">{{ $l->client_name ?: $job->client?->name }}</a>@else{{ $l->client_name ?: '–' }}@endif</dd></div>
-          <div><dt>Rental job</dt><dd>@if ($job)<a href="{{ route('rental.show', $job) }}">{{ $job->number() }}</a> · {{ RentalJob::day($job->start_date) }} – {{ $job->end_date ? RentalJob::day($job->end_date) : '–' }}@else – @endif</dd></div>
+          <div><dt>Client</dt><dd>@if ($job?->client_id)<a @href('clients.show', $job->client_id)>{{ $l->client_name ?: $job->client?->name }}</a>@else{{ $l->client_name ?: '–' }}@endif</dd></div>
+          <div><dt>Rental job</dt><dd>@if ($job)<a @href('rental.show', $job)>{{ $job->number() }}</a> · {{ RentalJob::day($job->start_date) }} – {{ $job->end_date ? RentalJob::day($job->end_date) : '–' }}@else – @endif</dd></div>
           <div><dt>Machine</dt><dd>{{ $l->machine_unit_id ?: '–' }}@if ($job?->machine) · {{ $job->machine->model }}@endif</dd></div>
           <div><dt>For invoice</dt><dd>@if ($invoice)<a href="{{ route('accounts.show', $invoice->id) }}">{{ $invoice->invoice_no ?: '#'.$invoice->id }}</a> · {{ $d($invoice->invoice_date) }}@else – @endif</dd></div>
         </dl>

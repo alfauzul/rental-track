@@ -1224,3 +1224,6 @@ dialog.flash-view.reads[open] { height: calc(100dvh - 24px); }
 .depot-add { display: flex; align-items: flex-end; gap: 12px; }
 .depot-add .field { flex: 0 1 320px; min-width: 0; }
 .depot-all { max-width: 320px; }
+
+/* A name whose page this person cannot open is plain text, not a link (update-126, see Access::link). */
+a.link:not([href]), a.link-inline:not([href]), .ro-val a:not([href]), dd a:not([href]) { padding: 0; color: inherit; font-weight: inherit; text-decoration: none; cursor: default; }

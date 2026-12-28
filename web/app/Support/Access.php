@@ -3,7 +3,10 @@
 namespace App\Support;
 
 use App\Models\Staff;
+use Illuminate\Routing\Route as AppRoute;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Route;
 
 /**
  * Access levels: each person has a role, and each role has a default level (none, view or edit)
@@ -83,6 +86,43 @@ class Access
     public static function canMarkMoves(Staff $staff): bool
     {
         return self::allows($staff, 'move', 'edit') || self::allows($staff, 'service');
+    }
+
+    /** True when the page's own guards ("module:" and "can:") let this person in. Buttons, icons and links ask this, so they never lead to a closed page (update-126). */
+    public static function opens(?Staff $staff, string $routeName): bool
+    {
+        $route = Route::getRoutes()->getByName($routeName);
+
+        return $staff && $route && self::opensRoute($staff, $route);
+    }
+
+    public static function opensRoute(Staff $staff, AppRoute $route): bool
+    {
+        foreach ($route->gatherMiddleware() as $guard) {
+            if (! is_string($guard) || ! preg_match('/^(module|can):(.+)$/', $guard, $g)) {
+                continue;
+            }
+            // Kept for this request only: a page asks the same thing for every row.
+            $known = request()->attributes;
+            $key = 'opens:'.$staff->id.'|'.$guard;
+            if (! $known->has($key)) {
+                $known->set($key, $g[1] === 'can' ? Gate::forUser($staff)->allows($g[2]) : self::allows($staff, ...explode(',', $g[2])));
+            }
+            if (! $known->get($key)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * For the Blade directives @href and @rowhref: the link attribute, or nothing when the person cannot open the page.
+     * An <a> without href is plain text, so the name or number still reads but cannot be tapped.
+     */
+    public static function link(string $attribute, string $routeName, mixed $params = []): string
+    {
+        return self::opens(auth()->user(), $routeName) ? $attribute.'="'.e(route($routeName, $params)).'"' : '';
     }
 
     /** The modules a role fills in, so everything but BY_HAND. @return array<string, array{name: string, hint: string}> */

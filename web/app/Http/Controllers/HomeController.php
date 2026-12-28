@@ -20,12 +20,13 @@ class HomeController extends Controller
         }
         // The same status per machine as the Fleet page, which follows Settings > Service.
         $day = CarbonImmutable::today();
-        $states = Availability::check($day, $day, null, null, 'own_fleet')->filter(fn ($r) => $r->machine->in_fleet)->countBy('state');
-        $fleet = (object) ['own_fleet' => $states->sum(), 'rental_ready' => $states['ready'] ?? 0, 'on_rent' => $states['rented'] ?? 0, 'in_service' => $states['service'] ?? 0];
+        $staff = auth()->user();
+        $states = ! Access::allows($staff, 'master') ? null : Availability::check($day, $day, null, null, 'own_fleet')->filter(fn ($r) => $r->machine->in_fleet)->countBy('state');
+        $fleet = $states === null ? null : (object) ['own_fleet' => $states->sum(), 'rental_ready' => $states['ready'] ?? 0, 'on_rent' => $states['rented'] ?? 0, 'in_service' => $states['service'] ?? 0];
         $today = DB::table('today_counts')->first();
 
         return view('pages.home', [
-            'fleet' => $fleet,
+            'fleet' => $fleet, // its cards open Fleet, so only people with Fleet access get them (update-126)
             'today' => $today ?? (object) ['invoices_due' => 0, 'mobs_today' => 0, 'demobs_today' => 0],
             // The cards open Service pages, so only people with Service access get them.
             'overdue' => Access::allows(auth()->user(), 'service') ? ServiceController::overdueCounts() : null,

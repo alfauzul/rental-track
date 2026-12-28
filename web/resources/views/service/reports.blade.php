@@ -47,7 +47,7 @@
         <ul class="wait-list">
           @foreach ($waiting[$kind] as $w)
             <li>
-              <a href="{{ route('fleet.show', $w->machine->id) }}"><strong>{{ $w->machine->unit_id }}</strong><small>{{ $w->machine->model }}</small></a>
+              <a @href('fleet.show', $w->machine->id)><strong>{{ $w->machine->unit_id }}</strong><small>{{ $w->machine->model }}</small></a>
               <span class="muted wait-why">{{ match ($w->stage) { 'ri' => 'Demobbed '.($w->since?->format('j M Y') ?? ''), 'pdi_old' => 'Last PDI over '.$pdiDays.' old', default => $w->since ? 'Since '.$w->since->format('j M Y') : 'No recent PDI' } }}</span>
               @can('module', ['service', 'edit'])
                 @if ($w->draft)<a class="btn ghost small" href="{{ route('service.reports.edit', $w->draft) }}">Resume {{ $w->draft->report_no }}</a>

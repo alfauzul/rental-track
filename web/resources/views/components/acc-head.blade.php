@@ -1,7 +1,7 @@
 @props(['title', 'desc' => null, 'crumb' => 'Accounts', 'trail' => [], 'back' => null, 'tag' => null])
 <nav class="crumbs" aria-label="Breadcrumb">
   <a href="{{ route('home') }}"><x-icon name="home" :size="14" color="currentColor" />Home</a><span>/</span>
-  <span>{{ $crumb }}</span><span>/</span>
+  @if ($crumb !== 'Accounts' || Gate::allows('module', 'accounts'))<span>{{ $crumb }}</span><span>/</span>@endif
   @foreach ($trail as [$label, $url])
     <a href="{{ $url }}">{{ $label }}</a><span>/</span>
   @endforeach

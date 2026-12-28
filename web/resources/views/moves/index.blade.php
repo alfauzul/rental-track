@@ -20,8 +20,8 @@
               $place = $kind === 'mob' ? ($m->to_location ?? $m->job?->site_name) : ($m->from_location ?? $m->job?->site_name);
               $when = $m->status === 'done' ? \App\Models\RentalJob::day($m->done_at ?? $m->planned_date) : ($m->planned_date?->isToday() ? 'Today' : $m->planned_date?->format('D').', '.\App\Models\RentalJob::day($m->planned_date));
             @endphp
-            <tr @if ($m->job) data-href="{{ route('rental.show', $m->job) }}" @endif @class(['due' => $m->isLate()])>
-              <td class="nowrap">@if ($m->job)<a href="{{ route('rental.show', $m->job) }}"><strong>{{ $m->machine->unit_id ?? '–' }}</strong></a>@else<strong>{{ $m->machine->unit_id ?? '–' }}</strong>@endif<x-pma :machine="$m->machine" /><small>{{ $m->job?->number() }}</small></td>
+            <tr @if ($m->job) @rowhref('rental.show', $m->job) @endif @class(['due' => $m->isLate()])>
+              <td class="nowrap">@if ($m->job)<a @href('rental.show', $m->job)><strong>{{ $m->machine->unit_id ?? '–' }}</strong></a>@else<strong>{{ $m->machine->unit_id ?? '–' }}</strong>@endif<x-pma :machine="$m->machine" /><small>{{ $m->job?->number() }}</small></td>
               <td class="client">{{ $m->job->client->name ?? '–' }}
                 <small class="narrow-only">{{ $when }}{{ $kind === 'demob' && $m->status === 'done' && $m->to_location ? ' · to '.$m->to_location : '' }}</small>
                 @if ($m->isLate())<span class="narrow-chips"><span class="chip orange">Late</span></span>@endif

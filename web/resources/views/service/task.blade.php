@@ -26,8 +26,8 @@
         <h2>{{ $task->item }}</h2>
         <dl class="facts">
           <dt>Status</dt><dd>@if ($task->done)<span class="chip green">Done</span>@else<span class="chip red">Open</span>@endif</dd>
-          <dt>Machine</dt><dd>@if ($task->machine)<a class="link" href="{{ route('fleet.show', $task->machine) }}">{{ $task->machine->label() }}</a><x-pma :machine="$task->machine" />@else – @endif</dd>
-          <dt>Rental job</dt><dd>@if ($task->job)<a class="link" href="{{ route('rental.show', $task->job) }}">{{ $task->job->number() }}</a> · {{ $task->job->client->name ?? '–' }}@else – @endif</dd>
+          <dt>Machine</dt><dd>@if ($task->machine)<a class="link" @href('fleet.show', $task->machine)>{{ $task->machine->label() }}</a><x-pma :machine="$task->machine" />@else – @endif</dd>
+          <dt>Rental job</dt><dd>@if ($task->job)<a class="link" @href('rental.show', $task->job)>{{ $task->job->number() }}</a> · {{ $task->job->client->name ?? '–' }}@else – @endif</dd>
           <dt>Added</dt><dd>{{ $task->added_at?->format('j M Y, g:i A') ?? '–' }}@if ($task->added_by) · {{ $task->added_by }}@endif</dd>
           <dt>Target</dt><dd><span @class(['due-text' => $late])>{{ $task->target_date?->format('j M Y') ?? '–' }}</span></dd>
           <dt>Attendances</dt><dd>{{ $task->visits->count() ?: '–' }}</dd>

@@ -7,11 +7,11 @@
     <tbody>
       @forelse ($trips as $t)
         @php $date = $t->done_at ?? $t->planned_date; @endphp
-        <tr @if ($t->job) data-href="{{ route('rental.show', $t->job) }}" @endif>
+        <tr @if ($t->job) @rowhref('rental.show', $t->job) @endif>
           <td class="nowrap">{{ $date?->format('j M Y') ?? '–' }}@if ($t->status !== 'done')<small>{{ $t->status === 'cancelled' ? 'Cancelled' : 'Planned' }}</small>@endif</td>
           <td><span @class(['chip', 'orange' => $t->kind === 'mob', 'green' => $t->kind === 'demob'])>{{ Movement::KINDS[$t->kind] ?? $t->kind }}</span></td>
-          <td class="nowrap">@if ($t->machine)<a class="link-inline" href="{{ route('fleet.show', $t->machine) }}">{{ $t->machine->unit_id }}</a>@else – @endif</td>
-          <td>@if ($t->job)<a class="link-inline" href="{{ route('rental.show', $t->job) }}">{{ $t->job->client->name ?? $t->job->number() }}</a>@else – @endif</td>
+          <td class="nowrap">@if ($t->machine)<a class="link-inline" @href('fleet.show', $t->machine)>{{ $t->machine->unit_id }}</a>@else – @endif</td>
+          <td>@if ($t->job)<a class="link-inline" @href('rental.show', $t->job)>{{ $t->job->client->name ?? $t->job->number() }}</a>@else – @endif</td>
           <td class="wide">{{ ($t->kind === 'demob' ? $t->from_location : $t->to_location) ?: ($t->job->site_name ?? '–') }}</td>
           <td class="wide nowrap">{{ ($show === 'vehicle' ? $t->vehicleNo() : $t->driverName()) ?: '–' }}</td>
         </tr>

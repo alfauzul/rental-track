@@ -1,7 +1,7 @@
 @extends('layouts.app', ['title' => 'New invoice'])
 
 @section('content')
-  @php $back = $job ? route('rental.show', $job) : route('accounts'); @endphp
+  @php $back = $job && Gate::allows('module', 'rental') ? route('rental.show', $job) : route('accounts'); @endphp
   <div class="acc-page">
     <x-acc-head title="New Invoice" :back="$back" :trail="[['Invoices', route('accounts')]]" desc="An invoice added by hand, e.g. an extra charge or a period the billing rules do not cover." />
     <x-flash />

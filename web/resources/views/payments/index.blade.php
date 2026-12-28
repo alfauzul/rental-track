@@ -24,7 +24,7 @@
                 <td class="nowrap"><a href="{{ route('accounts.show', $p->line_id) }}">{{ $p->invoice_no ?: '—' }}</a></td>
                 <td class="wide nowrap">{{ $day($p->payment_date) }}</td>
                 <td class="client">
-                  @if ($job?->client_id)<a href="{{ route('clients.show', $job->client_id) }}">{{ $p->client_name ?: '–' }}</a>@else{{ $p->client_name ?: '–' }}@endif
+                  @if ($job?->client_id)<a @href('clients.show', $job->client_id)>{{ $p->client_name ?: '–' }}</a>@else{{ $p->client_name ?: '–' }}@endif
                   <span class="narrow-chips"><span class="chip green only-narrow">Paid {{ $p->payment_date ? \App\Models\RentalJob::day($p->payment_date) : '' }}@if ($p->reference) · {{ $p->reference }}@endif</span></span>
                 </td>
                 <td class="wide nowrap">{{ $p->machine_unit_id ?: '–' }}<small>{{ $job ? $job->number() : '' }}</small></td>

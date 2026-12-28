@@ -1,7 +1,7 @@
 @props(['job' => null, 'jobs' => []])
 @if ($job)
   <div class="ro-one"><span class="lbl">Rental job</span>
-    <div class="ro-val"><a href="{{ route('rental.show', $job) }}">{{ $job->number() }}</a> · {{ $job->client?->name }} · {{ $job->machine?->unit_id }}</div>
+    <div class="ro-val"><a @href('rental.show', $job)>{{ $job->number() }}</a> · {{ $job->client?->name }} · {{ $job->machine?->unit_id }}</div>
     <input type="hidden" name="job" value="{{ $job->number() }}">
   </div>
 @else

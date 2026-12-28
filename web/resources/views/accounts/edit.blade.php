@@ -23,7 +23,7 @@
         <div><h2>Billing</h2><p>{{ $from }}</p></div>
         <dl class="ro-grid">
           <div><dt>Client</dt><dd>{{ $l->client_name ?: '–' }}</dd></div>
-          <div><dt>Rental job</dt><dd>@if ($job)<a href="{{ route('rental.show', $job) }}">{{ $job->number() }}</a> · {{ $l->machine_unit_id }}@else{{ $l->machine_unit_id ?: '–' }}@endif</dd></div>
+          <div><dt>Rental job</dt><dd>@if ($job)<a @href('rental.show', $job)>{{ $job->number() }}</a> · {{ $l->machine_unit_id }}@else{{ $l->machine_unit_id ?: '–' }}@endif</dd></div>
           <div><dt>Period</dt><dd>{{ $l->period_start ? $d($l->period_start).' – '.$d($l->period_end) : '–' }}</dd></div>
           <div><dt>Due to invoice</dt><dd>{{ $d($l->due_date) }}</dd></div>
           <div><dt>Rate (RM)</dt><dd>{{ $l->rate !== null ? $money($l->rate).' / '.(RentalJob::PER[$l->rental_type] ?? '–') : '–' }}</dd></div>
