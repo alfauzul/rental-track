@@ -109,8 +109,9 @@ class FleetController extends Controller
         $next = $jobs->where('status', 'confirmed')->filter(fn ($j) => $j->start_date->gt($today))->sortBy('start_date')->first();
         $tasks = DB::table('service_tasks')->where('machine_id', $machine->id)->whereNull('deleted_at')
             ->orderBy('done')->orderByDesc('added_at')->limit(8)->get();
-        $reports = InspectionReport::live()->where('machine_id', $machine->id)
-            ->orderByDesc('report_date')->limit(10)->get(['id', 'report_no', 'machine_type', 'status', 'kind', 'inspection_type', 'report_date', 'hourmeter', 'customer', 'pdf_url']);
+        // The page switches between the latest 10 PMs and the latest 10 of every kind (zul 28 Dec).
+        $latest = fn ($q) => $q->where('machine_id', $machine->id)->orderByDesc('report_date')->orderByDesc('id')->limit(10)->get(['id', 'report_no', 'machine_type', 'status', 'kind', 'inspection_type', 'report_date', 'hourmeter', 'customer', 'pdf_url']);
+        $reports = ['pm' => $latest(InspectionReport::live()->pmWork()), 'all' => $latest(InspectionReport::live())];
 
         $lastPm = $machine->lastPm();
         $reading = $machine->latestReading();

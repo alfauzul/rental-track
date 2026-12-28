@@ -102,6 +102,24 @@ class FleetTest extends TestCase
         $this->assertSame(12.4, $m->fresh()->current_hourmeter);
     }
 
+    /** update-122: PM shows the latest 10 PMs, however many other reports came after them; All shows every kind. */
+    public function test_machine_page_switches_between_pm_and_all_reports(): void
+    {
+        $m = Machine::forceCreate(['unit_id' => 'SW-'.uniqid(), 'model' => 'GS-1930', 'machine_type' => 'scissor_lift', 'ownership' => 'own_fleet', 'in_fleet' => true]);
+        $tag = uniqid();
+        $report = fn ($no, $kind, $type, $days) => InspectionReport::create(['report_no' => "{$no}-{$tag}", 'machine_id' => $m->id, 'machine_type' => 'scissor_lift',
+            'kind' => $kind, 'status' => 'completed', 'inspection_type' => $type, 'report_date' => today()->subDays($days)]);
+        $report('PM', 'pm', 'First Quarterly / Every 250 Hours', 200);
+        $report('OLDPM', 'others', 'Annually / Every 1000 Hours', 300);
+        $report('DAILY', 'others', 'Daily / Every 8 Hours', 1);
+        foreach (range(1, 10) as $i) {
+            $report("PDI{$i}", $i % 2 ? 'pdi' : 'receiving', 'Daily / Every 8 Hours', 10 + $i);
+        }
+        $lists = $this->actingAs($this->person('admin'))->get("/fleet/{$m->id}")->assertOk()->viewData('reports');
+        $this->assertSame(["PM-{$tag}", "OLDPM-{$tag}"], $lists['pm']->pluck('report_no')->all());
+        $this->assertSame(["DAILY-{$tag}", ...array_map(fn ($i) => "PDI{$i}-{$tag}", range(1, 9))], $lists['all']->pluck('report_no')->all());
+    }
+
     public function test_drive_settings_connect_and_document_upload(): void
     {
         config(['services.google.client_id' => 'cid', 'services.google.client_secret' => 'secret']);

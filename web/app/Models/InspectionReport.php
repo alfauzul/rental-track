@@ -218,6 +218,13 @@ class InspectionReport extends Model
         return $q->where('inspection_reports.status', 'completed');
     }
 
+    /** PM reports, plus the quarterly to annual PMs that the Service App filed under Others: those count as the last PM too. */
+    public function scopePmWork(Builder $q): Builder
+    {
+        return $q->where(fn ($w) => $w->where('inspection_reports.kind', 'pm')
+            ->orWhereRaw("inspection_reports.inspection_type REGEXP 'quarterly|semi-annually|annually'"));
+    }
+
     public function scopeLive(Builder $q): Builder
     {
         return $q->whereNull('inspection_reports.deleted_at');
