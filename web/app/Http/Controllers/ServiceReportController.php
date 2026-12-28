@@ -61,9 +61,9 @@ class ServiceReportController extends Controller
 
     private function form(InspectionReport $report)
     {
-        $machine = $report->machine_id ? Machine::find($report->machine_id) : null;
+        $machine = $report->machine_id ? Machine::withTrashed()->find($report->machine_id) : null;
         // Own fleet only: cross rent machines are not serviced by us (zul 19 Dec). A draft keeps its machine.
-        $machines = Machine::where(fn ($q) => $q->where('ownership', 'own_fleet')->when($report->machine_id, fn ($w) => $w->orWhere('id', $report->machine_id)))
+        $machines = Machine::withTrashed()->where(fn ($q) => $q->where(fn ($o) => $o->where('ownership', 'own_fleet')->whereNull('deleted_at'))->when($report->machine_id, fn ($w) => $w->orWhere('id', $report->machine_id)))
             ->orderBy('unit_id')->get(['id', 'unit_id', 'model', 'machine_type', 'boom_type', 'current_hourmeter', 'hidden']);
 
         return view('service.report-form', [
@@ -185,7 +185,7 @@ class ServiceReportController extends Controller
         $client = $report ? $report->client_machine : $request->boolean('client_machine');
         if (! $report) {
             $rules['client_machine'] = ['nullable', 'boolean'];
-            $rules['machine_id'] = $client ? ['nullable'] : ['required', 'integer', Rule::exists('machines', 'id')->where('ownership', 'own_fleet')];
+            $rules['machine_id'] = $client ? ['nullable'] : ['required', 'integer', Machine::existsRule()->where('ownership', 'own_fleet')];
             $rules['client_type'] = $client ? ['required', Rule::in(array_keys(Checklists::POWER))] : ['nullable'];
         }
         if ($client) {

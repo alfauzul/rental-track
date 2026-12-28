@@ -44,8 +44,8 @@ class DepotController extends Controller
             return redirect()->route('settings.depots')->with('error', $name.' still has '.$n.($n === 1 ? ' machine' : ' machines').'. Move '.($n === 1 ? 'it' : 'them').' to another depot first.');
         }
         DB::transaction(function () use ($depot) {
-            // What is left are machines on rental that were last in this depot; their next DEMOB says where they go.
-            Machine::where('depot_id', $depot)->update(['depot_id' => null]);
+            // What is left are deleted machines, and machines on rental that were last in this depot; their next DEMOB says where they go.
+            Machine::withTrashed()->where('depot_id', $depot)->update(['depot_id' => null]);
             DB::table('depots')->where('id', $depot)->delete();
         });
         Hr::audit((int) $request->user()->id, 'depot_removed', 'settings', null, $name);

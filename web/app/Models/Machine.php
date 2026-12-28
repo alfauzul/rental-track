@@ -5,10 +5,16 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\Rules\Exists;
 
 class Machine extends Model
 {
+    // A deleted machine (update-131) leaves every list and pick list; its jobs, moves and reports stay and still show its ID.
+    use SoftDeletes;
+
     public $timestamps = false;
 
     // No column filter: a value for a column the database lacks (an update SQL not run yet) fails loudly instead of being dropped.
@@ -72,6 +78,34 @@ class Machine extends Model
         if ($reading && $reading->hours !== $this->current_hourmeter) {
             $this->update(['current_hourmeter' => $reading->hours]);
         }
+    }
+
+    /** Form rule for a chosen machine: not a deleted one, except the machine the record already has. */
+    public static function existsRule(?int $keep = null): Exists
+    {
+        return Rule::exists('machines', 'id')->where(fn ($q) => $q->where(fn ($w) => $w->whereNull('deleted_at')->when($keep, fn ($k) => $k->orWhere('id', $keep))));
+    }
+
+    /**
+     * What still has to be finished before this machine can be deleted, as short texts; empty = it can go.
+     * Otherwise it would drop off the schedule while it is out or booked, or leave work open on a machine nobody can find.
+     *
+     * @return list<string>
+     */
+    public function deleteBlockers(): array
+    {
+        $count = fn (int $n, string $one, string $many) => $n ? $n.' '.($n === 1 ? $one : $many) : null;
+        $out = RentalJob::onRentNow()->where('machine_id', $this->id)->pluck('id');
+        $coming = RentalJob::live()->where('machine_id', $this->id)->whereIn('status', ['confirmed', 'tentative'])
+            ->where('end_date', '>=', today()->toDateString())->whereNotIn('id', $out)->count();
+
+        return array_values(array_filter([
+            $out->isNotEmpty() ? 'it is on rental now ('.RentalJob::find($out->first())->number().')' : null,
+            $count($coming, 'upcoming or tentative rental job', 'upcoming or tentative rental jobs'),
+            $count(ServiceCall::live()->where('machine_id', $this->id)->where('closed', false)->count(), 'open service call', 'open service calls'),
+            $count(ServiceTask::live()->where('machine_id', $this->id)->where('done', false)->count(), 'open workshop task', 'open workshop tasks'),
+            $count(InspectionReport::live()->where('machine_id', $this->id)->where('status', 'draft')->count(), 'unfinished service report', 'unfinished service reports'),
+        ]));
     }
 
     /** Active machines: the ones availability checks, the schedule and new jobs offer. Inactive = hidden. */

@@ -217,7 +217,7 @@ class InspectionReport extends Model
 
     public function machine(): BelongsTo
     {
-        return $this->belongsTo(Machine::class);
+        return $this->belongsTo(Machine::class)->withTrashed(); // records keep a deleted machine's ID
     }
 
     public function job(): BelongsTo

@@ -129,6 +129,8 @@ CREATE TABLE machines (
   current_hourmeter DECIMAL(10,1),                   -- latest reading from any report or movement
   glide_row_id     VARCHAR(64) UNIQUE,
   created_at       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  deleted_at       DATETIME,                          -- deleted from the fleet, can be restored (update-131)
+  deleted_by       VARCHAR(255),
   KEY machines_category (category),
   FOREIGN KEY (depot_id) REFERENCES depots (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

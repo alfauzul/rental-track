@@ -42,6 +42,7 @@ class HiddenWithoutAccessTest extends TestCase
         $tag = strtoupper(substr(uniqid(), -6));
         $m = Machine::forceCreate(['unit_id' => 'HD'.$tag, 'model' => 'HD-1', 'machine_type' => 'boom_lift', 'ownership' => 'own_fleet', 'pma_expiry' => today()->addDays(9),
             'mmhe_epass_tracked' => true, 'mmhe_epass_expiry' => today()->addDays(9)]);
+        $gone = Machine::forceCreate(['unit_id' => 'HG'.$tag, 'model' => 'HD-1', 'machine_type' => 'boom_lift', 'ownership' => 'own_fleet', 'deleted_at' => now()]);
         $free = Machine::forceCreate(['unit_id' => 'HF'.$tag, 'model' => 'HD-1', 'machine_type' => 'boom_lift', 'ownership' => 'own_fleet']);
         $c = Client::forceCreate(['name' => 'Hidden client '.$tag]);
         $v = Vehicle::forceCreate(['plate_no' => 'V'.$tag]);
@@ -70,7 +71,7 @@ class HiddenWithoutAccessTest extends TestCase
         $q = '?q='.$tag;
 
         return ['/', '/services', '/favourites', '/menu', '/profile', '/my-team', '/notifications', '/notifications/settings', "/search$q", '/settings',
-            "/fleet$q", "/fleet/{$m->id}", "/fleet/{$free->id}", "/fleet/{$m->id}/edit", '/fleet/mmhe-epass', '/fleet/depots', '/fleet/new',
+            "/fleet$q", "/fleet/{$m->id}", "/fleet/{$free->id}", "/fleet/{$m->id}/edit", "/fleet/{$gone->id}", "/fleet$q&tab=deleted", '/fleet/mmhe-epass', '/fleet/depots', '/fleet/new',
             "/clients$q", "/clients/{$c->id}", "/clients/{$c->id}/edit", "/drivers$q", "/drivers/{$d->id}", "/vehicles$q", "/vehicles/{$v->id}",
             "/rental$q", "/rental$q&tab=all", "/rental/{$j->id}", "/rental/{$next->id}", "/rental/{$old->id}", "/rental/{$j->id}/edit", "/rental/{$j->id}/swap", '/rental/new', '/rental/new?skip=1', "/schedule$q",
             "/mmhe$q", "/mmhe/{$j->id}", '/mob', '/demob', '/mob?tab=done', '/demob?tab=done',

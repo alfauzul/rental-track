@@ -77,9 +77,11 @@ Route::middleware('auth')->group(function () {
         Route::post('/fleet', [\App\Http\Controllers\FleetController::class, 'store'])->middleware('module:master,edit')->name('fleet.store');
         Route::get('/fleet/depots', [\App\Http\Controllers\DepotController::class, 'machines'])->middleware('module:master,edit')->name('fleet.depots');
         Route::post('/fleet/depots', [\App\Http\Controllers\DepotController::class, 'saveMachines'])->middleware('module:master,edit')->name('fleet.depots.save');
-        Route::get('/fleet/{machine}', [\App\Http\Controllers\FleetController::class, 'show'])->whereNumber('machine')->name('fleet.show');
+        Route::get('/fleet/{machine}', [\App\Http\Controllers\FleetController::class, 'show'])->whereNumber('machine')->withTrashed()->name('fleet.show');
         Route::get('/fleet/{machine}/edit', [\App\Http\Controllers\FleetController::class, 'edit'])->middleware('module:master,edit')->name('fleet.edit');
         Route::put('/fleet/{machine}', [\App\Http\Controllers\FleetController::class, 'update'])->middleware('module:master,edit')->name('fleet.update');
+        Route::delete('/fleet/{machine}', [\App\Http\Controllers\FleetController::class, 'destroy'])->middleware('module:master,edit')->whereNumber('machine')->name('fleet.destroy');
+        Route::post('/fleet/{machine}/restore', [\App\Http\Controllers\FleetController::class, 'restore'])->middleware('module:master,edit')->whereNumber('machine')->withTrashed()->name('fleet.restore');
     });
 
     // Clients (master data or rental jobs), drivers and vehicles (master data or MOB/DEMOB) (update-59).

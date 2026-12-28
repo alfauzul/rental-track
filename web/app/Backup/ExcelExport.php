@@ -207,7 +207,7 @@ class ExcelExport
             ],
             'Fleet and contacts' => [
                 'Machines' => 'SELECT m.unit_id AS `Machine`, m.model AS `Model`, m.serial_no AS `Serial no.`, m.machine_type AS `~Type`, m.boom_type AS `Boom type`, m.category AS `Category`, m.ownership AS `~Ownership`,
-                    m.hidden AS `!Hidden`, m.in_fleet AS `!In fleet`, d.name AS `Depot`, m.engine_model AS `Engine`, m.manufacture_year AS `Year made`, m.own_date AS `Owned since`, m.current_hourmeter AS `Hourmeter`,
+                    m.hidden AS `!Hidden`, m.deleted_at AS `Deleted`, m.in_fleet AS `!In fleet`, d.name AS `Depot`, m.engine_model AS `Engine`, m.manufacture_year AS `Year made`, m.own_date AS `Owned since`, m.current_hourmeter AS `Hourmeter`,
                     m.pma_no AS `PMA no.`, m.pma_expiry AS `PMA expiry`, m.pma_renewal_status AS `PMA renewal`, m.mmhe_epass_expiry AS `MMHE e-Pass expiry`,
                     s.last_pm_report AS `Last PM report`, s.last_pm_date AS `Last PM`, s.next_pm_due AS `Next PM due`, s.hours_since_pm AS `Hours since PM`,
                     m.pma_certificate_url AS `PMA certificate link`, m.operator_manual_url AS `Operator manual link`, m.parts_manual_url AS `Parts manual link`, m.service_manual_url AS `Service manual link`

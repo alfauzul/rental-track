@@ -14,23 +14,28 @@
 
 @section('content')
   <x-page-header :title="$machine->unit_id" :sub="trim(($machine->model ?? '').' · '.(FleetController::TYPES[$machine->machine_type] ?? ''), ' ·')" :back="route('fleet')">
+   @if ($machine->trashed())
+    @can('module', ['master', 'edit'])<form method="post" action="{{ route('fleet.restore', $machine) }}">@csrf<button class="btn white" type="submit">Restore</button></form>@endcan
+   @else
     @can('module', ['rental', 'edit'])@if ($state === 'ready')<a href="{{ route('rental.create', ['unit' => $machine->unit_id]) }}" class="btn white ghostish">Book</a>@endif @endcan
     @can('module', ['service', 'edit'])<a href="{{ route('service.calls.create', ['machine' => $machine->id]) }}" class="btn white ghostish">+ Service call</a>@endcan
     @can('module', ['master', 'edit'])<a href="{{ route('fleet.edit', $machine) }}" class="btn white">Edit</a>@endcan
+   @endif
   </x-page-header>
 
   <div class="section lift">
     <x-flash />
-    @if ($pma === 'expired')<p class="notice error">PMA expired on {{ $machine->pma_expiry->format('j M Y') }}.</p>
+    @if ($machine->trashed())<p class="notice warn">Deleted from the fleet on {{ $machine->deleted_at->format('j M Y') }}@if ($machine->deleted_by) by {{ $machine->deleted_by }}@endif. Its past jobs and service reports are kept.</p>@endif
+    @if ($machine->trashed()) @elseif ($pma === 'expired')<p class="notice error">PMA expired on {{ $machine->pma_expiry->format('j M Y') }}.</p>
     @elseif ($pma === 'near')<p class="notice error">PMA expires on {{ $machine->pma_expiry->format('j M Y') }} ({{ today()->diffInDays($machine->pma_expiry) }} days).</p>@endif
-    @if ($due?->overdue)<p class="notice warn">PM overdue: the last quarterly PM was {{ $due->last_pm_date?->format('j M Y') ?? 'not recorded' }}, due {{ $due->next_pm_due->format('j M Y') }}. It can still be booked; plan the PM at site.</p>@endif
+    @if ($due?->overdue && ! $machine->trashed())<p class="notice warn">PM overdue: the last quarterly PM was {{ $due->last_pm_date?->format('j M Y') ?? 'not recorded' }}, due {{ $due->next_pm_due->format('j M Y') }}. It can still be booked; plan the PM at site.</p>@endif
 
     <div class="grid-2">
       <div class="panel">
         <div class="row" style="border-top:0;padding:0">
           <h2>Status</h2>
           @if ($state)<span class="chip {{ ['ready' => 'green', 'rented' => 'orange', 'service' => 'red'][$state] }}">{{ Availability::STATES[$state] }}</span>
-          @else<span class="chip grey">Inactive</span>@endif
+          @else<span class="chip grey">{{ $machine->trashed() ? 'Deleted' : 'Inactive' }}</span>@endif
         </div>
         <dl class="facts">
           @if ($status && $status->jobs->first())
@@ -40,7 +45,7 @@
           @if ($status?->note)<dt>Note</dt><dd>{{ $status->note }}</dd>@endif
           <dt>Next booking</dt><dd>@if ($next)<a class="link-inline" @href('rental.show', $next)>{{ $next->number() }}</a> · {{ $next->client->name ?? '–' }} · {{ $next->start_date->format('j M Y') }}@else – @endif</dd>
           <dt>Hourmeter</dt><dd>{{ $hours !== null ? number_format($hours, 1).' hrs' : '–' }}</dd>
-          @opens('schedule')<dt>Schedule</dt><dd><a class="link-inline" href="{{ route('schedule', ['q' => $machine->unit_id]) }}">See on the schedule ›</a></dd>@endopens
+          @if (! $machine->trashed()) @opens('schedule')<dt>Schedule</dt><dd><a class="link-inline" href="{{ route('schedule', ['q' => $machine->unit_id]) }}">See on the schedule ›</a></dd>@endopens @endif
 
         </dl>
       </div>
@@ -68,8 +73,8 @@
           <dt>Year made</dt><dd>{{ $machine->manufacture_year ?? '–' }}</dd>
           <dt>Ownership</dt><dd>{{ FleetController::OWNERSHIP[$machine->ownership] ?? '–' }}@if ($machine->own_date) · since {{ $machine->own_date->format('M Y') }}@endif</dd>
           @if ($machine->ownership === 'own_fleet')<dt>Depot</dt><dd>{{ $site !== null ? $site.' (rental site)' : ($depot ?? '–') }}</dd>@endif
-          <dt>Status</dt><dd>{{ $machine->hidden ? 'Inactive (left out of availability checks)' : 'Active' }}</dd>
-          <dt>Fleet totals</dt><dd>{{ $machine->in_fleet ? 'Counted' : 'Not counted' }}</dd>
+          <dt>Status</dt><dd>{{ $machine->trashed() ? 'Deleted' : ($machine->hidden ? 'Inactive (left out of availability checks)' : 'Active') }}</dd>
+          <dt>Fleet totals</dt><dd>{{ $machine->in_fleet && ! $machine->trashed() ? 'Counted' : 'Not counted' }}</dd>
         </dl>
       </div>
       <div class="panel">
@@ -105,7 +110,7 @@
 
     <div class="grid-2">
       <div class="panel">
-        <div class="row" style="border-top:0;padding:0"><h2>Workshop tasks</h2><small class="muted">Open first, latest 8 @can('module', ['service', 'edit'])· <a class="link" href="{{ route('service.tasks.create', ['machine' => $machine->id]) }}">+ Task</a>@endcan</small></div>
+        <div class="row" style="border-top:0;padding:0"><h2>Workshop tasks</h2><small class="muted">Open first, latest 8 @if (! $machine->trashed()) @can('module', ['service', 'edit'])· <a class="link" href="{{ route('service.tasks.create', ['machine' => $machine->id]) }}">+ Task</a>@endcan @endif</small></div>
         @forelse ($tasks as $t)
           <div class="row column">
             <div>@can('module', 'service')<a class="link" href="{{ route('service.tasks.show', $t->id) }}"><strong>{{ $t->item }}</strong></a>@else<strong>{{ $t->item }}</strong>@endcan @if ($t->done)<span class="chip green">Done</span>@else<span class="chip red">Open</span>@endif</div>

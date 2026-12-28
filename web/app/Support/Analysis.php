@@ -69,14 +69,14 @@ class Analysis
     /** Own fleet machines counted in utilization. */
     public static function counted(): Collection
     {
-        return DB::table('machines')->where('ownership', 'own_fleet')->where('hidden', false)->where('in_fleet', true)
+        return DB::table('machines')->whereNull('deleted_at')->where('ownership', 'own_fleet')->where('hidden', false)->where('in_fleet', true)
             ->orderBy('unit_id')->get(['id', 'unit_id', 'model', 'category', 'machine_type', 'own_date']);
     }
 
     /** Machines left out: own fleet inactive or not counted. */
     public static function excluded(): Collection
     {
-        return DB::table('machines')->where('ownership', 'own_fleet')->where(fn ($q) => $q->where('hidden', true)->orWhere('in_fleet', false))
+        return DB::table('machines')->whereNull('deleted_at')->where('ownership', 'own_fleet')->where(fn ($q) => $q->where('hidden', true)->orWhere('in_fleet', false))
             ->orderBy('unit_id')->pluck('unit_id');
     }
 

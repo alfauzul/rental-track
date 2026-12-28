@@ -384,7 +384,7 @@ class RentalController extends Controller
         $request->merge($keep);
         $data = $request->validate([
             'client_name' => [Rule::requiredIf($creating), 'nullable', 'string', 'max:255'],
-            'machine_id' => [Rule::requiredIf($creating), 'nullable', 'integer', Rule::exists('machines', 'id')],
+            'machine_id' => [Rule::requiredIf($creating), 'nullable', 'integer', Machine::existsRule($job->machine_id)],
             'status' => ['required', Rule::in(array_keys(RentalJob::STATUSES))],
             'start_date' => ['required', 'date'],
             'end_date' => ['required', 'date', 'after_or_equal:start_date'],

@@ -102,5 +102,16 @@
         <button class="btn" type="submit">{{ $m->exists ? 'Save changes' : 'Add machine' }}</button>
       </div>
     </form>
+    @if ($m->exists)
+      @if ($blockers)
+        <div class="panel danger-zone"><div><strong>Delete machine</strong><p class="muted" style="margin:2px 0 0">Not possible yet: {{ implode(', ', $blockers) }}. Finish or remove these first, or set Status to Inactive above.</p></div></div>
+      @else
+        <form method="post" action="{{ route('fleet.destroy', $m) }}" class="panel danger-zone" onsubmit="return confirm({{ Js::from('Delete '.$m->unit_id.' from the fleet?') }})">
+          @csrf @method('DELETE')
+          <div><strong>Delete machine</strong><p class="muted" style="margin:2px 0 0">It leaves Fleet and every machine list. Past jobs, invoices and service reports keep it, and it can be restored from Fleet › Deleted.</p></div>
+          <button class="btn danger small" type="submit"><x-icon name="trash" :size="16" color="currentColor" />Delete</button>
+        </form>
+      @endif
+    @endif
   </div>
 @endsection

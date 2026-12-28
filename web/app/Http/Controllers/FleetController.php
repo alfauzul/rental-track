@@ -6,6 +6,7 @@ use App\Support\Notify;
 use App\Models\InspectionReport;
 use App\Models\Machine;
 use App\Models\RentalJob;
+use App\Support\Access;
 use App\Support\Availability;
 use App\Support\Depots;
 use App\Support\GoogleDrive;
@@ -17,7 +18,7 @@ use Illuminate\Validation\Rule;
 /** Fleet: every machine with its status today, PMA and service due; details, add and edit. */
 class FleetController extends Controller
 {
-    public const TABS = ['all' => 'All active', 'ready' => 'Rental ready', 'rented' => 'On rental', 'service' => 'In service', 'inactive' => 'Inactive'];
+    public const TABS = ['all' => 'All active', 'ready' => 'Rental ready', 'rented' => 'On rental', 'service' => 'In service', 'inactive' => 'Inactive', 'deleted' => 'Deleted'];
 
     public const TYPES = ['boom_lift' => 'Boom lift', 'scissor_lift' => 'Scissor lift', 'awp' => 'AWP (mast lift)', 'other' => 'Other'];
 
@@ -34,7 +35,9 @@ class FleetController extends Controller
 
     public function index(Request $request)
     {
-        $tab = array_key_exists($request->query('tab'), self::TABS) ? $request->query('tab') : 'all';
+        // Deleted machines are for the people who can restore them.
+        $tabs = Access::allows($request->user(), 'master', 'edit') ? self::TABS : array_diff_key(self::TABS, ['deleted' => 1]);
+        $tab = array_key_exists($request->query('tab'), $tabs) ? $request->query('tab') : 'all';
         $type = array_key_exists($request->query('type'), self::TYPES) ? $request->query('type') : null;
         // Own fleet by default (zul 17 Dec); the toggle switches to cross rent. Counts follow the toggle.
         $owner = Availability::owner($request->query('owner'));
@@ -48,14 +51,17 @@ class FleetController extends Controller
         $today = CarbonImmutable::today();
 
         $all = Availability::check($today, $today, null, null, $owner);
-        $inactive = Machine::where('hidden', true)->where('ownership', $owner)->with('serviceDue')->orderBy('unit_id')->get()
-            ->map(fn ($m) => (object) ['machine' => $m, 'state' => 'inactive', 'jobs' => collect(), 'freeFrom' => null, 'note' => null]);
+        $list = fn ($machines, string $state) => $machines->where('ownership', $owner)->with('serviceDue')->orderBy('unit_id')->get()
+            ->map(fn ($m) => (object) ['machine' => $m, 'state' => $state, 'jobs' => collect(), 'freeFrom' => null, 'note' => null]);
+        $inactive = $list(Machine::where('hidden', true), 'inactive');
+        $deleted = isset($tabs['deleted']) ? $list(Machine::onlyTrashed(), 'deleted') : collect();
         $counts = $all->countBy('state');
         $counts['all'] = $all->count();
         $counts['inactive'] = $inactive->count();
+        $counts['deleted'] = $deleted->count();
 
-        $rows = ($tab === 'inactive' ? $inactive : $all)
-            ->when(! in_array($tab, ['all', 'inactive'], true), fn ($c) => $c->where('state', $tab))
+        $rows = (match ($tab) { 'inactive' => $inactive, 'deleted' => $deleted, default => $all })
+            ->when(! in_array($tab, ['all', 'inactive', 'deleted'], true), fn ($c) => $c->where('state', $tab))
             ->when($type, fn ($c) => $c->filter(fn ($r) => $r->machine->machine_type === $type))
             ->when($model, fn ($c) => $c->filter(fn ($r) => $r->machine->model === $model))
             ->when($category, fn ($c) => $c->filter(fn ($r) => $r->machine->category === ($category === 'none' ? null : $category)))
@@ -83,7 +89,7 @@ class FleetController extends Controller
         }
 
         return view('fleet.index', [
-            'rows' => $rows->values(), 'tab' => $tab, 'counts' => $counts, 'type' => $type, 'owner' => $owner, 'model' => $model, 'category' => $category, 'q' => $q,
+            'rows' => $rows->values(), 'tab' => $tab, 'tabs' => $tabs, 'counts' => $counts, 'type' => $type, 'owner' => $owner, 'model' => $model, 'category' => $category, 'q' => $q,
             'depot' => $depot, 'depots' => $depots, 'models' => Availability::models(), 'categories' => Availability::categories(),
         ]);
     }
@@ -126,7 +132,7 @@ class FleetController extends Controller
 
     public function edit(Machine $machine)
     {
-        return view('fleet.form', ['m' => $machine, ...$this->lists()]);
+        return view('fleet.form', ['m' => $machine, 'blockers' => $machine->deleteBlockers(), ...$this->lists()]);
     }
 
     public function store(Request $request)
@@ -153,8 +159,29 @@ class FleetController extends Controller
         return redirect()->route('fleet.show', $machine)->with('status', 'Saved.');
     }
 
+    /** Out of the fleet (zul 28 Dec, update-131). Nothing else is removed: past records keep the machine, and it can be restored. */
+    public function destroy(Request $request, Machine $machine)
+    {
+        if ($why = $machine->deleteBlockers()) {
+            return redirect()->route('fleet.edit', $machine)->with('error', $machine->unit_id.' was not deleted: '.implode(', ', $why).'.');
+        }
+        $machine->forceFill(['deleted_at' => now(), 'deleted_by' => $request->user()->name])->save();
+
+        return redirect()->route('fleet', $machine->ownership === 'own_fleet' ? [] : ['owner' => $machine->ownership])
+            ->with('status', $machine->unit_id.' deleted. You can restore it from the Deleted tab.');
+    }
+
+    /** Back as it was, Active or Inactive. */
+    public function restore(Machine $machine)
+    {
+        $machine->forceFill(['deleted_at' => null, 'deleted_by' => null])->save();
+
+        return redirect()->route('fleet.show', $machine)->with('status', $machine->unit_id.' is back in the fleet.');
+    }
+
     private function validated(Request $request, ?Machine $machine): array
     {
+        $deletedId = Machine::onlyTrashed()->where('unit_id', trim((string) $request->input('unit_id')))->exists();
         $data = $request->validate([
             'category' => ['nullable', 'string', 'max:60'],
             'category_new' => ['exclude_unless:category,'.self::NEW_CATEGORY, 'required', 'string', 'max:60', 'not_in:none,None'],
@@ -182,7 +209,7 @@ class FleetController extends Controller
             ...collect(self::DOCS)->keys()->mapWithKeys(fn ($f) => [$f.'_file' => ['nullable', 'file', 'max:51200',
                 'mimes:pdf,jpg,jpeg,png,doc,docx,xls,xlsx']])->all(),
             'active' => ['required', 'boolean'],
-        ], ['unit_id.unique' => 'Another machine already has this ID.', 'mmhe_epass_expiry.required_if_accepted' => 'Pick the MMHE e-Pass expiry date.',
+        ], ['unit_id.unique' => $deletedId ? 'A deleted machine has this ID. Restore it from Fleet > Deleted.' : 'Another machine already has this ID.', 'mmhe_epass_expiry.required_if_accepted' => 'Pick the MMHE e-Pass expiry date.',
             'category_new.required' => 'Type a name for the new category, or pick one from the list.', 'category_new.not_in' => 'Pick another name for the category.', '*.url' => 'This must be a web link (https://...).',
             '*_file.max' => 'The file is too big (50 MB at most).', '*_file.mimes' => 'Upload a PDF, picture, Word or Excel file.']);
         foreach (array_keys(self::DOCS) as $f) {

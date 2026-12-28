@@ -38,7 +38,7 @@
     </form>
 
     <nav class="seg-tabs" aria-label="Fleet lists" style="margin-top:14px">
-      @foreach (FleetController::TABS as $key => $label)
+      @foreach ($tabs as $key => $label)
         <a href="{{ $keep(['tab' => $key === 'all' ? null : $key]) }}" @class(['on' => $tab === $key])>{{ $label }} <b>{{ $counts[$key] ?? 0 }}</b></a>
       @endforeach
     </nav>
@@ -59,7 +59,8 @@
               <td class="wide">{{ $m->category ?? '–' }}</td>
               <td class="wide">{{ FleetController::TYPES[$m->machine_type] ?? '–' }}</td>
               <td class="wide own-col">{{ FleetController::OWNERSHIP[$m->ownership] ?? '–' }}</td>
-              <td><span class="chip {{ ['ready' => 'green', 'rented' => 'orange', 'service' => 'red'][$r->state] ?? 'grey' }}">{{ Availability::STATES[$r->state] ?? 'Inactive' }}</span>
+              <td><span class="chip {{ ['ready' => 'green', 'rented' => 'orange', 'service' => 'red'][$r->state] ?? 'grey' }}">{{ Availability::STATES[$r->state] ?? ucfirst($r->state) }}</span>
+                @if ($r->state === 'deleted')<small>{{ $m->deleted_at->format('j M Y') }}@if ($m->deleted_by) by {{ $m->deleted_by }}@endif</small>@endif
                 @if ($r->state === 'rented' && ($r->late ?? null) && $r->jobs->first()?->is($r->late))<small class="due-text" title="{{ $r->late->client->name ?? '' }}">ended {{ \App\Models\RentalJob::day($r->late->end_date) }}, DEMOB not done</small>
                 @elseif ($r->state === 'rented' && $r->jobs->first())<small title="{{ $r->jobs->first()->client->name ?? '' }}">until {{ \App\Models\RentalJob::day($r->jobs->first()->end_date) }}</small>@endif
                 @if ($place && $owner === 'own_fleet')<small class="narrow-only">{{ $place }}</small>@endif</td>

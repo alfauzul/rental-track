@@ -105,7 +105,7 @@ class ServiceController extends Controller
             $call->machine_id = $request->integer('machine');
         }
 
-        return view('service.call-form', ['call' => $call, ...$this->callLists()]);
+        return view('service.call-form', ['call' => $call, ...$this->callLists($call)]);
     }
 
     public function storeCall(Request $request)
@@ -134,13 +134,13 @@ class ServiceController extends Controller
     {
         abort_if($call->deleted_at, 404);
 
-        return view('service.call-form', ['call' => $call, ...$this->callLists()]);
+        return view('service.call-form', ['call' => $call, ...$this->callLists($call)]);
     }
 
     public function updateCall(Request $request, ServiceCall $call)
     {
         abort_if($call->deleted_at, 404);
-        $data = $this->validateCall($request);
+        $data = $this->validateCall($request, $call);
         $data['issue'] = Money::restore($data['issue'], $call->issue, 'issue');
         $data['reported_by'] = ($data['reported_by'] ?? null) ?: $call->reported_by;
         $data['job_id'] = $this->jobFor($data['machine_id'], $data['reported_at']) ?? ($data['machine_id'] == $call->machine_id ? $call->job_id : null);
@@ -300,10 +300,10 @@ class ServiceController extends Controller
         return response()->json(['ok' => true]);
     }
 
-    private function validateCall(Request $request): array
+    private function validateCall(Request $request, ?ServiceCall $call = null): array
     {
         return $request->validate([
-            'machine_id' => ['required', 'integer', Rule::exists('machines', 'id')],
+            'machine_id' => ['required', 'integer', Machine::existsRule($call?->machine_id)],
             'reported_at' => ['required', 'date'],
             'reported_by' => ['nullable', 'string', 'max:255'],
             'issue' => ['required', 'string', 'max:5000'],
@@ -322,10 +322,12 @@ class ServiceController extends Controller
             ->where('start_date', '<=', $day)->where('end_date', '>=', $day)->orderByDesc('start_date')->value('id');
     }
 
-    private function callLists(): array
+    private function callLists(?ServiceCall $call = null): array
     {
         return [
-            'machines' => Machine::orderBy('unit_id')->get(['id', 'unit_id', 'model', 'hidden']),
+            // A call on a machine deleted since keeps it.
+            'machines' => Machine::withTrashed()->where(fn ($q) => $q->whereNull('deleted_at')->when($call?->machine_id, fn ($w, $id) => $w->orWhere('id', $id)))
+                ->orderBy('unit_id')->get(['id', 'unit_id', 'model', 'hidden']),
             'categories' => collect(ServiceCall::CATEGORIES)->merge(ServiceCall::whereNotNull('category')->distinct()->pluck('category'))->unique()->values(),
             'staff' => $this->serviceStaff(),
         ];
@@ -365,7 +367,7 @@ class ServiceController extends Controller
             'done' => ServiceTask::live()->where('done', true)->tap($filtered)->count(),
         ];
         // Machines that have tasks, for the machine filter.
-        $machines = Machine::whereIn('id', ServiceTask::live()->whereNotNull('machine_id')->select('machine_id'))
+        $machines = Machine::withTrashed()->whereIn('id', ServiceTask::live()->whereNotNull('machine_id')->select('machine_id'))
             ->orderBy('unit_id')->get(['id', 'unit_id', 'model']);
 
         return view('service.tasks', compact('tasks', 'tab', 'q', 'machine', 'counts', 'machines'));
@@ -379,7 +381,7 @@ class ServiceController extends Controller
     public function storeTask(Request $request)
     {
         $data = $request->validate([
-            'machine_id' => ['required', 'integer', Rule::exists('machines', 'id')],
+            'machine_id' => ['required', 'integer', Machine::existsRule()],
             'item' => ['required', 'string', 'max:255'],
             'description' => ['nullable', 'string', 'max:2000'],
             'target_date' => ['nullable', 'date'],
@@ -404,7 +406,7 @@ class ServiceController extends Controller
     {
         abort_if($task->deleted_at, 404);
         $data = $request->validate([
-            'machine_id' => ['required', 'integer', Rule::exists('machines', 'id')],
+            'machine_id' => ['required', 'integer', Machine::existsRule($task->machine_id)],
             'item' => ['required', 'string', 'max:255'],
             'description' => ['nullable', 'string', 'max:2000'],
             'target_date' => ['nullable', 'date'],
@@ -560,7 +562,7 @@ class ServiceController extends Controller
     private static function dueQuery()
     {
         return DB::table('machine_service_due as d')->join('machines as m', 'm.id', '=', 'd.machine_id')
-            ->where('m.hidden', false)->where('m.ownership', 'own_fleet');
+            ->where('m.hidden', false)->whereNull('m.deleted_at')->where('m.ownership', 'own_fleet');
     }
 
     public function due(Request $request)

@@ -104,7 +104,7 @@ class SearchController extends Controller
             $like = self::like($word);
             $j->where(fn ($w) => $w->where('site_name', 'like', $like)
                 ->orWhere(fn ($p) => $p->where('mmhe', true)->where('mmhe_project', 'like', $like))
-                ->orWhereIn('machine_id', self::unitLike(Machine::query(), $word)->select('id'))
+                ->orWhereIn('machine_id', self::unitLike(Machine::withTrashed(), $word)->select('id'))
                 ->orWhereIn('client_id', Client::where('name', 'like', $like)->select('id'))
                 // RJ-00123, rj123 or 123.
                 ->when(preg_match('/^(?:rj-?)?0*(\d{1,9})$/i', $word, $no), fn ($w) => $w->orWhere('rental_jobs.id', (int) $no[1])));
@@ -143,7 +143,7 @@ class SearchController extends Controller
             $b->where(fn ($w) => $w->where('invoice_no', 'like', $like)->orWhere('client_name', 'like', $like)
                 ->orWhere(fn ($u) => self::unitLike($u, $word, 'machine_unit_id'))
                 ->orWhereIn('job_id', DB::table('rental_jobs')->select('id')->where(fn ($s) => $s
-                    ->whereIn('machine_id', self::unitLike(Machine::query(), $word)->select('id'))
+                    ->whereIn('machine_id', self::unitLike(Machine::withTrashed(), $word)->select('id'))
                     ->orWhereIn('client_id', Client::where('name', 'like', $like)->select('id')))));
         }
 
