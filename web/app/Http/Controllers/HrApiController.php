@@ -24,7 +24,7 @@ class HrApiController extends Controller
 {
     /** action => [method, who may use it: account (Admin role or HR Admin Edit), staff, boss (supervisors and HR admins) or admin (HR Admin access level: GET needs View, POST needs Edit)] */
     private const ACTIONS = [
-        'me' => ['GET', 'staff'], 'badge' => ['GET', 'staff'], 'today' => ['GET', 'staff'], 'req_list' => ['GET', 'staff'], 'team_cal' => ['GET', 'staff'],
+        'me' => ['GET', 'staff'], 'badge' => ['GET', 'staff'], 'today' => ['GET', 'staff'], 'req_list' => ['GET', 'staff'], 'team_cal' => ['GET', 'staff'], 'leave_sched' => ['GET', 'staff'],
         'clash' => ['GET', 'staff'], 'week' => ['GET', 'staff'], 'sheets' => ['GET', 'staff'], 'att_status' => ['GET', 'staff'],
         'photo_set' => ['POST', 'staff'], 'photo_clear' => ['POST', 'staff'], 'leave_add' => ['POST', 'staff'], 'timeoff_add' => ['POST', 'staff'],
         'cancel' => ['POST', 'staff'], 'ts_item_save' => ['POST', 'staff'], 'ts_item_del' => ['POST', 'staff'], 'ts_submit' => ['POST', 'staff'],
@@ -45,6 +45,9 @@ class HrApiController extends Controller
     private const TABLES = ['ts' => 'hr_timesheets', 'lv' => 'hr_leaves', 'to' => 'hr_timeoffs'];
 
     private const DATES = ['ts' => 'work_date', 'lv' => 'start_date', 'to' => 'off_date'];
+
+    /** How many weeks the leave schedule can show; the first is the default. */
+    private const SCHED_WEEKS = [4, 8, 12];
 
     private const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
@@ -326,6 +329,23 @@ class HrApiController extends Controller
 
         return ['lv' => self::photos($this->maskTypes($lv)), 'to' => self::photos($to),
             'hol' => Hr::rows('SELECT hdate,name FROM hr_holidays WHERE hdate BETWEEN ? AND ?', [$s, $e])];
+    }
+
+    /** Leave schedule: everyone in HR with their leave and time off, from the Monday of ?from= for ?weeks= weeks. Same privacy as the team calendar. */
+    private function doLeaveSched(): array
+    {
+        $from = $this->text('from') !== '' ? $this->day('from') : $this->today;
+        $from = date('Y-m-d', strtotime('monday this week', strtotime($from)));
+        $weeks = in_array((int) $this->text('weeks'), self::SCHED_WEEKS, true) ? (int) $this->text('weeks') : self::SCHED_WEEKS[0];
+        $to = self::plus($from, $weeks * 7 - 1);
+        $lv = Hr::rows("SELECT u.id AS pid,x.type,x.start_date,x.end_date,x.days+0 AS days,x.status FROM hr_leaves x JOIN hr_people u ON u.id=x.user_id
+            WHERE u.active=1 AND x.status IN ('approved','pending') AND x.start_date<=? AND x.end_date>=? ORDER BY x.start_date", [$to, $from]);
+        $people = Hr::rows('SELECT id,id AS pid,name,photo FROM hr_people WHERE active=1 ORDER BY name');
+
+        return ['from' => $from, 'to' => $to, 'weeks' => $weeks, 'people' => self::photos($people), 'lv' => $this->maskTypes($lv),
+            'off' => Hr::rows("SELECT u.id AS pid,x.off_date,x.start_time,x.end_time,x.status FROM hr_timeoffs x JOIN hr_people u ON u.id=x.user_id
+                WHERE u.active=1 AND x.status IN ('approved','pending') AND x.off_date BETWEEN ? AND ? ORDER BY x.off_date, x.start_time", [$from, $to]),
+            'hol' => Hr::rows('SELECT hdate,name FROM hr_holidays WHERE hdate BETWEEN ? AND ? ORDER BY hdate', [$from, $to])];
     }
 
     /** Others away on these dates, own team first. */

@@ -51,6 +51,7 @@ class Shortcuts
         'HR' => [
             'hr' => ['HR', 'hr', 'hr'],
             'hr_leave' => ['Leave', 'cal', 'hr.leave'],
+            'hr_schedule' => ['Leave schedule', 'cal', 'hr.schedule'],
             'hr_timeoff' => ['Time Off', 'hourglass', 'hr.timeoff'],
             'hr_timesheet' => ['Timesheet', 'clock', 'hr.timesheet'],
             'hr_attendance' => ['Attendance', 'pin', 'hr.attendance'],

@@ -2,7 +2,7 @@
 @extends('layouts.app', ['title' => 'Settings'])
 
 @push('head')
-  <link rel="stylesheet" href="{{ asset('css/hr.css') }}?v=95">
+  <link rel="stylesheet" href="{{ asset('css/hr.css') }}?v=113">
 @endpush
 
 @section('content')
@@ -10,5 +10,5 @@
   <div class="hr" id="hr-main" tabindex="-1" data-page="{{ $page }}" data-api="{{ url('hr/api') }}" data-urls="{}"
     @isset($access) data-access="{{ json_encode($access) }}" data-me="{{ json_encode($me) }}" @endisset><p class="empty">Loading…</p></div>
   <div class="hr hr-toast" id="toast" role="status" aria-live="polite"></div>
-  <script src="{{ asset('js/hr.js') }}?v=102" defer></script>
+  <script src="{{ asset('js/hr.js') }}?v=113" defer></script>
 @endsection

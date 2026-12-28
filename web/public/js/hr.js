@@ -32,7 +32,7 @@ const plural=(n,w)=>`${n} ${w}${n===1?'':'s'}`;
 const PAGES={},AFTER={};
 const root=$('#hr-main'),URLS=JSON.parse(root.dataset.urls),ACC=JSON.parse(root.dataset.access||'null'),page=root.dataset.page,ACCOUNTS=page==='staff';
 let me;
-const st={late:{},tok:0,timer:0,week:monday(todayIso()),tsd:/^\d{4}-\d{2}-\d{2}$/.test(new URLSearchParams(location.search).get('d')||'')?new URLSearchParams(location.search).get('d'):todayIso(),ym:todayIso().slice(0,7),sel:todayIso(),sf:{ts:'all',lv:'all',to:'all'},calMine:false,rf:'all',apf:'all',apAll:false,at:'staff',
+const st={late:{},tok:0,timer:0,week:monday(todayIso()),tsd:/^\d{4}-\d{2}-\d{2}$/.test(new URLSearchParams(location.search).get('d')||'')?new URLSearchParams(location.search).get('d'):todayIso(),ym:todayIso().slice(0,7),sel:todayIso(),sf:{ts:'all',lv:'all',to:'all'},calMine:false,scf:monday(todayIso()),scw:4,scOnly:false,rf:'all',apf:'all',apAll:false,at:'staff',
   sy:+todayIso().slice(0,4),sm:+todayIso().slice(5,7),suid:0,users:[],rep:[],edit:null,q:''};
 
 async function api(a,body){
@@ -111,7 +111,7 @@ PAGES.today=async()=>{
   if(d.pending.off)todo.push(['to',`${plural(d.pending.off,'time off request')} waiting for approval`,'View']);
   if(d.approvals)todo.push(['ap',`${plural(d.approvals,'item')} waiting for your approval`,'Review']);
   const who=a=>a.length?`<div class="awayrow">${a.map(p=>`<div class="away">${av(p.name,p.photo,'xl')}<small class="atype">${esc(TYPES[p.type].replace(' leave','')+(p.type==='other'?'':' leave'))}</small><b>${esc(p.name)}</b><span class="ok-dot">Approved</span></div>`).join('')}</div>`:'<p class="muted">Nobody.</p>';
-  const qa=(me.role==='staff'?'':`<a class="btn" href="${esc(URLS.ap)}">Approvals<span class="cnt" data-hr-waiting ${d.approvals?'':'hidden'}>${d.approvals}</span></a>`)+(me.admin_tabs.length?`<a class="btn" href="${esc(URLS.adm)}">HR Admin</a>`:''),quick=qa&&`<div class="quick">${qa}</div>`;
+  const qa=`<a class="btn" href="${esc(URLS.sch)}">Leave schedule</a>`+(me.role==='staff'?'':`<a class="btn" href="${esc(URLS.ap)}">Approvals<span class="cnt" data-hr-waiting ${d.approvals?'':'hidden'}>${d.approvals}</span></a>`)+(me.admin_tabs.length?`<a class="btn" href="${esc(URLS.adm)}">HR Admin</a>`:''),quick=`<div class="quick">${qa}</div>`;
   return `${quick}
   <div class="sumtop"><div class="kpis"><div class="card"><small class="eyebrow">Leave to be forfeited</small><b>${n1(d.lb.forfeit.all)} days</b><small>If unused by year end</small></div><div class="card"><small class="eyebrow">Balance leave</small><b>${n1(d.balance)} days</b><small>Current year</small></div></div>
     <div class="ytab"><h3>${new Date().getFullYear()}</h3><div><span>Entitled Leave</span><b>${n1(d.lb.E)} days</b></div><div><span>Accumulated Leave Balance</span><b>${n1(d.lb.A)} days</b></div><div><span>Previous Year Leave Balance</span><b>${n1(d.lb.P)} days</b></div><div class="tot"><span>Total Leave</span><b>${n1(d.lb.total)} days</b></div></div></div>
@@ -140,7 +140,7 @@ const reqPage=kind=>async()=>{
     return i.k==='lv'?lvRow(r,x):toRow(r,x)};
   const list=(l,none)=>jobs(isLv?LV_COLS:TO_COLS,l.map(row),none);
   const tc=isLv?'':tocCard(l.tocv);
-  return hdr(`<button class="btn pri" data-act="newreq" data-k="${kind}">${isLv?'New leave request':'New time off request'}</button>`)+tc+
+  return hdr(`<button class="btn pri" data-act="newreq" data-k="${kind}">${isLv?'New leave request':'New time off request'}</button>${isLv?`<a class="btn" href="${esc(URLS.sch)}">Leave schedule</a>`:''}`)+tc+
   `<div class="chips" role="group" aria-label="Filter">${[['all','All'],['pending','Pending'],['approved','Approved'],['past','Past']].map(([k,n])=>`<button class="chip ${st.rf===k?'on':''}" data-act="rf" data-k="${k}" aria-pressed="${st.rf===k}">${n}</button>`).join('')}</div>
   <div class="sec" style="margin-top:12px"><h2>Upcoming</h2>${list(up,isLv?'No upcoming leave.':'No upcoming time off.')}</div>
   ${pa.length?`<div class="sec"><h2>Past</h2>${list(pa)}</div>`:''}
@@ -166,6 +166,43 @@ function dayInfo(c){
   return `<div class="card"><b>${DS(st.sel)}</b>${h?`<div class="tag info" style="margin-left:8px">Holiday: ${esc(h.name)}</div>`:''}
   ${ev.length?ev.map(e=>`<div class="rec" style="padding:8px 0">${av(e.n,e.p)}<div class="rb"><span class="rt">${esc(e.n)}</span><small>${esc(e.t)}</small></div>${tag(e.s)}</div>`).join(''):'<p class="muted" style="margin-top:6px">Nobody is away.</p>'}</div>`;
 }
+/* ---------- Leave schedule (update-113) ----------
+   One row per person, one column per day, drawn with the machine Schedule's chart (.gantt in app.css). */
+/* Short names for bars too narrow for the full one. 'off' = time off. */
+const LVC={annual:'AL',emergency:'EL',nonpay:'NPL',medical:'ML',hospitalization:'HL',compassionate:'CL',maternity:'MAT',exam:'EX',other:'L',off:'TO'};
+const lvName=t=>t==='off'?'Time off':TYPES[t];
+/* Each person's bars: leave, then one per day with time off. s and e are day numbers in the window and can lie outside it. */
+function schedBars(d){
+  const by={},at=x=>Math.round((pd(x)-pd(d.from))/864e5),add=(p,b)=>(by[p]=by[p]||[]).push(b);
+  d.lv.forEach(r=>add(r.pid,{t:r.type,st:r.status,s:at(r.start_date),e:at(r.end_date),from:r.start_date,to:r.end_date,days:+r.days}));
+  d.off.forEach(r=>{const i=at(r.off_date),time=`${T(r.start_time)} to ${T(r.end_time)}${r.status==='pending'?' (pending)':''}`,same=(by[r.pid]||[]).find(b=>b.t==='off'&&b.s===i);
+    if(same){same.times.push(time);if(r.status==='approved')same.st='approved';return}
+    add(r.pid,{t:'off',st:r.status,s:i,e:i,from:r.off_date,to:r.off_date,times:[time],low:(by[r.pid]||[]).some(b=>b.s<=i&&b.e>=i)})});
+  return by;
+}
+const barWhen=b=>(b.from===b.to?D(b.from):`${D(b.from)} to ${D(b.to)}`)+(b.times?`, ${b.times.join(', ')}`:` (${plural(b.days,'day')})`);
+PAGES.sch=async()=>{
+  const d=await api(`leave_sched&from=${st.scf}&weeks=${st.scw}`),n=d.weeks*7,by=schedBars(d),hol=new Map(d.hol.map(h=>[h.hdate,h.name])),L=i=>`calc(var(--w) * ${i})`;
+  st.scd={by,people:d.people};
+  const days=Array.from({length:n},(_,i)=>addDays(d.from,i)),months=[];
+  days.forEach(x=>{const k=x.slice(0,7),l=months[months.length-1];l&&l.k===k?l.n++:months.push({k,n:1})});
+  const shown=st.scOnly?d.people.filter(p=>by[p.id]):d.people,used=Object.keys(LVC).filter(t=>Object.values(by).some(l=>l.some(b=>b.t===t)));
+  const bar=(p,b,i)=>{const s=Math.max(0,b.s),e=Math.min(n-1,b.e),w=e-s+1;
+    return `<button type="button" class="g-bar lvb t-${b.t}${b.st==='pending'?' pend':''}${b.low?' low':''}${w>4?' long':''}${b.s<0?' cut-l':''}${b.e>n-1?' cut-r':''}" style="left:${L(s)};width:${L(w)}" data-act="scbar" data-p="${p.id}" data-i="${i}" title="${esc(`${p.name}: ${lvName(b.t)}, ${barWhen(b)}, ${STAT[b.st]}`)}" aria-label="${esc(`${p.name}: ${lvName(b.t)}, ${barWhen(b)}, ${STAT[b.st]}`)}">${w>4?lvName(b.t):LVC[b.t]}</button>`};
+  const now=days.indexOf(todayIso());
+  return `<div class="sc-tools"><div class="mbar"><button class="btn" data-act="scnav" data-d="-1">&lsaquo; Earlier</button><button class="btn" data-act="scnav" data-d="0">Today</button><button class="btn" data-act="scnav" data-d="1">Later &rsaquo;</button></div>
+    <div class="seg" role="group" aria-label="People"><button class="${st.scOnly?'':'on'}" data-act="sconly" data-v="0" aria-pressed="${!st.scOnly}">Everyone</button><button class="${st.scOnly?'on':''}" data-act="sconly" data-v="1" aria-pressed="${st.scOnly}">On leave only</button></div>
+    <select data-chg="scw" aria-label="Weeks to show">${[4,8,12].map(w=>`<option value="${w}" ${w===d.weeks?'selected':''}>${w} weeks</option>`).join('')}</select></div>
+  <div class="g-legend">${used.map(t=>`<span><i class="g-key lvb t-${t}"></i>${LVC[t]} = ${lvName(t)}</span>`).join('')}<span><i class="g-key lvb pend"></i>Striped = waiting for approval</span><span><i class="g-key sc-hol"></i>Public holiday</span></div>
+  <div class="panel g-wrap sc-wrap"><div class="gantt sc" style="--days:${n}">
+    <div class="g-head"><div class="g-unit g-corner">Name</div><div class="g-cal"><div class="g-months">${months.map(m=>`<span style="width:${L(m.n)}">${m.n>2?`${MN[+m.k.slice(5)-1].slice(0,3)} ${m.k.slice(0,4)}`:''}</span>`).join('')}</div>
+      <div class="g-days">${days.map((x,i)=>`<span class="${i%7>4?'we':''}${hol.has(x)?' hol':''}${i===now?' today':''}" ${hol.has(x)?`title="${esc(hol.get(x))}"`:''}><small>${'MTWTFSS'[i%7]}</small>${+x.slice(8)}</span>`).join('')}</div></div></div>
+    ${shown.map(p=>`<div class="g-row"><div class="g-unit"><span class="sc-name">${av(p.name,p.photo,'sm')}<strong title="${esc(p.name)}">${esc(p.name)}</strong></span></div><div class="g-track">${(by[p.id]||[]).map((b,i)=>bar(p,b,i)).join('')}</div></div>`).join('')||'<p class="muted" style="padding:16px">Nobody is on leave in these weeks.</p>'}
+    ${days.map((x,i)=>i%7>4||hol.has(x)?`<span class="sc-day${hol.has(x)?' hol':''}" style="left:calc(var(--unit) + var(--w) * ${i})"></span>`:'').join('')}
+    ${now<0?'':`<span class="g-now" style="left:calc(var(--unit) + var(--w) * ${now} + var(--w) / 2)"></span>`}
+  </div></div>
+  ${d.hol.length?`<p class="muted sc-hols">Public holidays: ${d.hol.map(h=>`${DS(h.hdate)} ${esc(h.name)}`).join(' &middot; ')}</p>`:''}`;
+};
 function newReq(kind='lv'){
   const w=me.wt,hol=new Set(me.holidays.map(h=>h.hdate)),wd=w.workdays.split(',').map(Number);
   const m=modal(kind==='lv'?'New leave request':'New time off request',`<fieldset data-k="lv" ${kind==='lv'?'':'disabled hidden'}><div class="availbal"><small>Available balance</small><b>${n1(st.avail||0)} days</b><small>Annual leave left</small></div>${fld('From','start_date','date','required')}${fld('To','end_date','date','required')}
@@ -591,6 +628,9 @@ const A={
   clock:b=>clockModal(b.dir),newreq:b=>newReq(b.k),
   sf:b=>{st.sf[b.k]=b.v;const h=sumList(b.k);$('#sum-'+b.k).outerHTML=me.role==='admin'?h:readOnly(h);$(`#sum-${b.k} .seg .on`).focus()},
   rf:b=>{st.rf=b.k;render()},apf:b=>{st.apf=b.k;render()},apwho:b=>{st.apAll=b.v==='1';render()},at:b=>{st.at=b.k;st.q='';render()},
+  scnav:b=>{st.scf=+b.d?addDays(st.scf,+b.d*7*(st.scw>4?4:2)):monday(todayIso());render()},sconly:b=>{st.scOnly=b.v==='1';render()},
+  scbar:b=>{const p=st.scd.people.find(x=>x.id==b.p),x=st.scd.by[b.p][b.i];
+    modal(lvName(x.t),`<div class="acctop">${av(p.name,p.photo,'md')}<div><b>${esc(p.name)}</b><br><span>${barWhen(x)}</span></div></div><div>${tag(x.st)}</div>`,null,{plain:true})},
   calmine:b=>{st.calMine=b.v==='1';render()},
   mnav:b=>{const d=new Date(+st.ym.slice(0,4),+st.ym.slice(5)-1+ +b.d,1);st.ym=iso(d).slice(0,7);st.sel=todayIso().startsWith(st.ym)?todayIso():st.ym+'-01';render()},
   pick:(b,el)=>{st.sel=b.d;$$('.cd.sel').forEach(x=>x.classList.remove('sel'));el.classList.add('sel');$('#dayinfo').innerHTML=dayInfo(st.calData)},

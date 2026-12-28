@@ -240,6 +240,7 @@ Route::middleware('auth')->group(function () {
     Route::controller(\App\Http\Controllers\HrController::class)->prefix('hr')->group(function () {
         Route::get('/', 'page')->defaults('page', 'today')->name('hr');
         Route::get('/leave', 'page')->defaults('page', 'lv')->name('hr.leave');
+        Route::get('/leave-schedule', 'page')->defaults('page', 'sch')->name('hr.schedule');
         Route::get('/time-off', 'page')->defaults('page', 'to')->name('hr.timeoff');
         Route::get('/timesheet', 'page')->defaults('page', 'ts')->name('hr.timesheet');
         Route::get('/attendance', 'page')->defaults('page', 'att')->name('hr.attendance');

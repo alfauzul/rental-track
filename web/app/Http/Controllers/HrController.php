@@ -16,7 +16,7 @@ use Illuminate\Support\Facades\DB;
 class HrController extends Controller
 {
     /** page key (as in hr.js) => title */
-    private const PAGES = ['today' => 'HR', 'lv' => 'Leave', 'to' => 'Time Off', 'ts' => 'Timesheet', 'att' => 'Attendance',
+    private const PAGES = ['today' => 'HR', 'lv' => 'Leave', 'sch' => 'Leave schedule', 'to' => 'Time Off', 'ts' => 'Timesheet', 'att' => 'Attendance',
         'ap' => 'Approvals', 'adm' => 'HR Admin'];
 
     public function page(Request $request, string $page)

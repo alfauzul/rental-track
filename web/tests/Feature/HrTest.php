@@ -139,6 +139,35 @@ class HrTest extends TestCase
         $this->assertSame('cancelled', DB::table('hr_leaves')->where('id', $id)->value('status'));
     }
 
+    public function test_leave_schedule_lists_everyone_and_keeps_private_types_private(): void
+    {
+        $this->actingAs($this->worker)->get('/hr/leave-schedule')->assertOk()->assertSee('data-page="sch"', false);
+        $leave = fn (Staff $s, string $type, string $from, string $to, string $status) => DB::table('hr_leaves')->insert(['user_id' => $s->id, 'type' => $type,
+            'start_date' => $from, 'end_date' => $to, 'days' => 1, 'remarks' => 'secret', 'address' => '', 'status' => $status]);
+        // Wed 5 Jan 2050: the window is Mon 3 Jan to Sun 30 Jan.
+        $leave($this->other, 'medical', '2050-01-01', '2050-01-03', 'approved');
+        $leave($this->other, 'annual', '2050-01-30', '2050-02-02', 'pending');
+        $leave($this->other, 'annual', '2050-01-12', '2050-01-12', 'rejected');
+        $leave($this->other, 'annual', '2050-01-31', '2050-01-31', 'approved');
+        $gone = $this->person('Gone', 'staff');
+        $leave($gone, 'annual', '2050-01-10', '2050-01-10', 'approved');
+        $gone->forceFill(['active' => false])->save();
+        DB::table('hr_timeoffs')->insert(['user_id' => $this->worker->id, 'off_date' => '2050-01-06', 'start_time' => '09:00', 'end_time' => '11:00', 'hours' => 2, 'remarks' => '', 'status' => 'approved']);
+
+        $r = $this->read($this->worker, 'leave_sched', ['from' => '2050-01-05'])->assertOk()->assertDontSee('secret')
+            ->assertJson(['from' => '2050-01-03', 'to' => '2050-01-30', 'weeks' => 4]);
+        $this->assertSame([['other', 'approved'], ['annual', 'pending']], array_map(fn ($l) => [$l['type'], $l['status']], $r->json('lv')));
+        $this->assertSame([$this->worker->id], array_column($r->json('off'), 'pid'));
+        $names = array_column($r->json('people'), 'name');
+        $this->assertContains('Boss', $names); // people without leave have a row too
+        $this->assertNotContains('Gone', $names);
+
+        $this->assertSame('medical', $this->read($this->hr, 'leave_sched', ['from' => '2050-01-05'])->json('lv.0.type'));
+        $this->assertSame('medical', $this->read($this->other, 'leave_sched', ['from' => '2050-01-05'])->json('lv.0.type'));
+        $this->assertSame('2050-03-27', $this->read($this->worker, 'leave_sched', ['from' => '2050-01-03', 'weeks' => 12])->json('to'));
+        $this->read($this->worker, 'leave_sched', ['from' => 'x'])->assertStatus(422);
+    }
+
     public function test_no_supervisor_means_hr_admins_are_told(): void
     {
         $y = (int) date('Y') + 1;

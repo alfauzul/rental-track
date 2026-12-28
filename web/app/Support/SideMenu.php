@@ -65,6 +65,7 @@ class SideMenu
             $hr ? self::group('group.hr', 'HR', 'hr', 'Leave, time off, timesheets and attendance.', ['hr', 'hr.*'], [
                 self::page('hr', 'Dashboard', null, 'Your HR summary for today.', ['hr']),
                 self::page('hr.leave', 'Leave', null, 'Apply for leave and check your balance.', ['hr.leave']),
+                self::page('hr.schedule', 'Leave schedule', null, 'See who is on leave, and when.', ['hr.schedule']),
                 self::page('hr.timeoff', 'Time Off', null, 'Apply for time off and see your requests.', ['hr.timeoff']),
                 ! $staff || Hr::opensTimesheets($staff) ? self::page('hr.timesheet', 'Timesheet', null, 'Timesheets by month with their approval status.', ['hr.timesheet']) : null,
                 self::page('hr.attendance', 'Attendance', null, 'Clock in, clock out and see this month\'s records.', ['hr.attendance']),
