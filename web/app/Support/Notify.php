@@ -7,6 +7,7 @@ use App\Models\Machine;
 use App\Models\RentalJob;
 use App\Models\Staff;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -55,12 +56,22 @@ class Notify
 
     private static ?int $hookedApp = null;
 
+    /**
+     * The person's own bell list. Accounts entries show only while they have Accounts access (zul 28 Dec): ones received
+     * before the access was taken away are hidden, not deleted, so they are back if the access is given again.
+     */
+    public static function listFor(Staff $staff): Builder
+    {
+        return DB::table('user_notifications')->where('staff_id', $staff->id)
+            ->when(! Access::allows($staff, 'accounts'), fn ($q) => $q->whereNotIn('type', self::WITH_AMOUNTS));
+    }
+
     /** Unread count for the bell (counted once per page). */
     public static function unread(Staff $staff): int
     {
         $attrs = request()->attributes;
         if (! $attrs->has('rt-unread')) {
-            $attrs->set('rt-unread', DB::table('user_notifications')->where('staff_id', $staff->id)->whereNull('read_at')->count());
+            $attrs->set('rt-unread', self::listFor($staff)->whereNull('read_at')->count());
         }
 
         return $attrs->get('rt-unread');
@@ -165,10 +176,10 @@ class Notify
             try {
                 $subs = DB::table('push_subscriptions')->whereIn('staff_id', $n['ids'])->get();
                 // Each person's unread count goes with the message (app icon badge where the phone supports it).
-                $unread = DB::table('user_notifications')->whereIn('staff_id', $n['ids'])->whereNull('read_at')
-                    ->groupBy('staff_id')->pluck(DB::raw('count(*)'), 'staff_id');
+                $people = Staff::whereIn('id', $subs->pluck('staff_id')->unique())->get()->keyBy('id');
                 foreach ($subs->groupBy('staff_id') as $staffId => $list) {
-                    WebPush::send($list, $n['msg'] + ['badge' => (int) ($unread[$staffId] ?? 0)], $n['msg']['tag']);
+                    $unread = isset($people[$staffId]) ? self::listFor($people[$staffId])->whereNull('read_at')->count() : 0;
+                    WebPush::send($list, $n['msg'] + ['badge' => $unread], $n['msg']['tag']);
                 }
             } catch (\Throwable $e) {
                 Log::error('Push for '.$n['type'].' failed: '.$e->getMessage());

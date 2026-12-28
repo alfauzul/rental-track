@@ -147,9 +147,10 @@ class MoneyAccessTest extends TestCase
         $this->assertNoFigures($this->get("/service/calls/{$call->id}")->assertSee('Painted, RM •••'));
         $this->assertSame('Painted, RM •••', DB::table('user_notifications')->where('staff_id', $other->id)->where('type', 'service_call_closed')->value('body'));
 
-        // An old accounts notification stays in the list, without its amount.
+        // An old accounts notification is not in the list at all (zul 28 Dec); amounts in other kinds are masked.
         DB::table('user_notifications')->insert(['staff_id' => $svc->id, 'type' => 'accounts', 'title' => 'Payment RM 5,555.00 for X', 'body' => 'Client · RM 5,555.00', 'created_at' => now()]);
-        $this->assertNoFigures($this->get('/notifications')->assertSee('Payment RM ••• for X'));
+        DB::table('user_notifications')->insert(['staff_id' => $svc->id, 'type' => 'service_call_closed', 'title' => 'Old call', 'body' => 'Agreed RM 5,555.00', 'created_at' => now()]);
+        $this->assertNoFigures($this->get('/notifications')->assertDontSee('Payment')->assertSee('Agreed RM •••'));
     }
 
     public function test_mask(): void

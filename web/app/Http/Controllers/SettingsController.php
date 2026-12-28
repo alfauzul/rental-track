@@ -189,6 +189,9 @@ class SettingsController extends Controller
     public function testEmail(Request $request, string $kind)
     {
         $me = $request->user();
+        if (EmailNotices::needsAccounts($kind) && ! Access::allows($me, 'accounts')) {
+            return back()->withInput()->with('error', 'This email goes only to people with Accounts access.');
+        }
         try {
             match ($kind) {
                 'invoice_daily' => DailySummary::send($me->email),

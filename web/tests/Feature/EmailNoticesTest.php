@@ -132,6 +132,25 @@ class EmailNoticesTest extends TestCase
         $this->assertSame(['x@equip-inc.com'], DailySummary::recipients());
     }
 
+    public function test_accounts_emails_skip_colleagues_without_accounts_access(): void
+    {
+        $svc = $this->person('service');
+        $view = $this->person('service');
+        DB::table('staff_access')->insert(['staff_id' => $view->id, 'module' => 'accounts', 'level' => 'view']);
+        $admin = $this->person('admin');
+        DB::table('staff_access')->insert(['staff_id' => $admin->id, 'module' => 'accounts', 'level' => 'none']);
+        $to = implode('; ', [$svc->email, $view->email, 'inbox@outside.com']);
+        foreach (['accounts', 'accounts_deleted', 'invoice_daily', 'invoice_monthly'] as $kind) {
+            $this->set($kind, true, 'admins', $to);
+            $this->assertEqualsCanonicalizing([$view->email, 'inbox@outside.com'], EmailNotices::recipients($kind), $kind);
+        }
+        $this->set('service_call_new', true, 'none', $to);
+        $this->assertContains($svc->email, EmailNotices::recipients('service_call_new'));
+        $this->sent();
+        $this->actingAs($admin)->from('/settings/emails')->post('/settings/emails/test/invoice_daily')->assertSessionHas('error');
+        $this->assertSame([], $this->sent());
+    }
+
     public function test_test_emails_go_to_the_admin_only(): void
     {
         Mail::fake();

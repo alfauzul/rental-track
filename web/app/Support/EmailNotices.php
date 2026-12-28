@@ -119,11 +119,24 @@ class EmailNotices
         })->values();
     }
 
-    /** The extra addresses that get this email now: not those of people whose account was switched off. @return list<string> */
+    /** Emails about invoices, credit notes, backcharges and payments: never to a colleague without Accounts access (zul 28 Dec). */
+    public static function needsAccounts(string $kind): bool
+    {
+        return self::KINDS[$kind][0] === 'Accounts';
+    }
+
+    /**
+     * The extra addresses that get this email now: not those of people whose account was switched off, nor, for the
+     * Accounts emails, of people without Accounts access. An address that is no staff account always gets it.
+     *
+     * @return list<string>
+     */
     public static function extrasNow(string $kind): array
     {
         $extras = self::extras($kind);
-        $left = $extras ? Staff::where('active', false)->whereIn('email', $extras)->pluck('email')->map(fn ($e) => strtolower($e))->all() : [];
+        $left = $extras ? Staff::whereIn('email', $extras)->get()
+            ->filter(fn (Staff $s) => ! $s->active || (self::needsAccounts($kind) && ! Access::allows($s, 'accounts')))
+            ->map(fn (Staff $s) => strtolower($s->email))->all() : [];
 
         return array_values(array_diff($extras, $left));
     }
@@ -136,7 +149,8 @@ class EmailNotices
     public static function recipients(string $kind, ?Staff $actor = null): array
     {
         $people = self::members(self::defaultGroup($kind))
-            ->filter(fn (Staff $s) => ! ($actor && $s->is($actor)) && (! isset(Notify::TYPES[$kind]) || Notify::wants($s, $kind)));
+            ->filter(fn (Staff $s) => ! ($actor && $s->is($actor)) && (! isset(Notify::TYPES[$kind]) || Notify::wants($s, $kind))
+                && (! self::needsAccounts($kind) || Access::allows($s, 'accounts')));
 
         return self::unique($people->pluck('email')->all(), self::extrasNow($kind));
     }

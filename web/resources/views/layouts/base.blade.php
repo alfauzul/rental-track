@@ -64,6 +64,17 @@
         }
       });
       document.addEventListener('DOMContentLoaded', show);
+      // A shared phone or computer: its alerts follow whoever is signed in, so nobody sees the alerts of the person before.
+      var uid = root.dataset.uid;
+      if (uid && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && Notification.permission === 'granted' && localStorage.getItem('rt-push-uid') !== uid) {
+        navigator.serviceWorker.ready.then(function (reg) { return reg.pushManager.getSubscription(); }).then(function (sub) {
+          if (!sub) return null;
+          return fetch(root.dataset.scope + 'notifications/devices', {
+            method: 'POST', credentials: 'same-origin', body: JSON.stringify(sub.toJSON()),
+            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content }
+          }).then(function (r) { if (r.ok && !r.redirected) localStorage.setItem('rt-push-uid', uid); });
+        }).catch(function () {});
+      }
       var unread = root.dataset.unread;
       if (unread !== undefined && 'setAppBadge' in navigator) {
         (+unread ? navigator.setAppBadge(+unread) : navigator.clearAppBadge()).catch(function () {});

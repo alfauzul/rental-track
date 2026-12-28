@@ -12,7 +12,7 @@ class NotificationController extends Controller
 {
     public function index(Request $request)
     {
-        $items = DB::table('user_notifications')->where('staff_id', $request->user()->id)
+        $items = Notify::listFor($request->user())
             ->orderByDesc('created_at')->orderByDesc('id')->limit(100)->get();
 
         return view('notifications.index', ['items' => $items]);
@@ -21,7 +21,7 @@ class NotificationController extends Controller
     /** Opens what the notification is about, and marks it read. */
     public function open(Request $request, int $id)
     {
-        $n = DB::table('user_notifications')->where('staff_id', $request->user()->id)->where('id', $id)->first();
+        $n = Notify::listFor($request->user())->where('id', $id)->first();
         abort_unless($n, 404);
         DB::table('user_notifications')->where('id', $id)->whereNull('read_at')->update(['read_at' => now()]);
 
@@ -30,7 +30,7 @@ class NotificationController extends Controller
 
     public function readAll(Request $request)
     {
-        DB::table('user_notifications')->where('staff_id', $request->user()->id)->whereNull('read_at')->update(['read_at' => now()]);
+        Notify::listFor($request->user())->whereNull('read_at')->update(['read_at' => now()]);
 
         return redirect()->route('notifications')->with('status', 'All marked as read.');
     }
@@ -38,7 +38,7 @@ class NotificationController extends Controller
     /** Clear all: removes every notification in the person's list (zul 19 Dec, update-51). */
     public function clearAll(Request $request)
     {
-        $n = DB::table('user_notifications')->where('staff_id', $request->user()->id)->delete();
+        $n = Notify::listFor($request->user())->delete();
 
         return redirect()->route('notifications')->with('status', $n ? 'All notifications cleared.' : 'Nothing to clear.');
     }
@@ -86,8 +86,8 @@ class NotificationController extends Controller
         DB::table('push_subscriptions')->updateOrInsert(['endpoint_hash' => hash('sha256', $data['endpoint'])], [
             'staff_id' => $request->user()->id, 'endpoint' => $data['endpoint'],
             'p256dh' => $data['keys']['p256dh'], 'auth' => $data['keys']['auth'],
-            'device' => $data['device'] ?? null, 'created_at' => now(),
-        ]);
+            'created_at' => now(),
+        ] + (isset($data['device']) ? ['device' => $data['device']] : [])); // Handed over by the next person's sign-in: keeps its name.
 
         return response()->json(['ok' => true]);
     }

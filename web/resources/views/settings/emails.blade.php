@@ -50,6 +50,7 @@
                     <textarea name="e[{{ $kind }}][to]" rows="2" data-mail-to placeholder="name@equip-inc.com; other@equip-inc.com">{{ $to }}</textarea>
                     <small class="hint" data-mail-hint>Separate several addresses with ";".</small>
                   </label>
+                  @if (EmailNotices::needsAccounts($kind))<p class="muted">Colleagues without Accounts access do not get this email, even if they are added here.</p>@endif
                   @if ($heading === 'HR')<p class="muted">Added people get a copy without the link. For private leave such as medical, the copy says only "leave".</p>@endif
                   <div><button class="btn ghost small" type="submit" formaction="{{ route('settings.emails.test', $kind) }}">Send a test to me</button></div>
                 </div>

@@ -160,6 +160,57 @@ class NotificationsTest extends TestCase
         $this->assertContains('Payment RM 500.00 for '.$m->unit_id.' received by '.$acc->name, $this->titles($admin));
     }
 
+    public function test_accounts_notifications_only_with_accounts_access(): void
+    {
+        $acc = $this->person('accounts');
+        $svc = $this->person('service');
+        $set = function (string $level) use ($svc) {
+            DB::table('staff_access')->updateOrInsert(['staff_id' => $svc->id, 'module' => 'accounts'], ['level' => $level]);
+        };
+        $send = fn (string $title) => Notify::send('accounts', $title, 'RM 100.00', route('home'), $acc);
+
+        $send('Invoice A1');
+        $this->assertSame([], $this->titles($svc));
+        // View is enough, for the list and for the settings page.
+        $set('view');
+        $send('Invoice A2');
+        Notify::accountsDeleted('Backcharge', new \App\Models\BackCharge(['machine_unit_id' => 'X1']), null, 50, route('home'), $acc);
+        Notify::send('service_call_new', 'Service call S1', null, route('home'), $acc);
+        $this->actingAs($svc)->get('/notifications')->assertSee('Invoice A2')->assertSee('Backcharge for X1')->assertSee('Service call S1');
+        $this->assertSame(3, Notify::listFor($svc)->count());
+
+        // Access taken away: old ones leave the list, the bell count, the app badge and the link.
+        $set('none');
+        $id = DB::table('user_notifications')->where('staff_id', $svc->id)->where('title', 'Invoice A2')->value('id');
+        $this->actingAs($svc)->get('/notifications')->assertDontSee('Invoice A2')->assertDontSee('Backcharge for X1')->assertSee('Service call S1')
+            ->assertSee('data-unread="1"', false);
+        $this->get("/notifications/$id/open")->assertNotFound();
+        $this->get('/notifications/settings')->assertDontSee('Invoice, credit note', false);
+        $this->post('/notifications/read-all');
+        $this->assertNull(DB::table('user_notifications')->where('id', $id)->value('read_at'));
+
+        // Given back: they are there again.
+        $set('edit');
+        $this->get('/notifications')->assertSee('Invoice A2');
+    }
+
+    public function test_a_shared_device_follows_the_person_signed_in(): void
+    {
+        $acc = $this->person('accounts');
+        $svc = $this->person('service');
+        $this->subscribe($acc);
+        $row = DB::table('push_subscriptions')->where('staff_id', $acc->id)->first();
+        // What the page sends after someone else signs in on the same browser: no device name.
+        $this->actingAs($svc)->postJson('/notifications/devices', ['endpoint' => $row->endpoint, 'keys' => ['p256dh' => $row->p256dh, 'auth' => $row->auth]])->assertOk();
+        $now = DB::table('push_subscriptions')->where('endpoint_hash', $row->endpoint_hash)->get();
+        $this->assertCount(1, $now);
+        $this->assertSame([$svc->id, $row->device], [(int) $now[0]->staff_id, $now[0]->device]);
+        Http::assertNothingSent();
+        Notify::send('accounts', 'Invoice A3', null, route('home'));
+        Notify::flush();
+        Http::assertNothingSent();
+    }
+
     public function test_pma_countdown_once_a_day_and_renewal(): void
     {
         $admin = $this->person('admin');
