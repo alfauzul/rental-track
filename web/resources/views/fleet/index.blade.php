@@ -34,7 +34,7 @@
       </div>
       <button class="btn small" type="submit">Apply</button>
       @if ($q || $model || $category || $type || $depot)<a class="btn ghost small" href="{{ route('fleet', array_filter(['tab' => $tab === 'all' ? null : $tab, 'owner' => $owner === 'own_fleet' ? null : $owner])) }}">Clear</a>@endif
-      @if ($owner === 'own_fleet')@can('module', ['master', 'edit'])<a class="btn ghost small depots-narrow" href="{{ route('fleet.depots') }}">Set depots</a>@endcan@endif
+      @if ($owner === 'own_fleet')@can('module', ['master', 'edit'])<a class="btn ghost small depots-narrow" href="{{ route('fleet.depots') }}">Set depots</a>@endcan @endif
     </form>
 
     <nav class="seg-tabs" aria-label="Fleet lists" style="margin-top:14px">
