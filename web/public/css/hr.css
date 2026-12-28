@@ -17,8 +17,6 @@
 .hr .seg button { flex: 1; white-space: nowrap; }
 .hr .stat span { display: inline; }
 .hr .stats { margin: 10px 0; }
-.hr .cd.today { gap: 3px; }
-.hr .cd.today span { font-size: inherit; }
 .hr .acts { display: flex; gap: 8px; flex-wrap: wrap; }
 
 .hr [hidden] { display: none!important; }
@@ -89,16 +87,6 @@
 .hr .ck b { min-width: 22px; }
 .hr .ck.ok b { color: var(--ok); }
 .hr .ck.no b { color: var(--wt); }
-.hr .cal { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); gap: 2px; margin: 10px 0; }
-.hr .dow { text-align: center; font-size: 12px; color: var(--muted); padding: 4px 0; font-weight: 600; }
-.hr .cd { font: inherit; aspect-ratio: 1/.9; min-height: 44px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); cursor: pointer; padding: 4px; display: flex; flex-direction: column; align-items: center; gap: 3px; }
-.hr .cd:disabled { visibility: hidden; }
-.hr .cd.today { border-color: var(--brand); font-weight: 700; }
-.hr .cd.sel { background: var(--brand-tint); border-color: var(--brand); }
-.hr .cd .dots { display: flex; gap: 3px; flex-wrap: wrap; justify-content: center; }
-.hr .cd .dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
-.hr .cd .dots i.p { background: var(--wt); }
-.hr .cd .dots i.h { background: var(--brand); }
 .hr .mbar { display: flex; align-items: center; gap: 8px; }
 .hr .mbar h3 { flex: 1; }
 .hr .mbar .btn { padding: 4px 12px; min-height: 34px; }
@@ -341,7 +329,6 @@
   .hr .wtd input::-webkit-inner-spin-button { display: none; }
 }
 @media (min-width: 1024px) {
-  .hr .cd { aspect-ratio: auto; min-height: 64px; }
   #hr-main { margin: 24px 28px 0; max-width: 1100px; }
   .hr-page .page-head { padding-bottom: 24px; }
   .hr-page .header .header-actions { display: flex; }

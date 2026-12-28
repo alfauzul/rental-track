@@ -32,7 +32,7 @@ const plural=(n,w)=>`${n} ${w}${n===1?'':'s'}`;
 const PAGES={},AFTER={};
 const root=$('#hr-main'),URLS=JSON.parse(root.dataset.urls),ACC=JSON.parse(root.dataset.access||'null'),page=root.dataset.page,ACCOUNTS=page==='staff';
 let me;
-const st={late:{},tok:0,timer:0,week:monday(todayIso()),tsd:/^\d{4}-\d{2}-\d{2}$/.test(new URLSearchParams(location.search).get('d')||'')?new URLSearchParams(location.search).get('d'):todayIso(),ym:todayIso().slice(0,7),sel:todayIso(),sf:{ts:'all',lv:'all',to:'all'},calMine:false,scf:monday(todayIso()),scw:4,scOnly:false,rf:'all',apf:'all',apAll:false,at:'staff',
+const st={late:{},tok:0,timer:0,week:monday(todayIso()),tsd:/^\d{4}-\d{2}-\d{2}$/.test(new URLSearchParams(location.search).get('d')||'')?new URLSearchParams(location.search).get('d'):todayIso(),sf:{ts:'all',lv:'all',to:'all'},scf:monday(todayIso()),scw:4,scOnly:false,rf:'all',apf:'all',apAll:false,at:'staff',
   sy:+todayIso().slice(0,4),sm:+todayIso().slice(5,7),suid:0,users:[],rep:[],edit:null,q:''};
 
 async function api(a,body){
@@ -125,8 +125,8 @@ PAGES.today=async()=>{
 const convLeave=r=>({type:r.type,start_date:r.date,end_date:r.date,days:1,status:'converted',remarks:'Converted from 8 hours of time off when the counter reached 8 hours'});
 const isPast=r=>(r.end_date||r.off_date)<todayIso();
 const reqPage=kind=>async()=>{
-  const isLv=kind==='lv',[l,c]=await Promise.all([api('req_list'),isLv?api(`team_cal&ym=${st.ym}${st.calMine?'&mine=1':''}`):null]);
-  if(c)st.calData=c;st.avail=l.avail;
+  const isLv=kind==='lv',l=await api('req_list');
+  st.avail=l.avail;
   let items=isLv?[...l.lv.map(r=>({k:'lv',id:r.id,date:r.start_date,end:r.end_date,s:r.status,r})),...(l.conv||[]).map((r,i)=>({k:'cv',id:'c'+i,date:r.date,end:r.date,s:'converted',r}))]:[...l.to.map(r=>({k:'to',id:r.id,date:r.off_date,end:r.off_date,s:r.status,r})),...(l.conv||[]).map((r,i)=>({k:'cv',id:'c'+i,date:r.date,end:r.date,s:'converted',r}))];
   if(st.rf==='pending')items=items.filter(i=>i.s==='pending');
   else if(st.rf==='approved')items=items.filter(i=>i.s==='approved'||i.s==='converted');
@@ -143,29 +143,10 @@ const reqPage=kind=>async()=>{
   return hdr(`<button class="btn pri" data-act="newreq" data-k="${kind}">${isLv?'New leave request':'New time off request'}</button>${isLv?`<a class="btn" href="${esc(URLS.sch)}">Leave schedule</a>`:''}`)+tc+
   `<div class="chips" role="group" aria-label="Filter">${[['all','All'],['pending','Pending'],['approved','Approved'],['past','Past']].map(([k,n])=>`<button class="chip ${st.rf===k?'on':''}" data-act="rf" data-k="${k}" aria-pressed="${st.rf===k}">${n}</button>`).join('')}</div>
   <div class="sec" style="margin-top:12px"><h2>Upcoming</h2>${list(up,isLv?'No upcoming leave.':'No upcoming time off.')}</div>
-  ${pa.length?`<div class="sec"><h2>Past</h2>${list(pa)}</div>`:''}
-  ${isLv?`<div class="sec"><div class="mbar"><h2 style="flex:1">Team calendar</h2><div class="seg"><button class="${st.calMine?'':'on'}" data-act="calmine" data-v="0">Everyone</button><button class="${st.calMine?'on':''}" data-act="calmine" data-v="1">Mine</button></div></div>
-  <div class="mbar" style="margin-top:12px"><h3>${MN[+st.ym.slice(5)-1]} ${st.ym.slice(0,4)}</h3><button class="btn" data-act="mnav" data-d="-1" aria-label="Previous month">&lsaquo;</button><button class="btn" data-act="mnav" data-d="1" aria-label="Next month">&rsaquo;</button></div>
-  ${calGrid(c)}<div id="dayinfo">${dayInfo(c)}</div></div>`:''}`;
+  ${pa.length?`<div class="sec"><h2>Past</h2>${list(pa)}</div>`:''}`;
 };
 PAGES.lv=reqPage('lv');PAGES.to=reqPage('to');
 
-function dayEvents(c,d){
-  const ev=[];c.lv.forEach(r=>{if(r.start_date<=d&&r.end_date>=d)ev.push({n:r.name,p:r.photo,t:TYPES[r.type],s:r.status})});
-  c.to.forEach(r=>{if(r.off_date===d)ev.push({n:r.name,p:r.photo,t:`Time off ${T(r.start_time)} to ${T(r.end_time)}`,s:r.status})});return ev;
-}
-function calGrid(c){
-  const [y,m]=st.ym.split('-').map(Number),first=(new Date(y,m-1,1).getDay()+6)%7,days=new Date(y,m,0).getDate(),hol=new Set(c.hol.map(h=>h.hdate));
-  let h='<div class="cal" role="grid">'+['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(d=>`<div class="dow">${d}</div>`).join('')+'<button class="cd" disabled aria-hidden="true"></button>'.repeat(first);
-  for(let d=1;d<=days;d++){const k=`${st.ym}-${pad(d)}`,ev=dayEvents(c,k);
-    h+=`<button class="cd${k===todayIso()?' today':''}${k===st.sel?' sel':''}" data-act="pick" data-d="${k}" aria-label="${DS(k)}, ${plural(ev.length,'person')} away${hol.has(k)?', holiday':''}"><span>${d}</span><span class="dots">${hol.has(k)?'<i class="h"></i>':''}${ev.slice(0,3).map(e=>`<i class="${e.s==='pending'?'p':''}"></i>`).join('')}${ev.length>3?`<small>+${ev.length-3}</small>`:''}</span></button>`}
-  return h+'</div>';
-}
-function dayInfo(c){
-  const ev=dayEvents(c,st.sel),h=c.hol.find(x=>x.hdate===st.sel);
-  return `<div class="card"><b>${DS(st.sel)}</b>${h?`<div class="tag info" style="margin-left:8px">Holiday: ${esc(h.name)}</div>`:''}
-  ${ev.length?ev.map(e=>`<div class="rec" style="padding:8px 0">${av(e.n,e.p)}<div class="rb"><span class="rt">${esc(e.n)}</span><small>${esc(e.t)}</small></div>${tag(e.s)}</div>`).join(''):'<p class="muted" style="margin-top:6px">Nobody is away.</p>'}</div>`;
-}
 /* ---------- Leave schedule (update-113) ----------
    One row per person, one column per day, drawn with the machine Schedule's chart (.gantt in app.css). */
 /* Short names for bars too narrow for the full one. 'off' = time off. */
@@ -631,9 +612,6 @@ const A={
   scnav:b=>{st.scf=+b.d?addDays(st.scf,+b.d*7*(st.scw>4?4:2)):monday(todayIso());render()},sconly:b=>{st.scOnly=b.v==='1';render()},
   scbar:b=>{const p=st.scd.people.find(x=>x.id==b.p),x=st.scd.by[b.p][b.i];
     modal(lvName(x.t),`<div class="acctop">${av(p.name,p.photo,'md')}<div><b>${esc(p.name)}</b><br><span>${barWhen(x)}</span></div></div><div>${tag(x.st)}</div>`,null,{plain:true})},
-  calmine:b=>{st.calMine=b.v==='1';render()},
-  mnav:b=>{const d=new Date(+st.ym.slice(0,4),+st.ym.slice(5)-1+ +b.d,1);st.ym=iso(d).slice(0,7);st.sel=todayIso().startsWith(st.ym)?todayIso():st.ym+'-01';render()},
-  pick:(b,el)=>{st.sel=b.d;$$('.cd.sel').forEach(x=>x.classList.remove('sel'));el.classList.add('sel');$('#dayinfo').innerHTML=dayInfo(st.calData)},
   cancel:async b=>{if(!confirm(b.m==='1'?'This leave has already started. Cancelling will cancel the whole request, including the days already taken. Continue?':'Cancel this request?'))return;try{await api('cancel',{kind:b.k,id:b.id});toast('Request cancelled.');render()}catch(x){toast(x.message)}},
   wk:b=>{st.tsd=+b.d?addDays(st.tsd,+b.d):todayIso();render()},
   tsday:b=>{st.tsd=b.d;tsPaint()},

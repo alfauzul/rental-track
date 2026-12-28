@@ -24,7 +24,7 @@ class HrApiController extends Controller
 {
     /** action => [method, who may use it: account (Admin role or HR Admin Edit), staff, boss (supervisors and HR admins) or admin (HR Admin access level: GET needs View, POST needs Edit)] */
     private const ACTIONS = [
-        'me' => ['GET', 'staff'], 'badge' => ['GET', 'staff'], 'today' => ['GET', 'staff'], 'req_list' => ['GET', 'staff'], 'team_cal' => ['GET', 'staff'], 'leave_sched' => ['GET', 'staff'],
+        'me' => ['GET', 'staff'], 'badge' => ['GET', 'staff'], 'today' => ['GET', 'staff'], 'req_list' => ['GET', 'staff'], 'leave_sched' => ['GET', 'staff'],
         'clash' => ['GET', 'staff'], 'week' => ['GET', 'staff'], 'sheets' => ['GET', 'staff'], 'att_status' => ['GET', 'staff'],
         'photo_set' => ['POST', 'staff'], 'photo_clear' => ['POST', 'staff'], 'leave_add' => ['POST', 'staff'], 'timeoff_add' => ['POST', 'staff'],
         'cancel' => ['POST', 'staff'], 'ts_item_save' => ['POST', 'staff'], 'ts_item_del' => ['POST', 'staff'], 'ts_submit' => ['POST', 'staff'],
@@ -318,20 +318,7 @@ class HrApiController extends Controller
         return array_map(fn ($r) => ['attachment' => $r['attachment'] ? route('hr.attachment', $r['id']) : null] + $r, $leaves);
     }
 
-    private function doTeamCal(): array
-    {
-        [$s, $e] = self::monthRange($this->ym(date('Y-m')));
-        $only = $this->text('mine') ? ' AND x.user_id='.$this->uid : '';
-        $lv = Hr::rows("SELECT u.id AS pid,u.name,u.photo,x.type,x.start_date,x.end_date,x.status FROM hr_leaves x JOIN hr_people u ON u.id=x.user_id
-            WHERE x.status IN ('approved','pending') AND x.start_date<=? AND x.end_date>=?$only ORDER BY x.start_date", [$e, $s]);
-        $to = Hr::rows("SELECT u.id AS pid,u.name,u.photo,x.off_date,x.start_time,x.end_time,x.status FROM hr_timeoffs x JOIN hr_people u ON u.id=x.user_id
-            WHERE x.status IN ('approved','pending') AND x.off_date BETWEEN ? AND ?$only ORDER BY x.off_date", [$s, $e]);
-
-        return ['lv' => self::photos($this->maskTypes($lv)), 'to' => self::photos($to),
-            'hol' => Hr::rows('SELECT hdate,name FROM hr_holidays WHERE hdate BETWEEN ? AND ?', [$s, $e])];
-    }
-
-    /** Leave schedule: everyone in HR with their leave and time off, from the Monday of ?from= for ?weeks= weeks. Same privacy as the team calendar. */
+    /** Leave schedule: everyone in HR with their leave and time off, from the Monday of ?from= for ?weeks= weeks. Sensitive leave types of others show as 'other'. */
     private function doLeaveSched(): array
     {
         $from = $this->text('from') !== '' ? $this->day('from') : $this->today;

@@ -124,8 +124,8 @@ class HrTest extends TestCase
         File::delete(storage_path('app/hr/'.substr(DB::table('hr_leaves')->where('id', $id)->value('attachment'), 6)));
 
         // Others see "other" instead of medical.
-        $this->read($this->other, 'team_cal', ['ym' => "$y-03"])->assertOk()->assertJsonPath('lv.0.type', 'other');
-        $this->read($this->hr, 'team_cal', ['ym' => "$y-03"])->assertJsonPath('lv.0.type', 'medical');
+        $this->read($this->other, 'leave_sched', ['from' => "$y-03-01", 'weeks' => 8])->assertOk()->assertJsonPath('lv.0.type', 'other');
+        $this->read($this->hr, 'leave_sched', ['from' => "$y-03-01", 'weeks' => 8])->assertJsonPath('lv.0.type', 'medical');
 
         $this->send($this->worker, 'decide', ['kind' => 'lv', 'id' => $id, 'decision' => 'approved'])->assertForbidden();
         $stranger = $this->person('Stranger', 'supervisor');
