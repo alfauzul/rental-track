@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-sw="{{ asset('sw.js') }}" data-scope="{{ rtrim(asset('/'), '/') }}/" @auth data-unread="{{ \App\Support\Notify::unread(auth()->user()) }}" @endauth>
+<html lang="en" data-sw="{{ asset('sw.js') }}" data-scope="{{ rtrim(asset('/'), '/') }}/" @auth data-uid="{{ auth()->id() }}" data-unread="{{ \App\Support\Notify::unread(auth()->user()) }}" @endauth>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -77,6 +77,8 @@
       try { localStorage.setItem('rt-theme', next); } catch (err) {}
     });
   </script>
+  @auth<script src="{{ asset('js/back.js') }}?v=125" defer></script>@endauth
+
   <script src="{{ asset('js/select-search.js') }}?v=49" defer></script>
   <script src="{{ asset('js/name-pick.js') }}?v=59" defer></script>
 </body>

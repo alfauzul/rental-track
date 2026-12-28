@@ -303,4 +303,13 @@ class SignInAndAccessTest extends TestCase
         $this->staffForm($admin, $this->account($admin, ['active' => 0]))->assertStatus(422);
         $this->assertTrue($admin->fresh()->active);
     }
+
+    /** The back arrow follows the pages the person opened (public/js/back.js, update-125); it knows them by the "Back" label. */
+    public function test_pages_carry_the_back_arrow_script(): void
+    {
+        $this->get('/login')->assertOk()->assertDontSee('js/back.js');
+        $me = Staff::forceCreate(['name' => 'B', 'email' => 'b'.uniqid().'@equip-inc.com', 'role' => 'admin', 'active' => true, 'must_change_password' => false]);
+        $this->actingAs($me)->get('/profile')->assertOk()->assertSee('js/back.js', false)
+            ->assertSee('data-uid="'.$me->id.'"', false)->assertSee('aria-label="Back"', false);
+    }
 }
