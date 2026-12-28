@@ -25,7 +25,7 @@
         <select name="type"><option value="">All types</option>@foreach (FleetController::TYPES as $k => $l)<option value="{{ $k }}" @selected($type === $k)>{{ $l }}</option>@endforeach</select>
       </label>
       @if ($owner === 'own_fleet')<label class="field">Depot
-        <select name="depot"><option value="">All depots</option>@foreach ($depots as $id => $name)<option value="{{ $id }}" @selected($depot === (string) $id)>{{ $name }}</option>@endforeach<option value="rental" @selected($depot === 'rental')>On rental</option><option value="none" @selected($depot === 'none')>Not set yet</option></select>
+        <select name="depot"><option value="">All depots</option>@foreach ($depots as $id => $name)<option value="{{ $id }}" @selected($depot === (string) $id)>{{ $name }}</option>@endforeach<option value="rental" @selected($depot === 'rental')>Rental sites</option><option value="none" @selected($depot === 'none')>Not set yet</option></select>
       </label>@endif
       <div class="view-toggle pick-toggle" role="radiogroup" aria-label="Machines">
         @foreach (Availability::OWNERS as $k => $l)

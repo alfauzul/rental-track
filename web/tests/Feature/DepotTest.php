@@ -58,6 +58,7 @@ class DepotTest extends TestCase
         $list('depot='.$this->depot('I-Parc'))->assertSee($yard->unit_id)->assertDontSee($out->unit_id)->assertDontSee($unset->unit_id);
         $list('depot='.$this->depot('MMHE'))->assertDontSee($yard->unit_id);
         $list('depot=rental')->assertSee($out->unit_id)->assertSee('Site Pengerang')->assertDontSee($yard->unit_id)->assertDontSee($unset->unit_id);
+        $list('')->assertSee('>Rental sites</option>', false);
         $list('depot=none')->assertSee($unset->unit_id)->assertDontSee($out->unit_id);
         $list('depot=999999')->assertSee($yard->unit_id)->assertSee($out->unit_id);
         $list('sort=depot&q=DP-')->assertSeeInOrder([$yard->unit_id, $out->unit_id, $unset->unit_id]);
