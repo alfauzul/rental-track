@@ -281,10 +281,7 @@ class ServiceReportController extends Controller
             DB::table('parts_replaced')->insert(array_map(fn ($p) => ['report_id' => $report->id, 'part_name' => mb_substr($p, 0, 255)], $parts));
         }
 
-        // A higher hourmeter reading updates the machine.
-        if ($machine && ($data['hourmeter'] ?? null) !== null && (float) $data['hourmeter'] > (float) $machine->current_hourmeter) {
-            $machine->update(['current_hourmeter' => $data['hourmeter']]);
-        }
+        $machine?->syncHourmeter();
     }
 
     /** What still has to be filled before the report can be completed. */
@@ -390,6 +387,7 @@ class ServiceReportController extends Controller
     {
         abort_unless($report->isDraft() && ! $report->deleted_at, 403);
         $report->update(['deleted_at' => now()]);
+        $report->machine?->syncHourmeter();
 
         return redirect()->route('service.reports', ['kind' => $report->kind, 'status' => 'draft'])->with('status', $report->report_no.' (draft) deleted.');
     }

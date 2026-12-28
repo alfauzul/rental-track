@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Support\Facades\DB;
 
 class Machine extends Model
 {
@@ -39,6 +40,38 @@ class Machine extends Model
     public function serviceDue(): HasOne
     {
         return $this->hasOne(MachineServiceDue::class, 'machine_id');
+    }
+
+    /** The report of the last quarterly, semi-annual, third quarterly or annual PM: the one the next PM date counts from. */
+    public function lastPm(): ?InspectionReport
+    {
+        $no = $this->serviceDue?->last_pm_report;
+
+        return $no ? InspectionReport::live()->completed()->where('machine_id', $this->id)->where('report_no', $no)->orderByDesc('report_date')->first() : null;
+    }
+
+    /**
+     * The most recent hourmeter reading (->hours, ->at): the newest by date among MOB, DEMOB and service reports (PM, PDI, RI).
+     * Newest, not highest: a typing mistake years ago (20,209 h for 2,020.9 h) must not count as the reading today.
+     */
+    public function latestReading(): ?object
+    {
+        $reports = DB::table('inspection_reports')->where('machine_id', $this->id)->whereNull('deleted_at')->where('hourmeter', '>', 0)
+            ->selectRaw('hourmeter AS hours, report_date AS at');
+        $row = DB::table('movements')->where('machine_id', $this->id)->whereNull('deleted_at')->where('status', 'done')->where('hourmeter', '>', 0)
+            ->selectRaw('hourmeter AS hours, COALESCE(done_at, planned_date) AS at')
+            ->unionAll($reports)->orderByDesc('at')->orderByDesc('hours')->first();
+
+        return $row ? (object) ['hours' => (float) $row->hours, 'at' => $row->at ? \Carbon\CarbonImmutable::parse($row->at) : null] : null;
+    }
+
+    /** Keeps current_hourmeter (fleet list, service due, job page) equal to the most recent reading. Call after a reading is saved or taken back. */
+    public function syncHourmeter(): void
+    {
+        $reading = $this->latestReading();
+        if ($reading && $reading->hours !== $this->current_hourmeter) {
+            $this->update(['current_hourmeter' => $reading->hours]);
+        }
     }
 
     /** Active machines: the ones availability checks, the schedule and new jobs offer. Inactive = hidden. */

@@ -2,7 +2,9 @@
 
 namespace Tests\Feature;
 
+use App\Models\InspectionReport;
 use App\Models\Machine;
+use App\Models\Movement;
 use App\Models\Staff;
 use App\Support\GoogleDrive;
 use App\Support\Settings;
@@ -55,6 +57,49 @@ class FleetTest extends TestCase
         $sales = $this->person('sales');
         $this->actingAs($sales)->get('/fleet')->assertOk()->assertDontSee('+ Add machine');
         $this->actingAs($sales)->get("/fleet/{$m->id}/edit")->assertForbidden();
+    }
+
+    /** update-121: which PM was done and comes next, and the newest hourmeter reading by date (not the highest). */
+    public function test_machine_page_shows_pm_types_and_latest_hourmeter(): void
+    {
+        $m = Machine::forceCreate(['unit_id' => 'PT-'.uniqid(), 'model' => 'GS-1930', 'machine_type' => 'scissor_lift', 'ownership' => 'own_fleet', 'in_fleet' => true, 'current_hourmeter' => 100]);
+        $report = fn ($kind, $type, $at, $hours, $status = 'completed') => InspectionReport::create(['report_no' => 'PT-'.uniqid(), 'machine_id' => $m->id, 'machine_type' => 'scissor_lift',
+            'kind' => $kind, 'status' => $status, 'inspection_type' => $type, 'report_date' => $at, 'hourmeter' => $hours]);
+        $page = fn () => preg_replace('/\s+/', ' ', strip_tags(str_replace('<', ' <', $this->actingAs($this->person('admin'))->get("/fleet/{$m->id}")->assertOk()->assertDontSee('Run hours since PM')->getContent())));
+
+        $this->assertStringContainsString('Latest hourmeter 100.0 hrs Open tasks', $page()); // no reading on record
+
+        $day = fn ($n) => today()->subDays($n);
+        $date = fn ($n) => $day($n)->format('j M Y');
+        $report('pdi', 'Daily / Every 8 Hours', $day(400), 20209.1); // typing mistake long ago
+        foreach (['First Quarterly / Every 250 Hours' => ['Quarterly', 'Semi-Annual'], 'Semi-Annually / Every 500 Hours' => ['Semi-Annual', 'Third-Quarterly'],
+            'Third Quarterly / Every 750 Hours' => ['Third-Quarterly', 'Annual'], 'Annually / Every 1000 Hours' => ['Annual', 'Quarterly'],
+            'Fourth Quarterly / Every 1000 Hours' => ['Annual', 'Quarterly']] as $type => [$last, $next]) {
+            $pm = $report('pm', $type, $day(30), 210.5);
+            $text = $page();
+            $this->assertStringContainsString("Last PM {$date(30)} · {$last} · 210.5 hrs ({$pm->report_no})", $text);
+            $this->assertStringContainsString('Next PM due '.$day(30)->addMonths(3)->format('j M Y')." · {$next} Latest", $text);
+            $this->assertStringContainsString("Latest hourmeter 210.5 hrs (last recorded on {$date(30)})", $text);
+            $pm->update(['deleted_at' => now()]);
+        }
+
+        // A later MOB counts, a planned one does not; Status and Service show the same figure.
+        $report('pm', 'First Quarterly / Every 250 Hours', $day(30), 210.5);
+        Movement::create(['machine_id' => $m->id, 'kind' => 'mob', 'status' => 'done', 'done_at' => $day(5), 'hourmeter' => 234]);
+        Movement::create(['machine_id' => $m->id, 'kind' => 'demob', 'status' => 'planned', 'planned_date' => $day(1), 'hourmeter' => 999]);
+        $text = $page();
+        $this->assertStringContainsString('Hourmeter 234.0 hrs Schedule', $text);
+        $this->assertStringContainsString("Latest hourmeter 234.0 hrs (last recorded on {$date(5)})", $text);
+
+        // The stored figure (fleet list, service due) follows the newest reading, also when that one is lower.
+        $m->syncHourmeter();
+        $this->assertSame(234.0, $m->fresh()->current_hourmeter);
+        $draft = $report('receiving', null, $day(1), 230, 'draft');
+        $this->actingAs($this->person('admin'))->delete(route('service.reports.destroy', $draft))->assertRedirect();
+        $this->assertSame(234.0, $m->fresh()->current_hourmeter);
+        $report('receiving', null, $day(1), 12.4);
+        $m->fresh()->syncHourmeter();
+        $this->assertSame(12.4, $m->fresh()->current_hourmeter);
     }
 
     public function test_drive_settings_connect_and_document_upload(): void

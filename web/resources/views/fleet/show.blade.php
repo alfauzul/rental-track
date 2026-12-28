@@ -5,6 +5,7 @@
   use App\Models\RentalJob;
   $due = $machine->serviceDue;
   $state = $status?->state;
+  $hours = $reading->hours ?? $machine->current_hourmeter;
   $pma = $machine->pmaState();
   $site = \App\Support\Depots::site($status);
   $depot = \App\Support\Depots::names()->get($machine->depot_id);
@@ -38,16 +39,16 @@
           @endif
           @if ($status?->note)<dt>Note</dt><dd>{{ $status->note }}</dd>@endif
           <dt>Next booking</dt><dd>@if ($next)<a class="link-inline" href="{{ route('rental.show', $next) }}">{{ $next->number() }}</a> · {{ $next->client->name ?? '–' }} · {{ $next->start_date->format('j M Y') }}@else – @endif</dd>
-          <dt>Hourmeter</dt><dd>{{ $machine->current_hourmeter !== null ? number_format($machine->current_hourmeter, 1).' h' : '–' }}</dd>
+          <dt>Hourmeter</dt><dd>{{ $hours !== null ? number_format($hours, 1).' hrs' : '–' }}</dd>
           <dt>Schedule</dt><dd><a class="link-inline" href="{{ route('schedule', ['q' => $machine->unit_id]) }}">See on the schedule ›</a></dd>
         </dl>
       </div>
       <div class="panel">
         <h2>Service</h2>
         <dl class="facts">
-          <dt>Last PM</dt><dd>{{ $due?->last_pm_date?->format('j M Y') ?? '–' }}@if ($due?->last_pm_report) <span class="muted">({{ $due->last_pm_report }})</span>@endif</dd>
-          <dt>Next PM due</dt><dd>@if ($due?->next_pm_due)<span @class(['due-text' => $due->overdue])>{{ $due->next_pm_due->format('j M Y') }}</span>@else – @endif</dd>
-          <dt>Run hours since PM</dt><dd>{{ $due?->hours_since_pm !== null && $due->hours_since_pm >= 0 ? number_format($due->hours_since_pm, 0).' h' : '–' }}</dd>
+          <dt>Last PM</dt><dd>@if ($due?->last_pm_date){{ $due->last_pm_date->format('j M Y') }}@if ($lastPm?->pmType()) · <strong>{{ $lastPm->pmType() }}</strong>@endif @if ($lastPm?->hourmeter) · {{ number_format($lastPm->hourmeter, 1) }} hrs @endif @if ($due->last_pm_report)<span class="muted">({{ $due->last_pm_report }})</span>@endif @else – @endif</dd>
+          <dt>Next PM due</dt><dd>@if ($due?->next_pm_due)<span @class(['due-text' => $due->overdue])>{{ $due->next_pm_due->format('j M Y') }}</span>@if ($lastPm?->nextPmType()) · <strong>{{ $lastPm->nextPmType() }}</strong>@endif @else – @endif</dd>
+          <dt>Latest hourmeter</dt><dd>@if ($hours !== null){{ number_format($hours, 1) }} hrs @if ($reading?->at)<span class="muted">(last recorded on {{ $reading->at->format('j M Y') }})</span>@endif @else – @endif</dd>
           <dt>Open tasks</dt><dd>{{ $tasks->where('done', false)->count() ?: 'None' }}</dd>
         </dl>
       </div>

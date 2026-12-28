@@ -131,6 +131,31 @@ class InspectionReport extends Model
         return ['pdi' => 'Pre-delivery inspection', 'receiving' => 'Receiving inspection'][$this->kind] ?? 'Inspection';
     }
 
+    /** The quarterly PMs in the order they are done: 250, 500, 750 and 1000 hours, then from the start again. */
+    public const PM_CYCLE = ['Quarterly', 'Semi-Annual', 'Third-Quarterly', 'Annual'];
+
+    /** Which PM of the cycle this was, or null for a daily or monthly check. "Fourth Quarterly / Every 1000 Hours" (Glide) is the annual one. */
+    public function pmType(): ?string
+    {
+        $t = strtolower((string) $this->inspection_type);
+
+        return match (true) {
+            str_contains($t, 'semi') => 'Semi-Annual',
+            str_contains($t, 'third quarterly') => 'Third-Quarterly',
+            str_contains($t, 'fourth quarterly'), str_contains($t, 'annual') => 'Annual',
+            str_contains($t, 'quarterly') => 'Quarterly',
+            default => null,
+        };
+    }
+
+    /** The PM that follows this one in the cycle. */
+    public function nextPmType(): ?string
+    {
+        $i = array_search($this->pmType(), self::PM_CYCLE, true);
+
+        return $i === false ? null : self::PM_CYCLE[($i + 1) % count(self::PM_CYCLE)];
+    }
+
     /** "EB12-45D" or "Client's machine Z-45/25J". */
     public function machineName(): string
     {

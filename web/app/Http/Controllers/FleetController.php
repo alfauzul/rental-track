@@ -112,7 +112,10 @@ class FleetController extends Controller
         $reports = InspectionReport::live()->where('machine_id', $machine->id)
             ->orderByDesc('report_date')->limit(10)->get(['id', 'report_no', 'machine_type', 'status', 'kind', 'inspection_type', 'report_date', 'hourmeter', 'customer', 'pdf_url']);
 
-        return view('fleet.show', compact('machine', 'status', 'jobs', 'next', 'tasks', 'reports'));
+        $lastPm = $machine->lastPm();
+        $reading = $machine->latestReading();
+
+        return view('fleet.show', compact('machine', 'status', 'jobs', 'next', 'tasks', 'reports', 'lastPm', 'reading'));
     }
 
     public function create()
