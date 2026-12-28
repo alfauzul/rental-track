@@ -546,4 +546,29 @@ class ServiceReportTest extends TestCase
         $this->actingAs($svc)->get("/service/reports/{$r->id}/edit")->assertOk()->assertDontSee('value="photos"', false)->assertSee('value="draft">Save draft<', false);
         $this->actingAs($svc)->put("/service/reports/{$r->id}", $body + ['action' => 'draft'])->assertSessionHas('to_photos', false);
     }
+
+    public function test_client_is_own_fleet_and_locked_unless_it_is_a_clients_machine(): void
+    {
+        $svc = $this->person('service');
+        $this->actingAs($svc)->get('/service/reports/new?kind=pm')->assertOk()->assertSee('name="customer" value="Own fleet" id="rep-customer" readonly', false);
+
+        // Whatever is sent, a report of our own machine says Own fleet, and its draft opens locked.
+        $body = ['kind' => 'pdi', 'report_date' => now()->format('Y-m-d\TH:i'), 'power_type' => 'RT', 'inspected_by_name' => 'Saiful', 'customer' => 'Typed Sdn Bhd', 'action' => 'draft'];
+        $this->actingAs($svc)->post('/service/reports', $body + ['machine_id' => $this->machine('boom_lift')->id]);
+        $r = InspectionReport::latest('id')->first();
+        $this->assertSame('Own fleet', $r->customer);
+        $this->actingAs($svc)->get("/service/reports/{$r->id}/edit")->assertSee('value="Own fleet" id="rep-customer" readonly', false);
+
+        // Completed before and reopened: the client it was completed with stays.
+        $r->update(['customer' => 'Old Client', 'completed_at' => now()]);
+        $this->actingAs($svc)->get("/service/reports/{$r->id}/edit")->assertSee('value="Old Client" id="rep-customer" readonly', false);
+        $this->actingAs($svc)->put("/service/reports/{$r->id}", $body);
+        $this->assertSame('Old Client', $r->fresh()->customer);
+
+        // A client's machine: typed.
+        $this->actingAs($svc)->post('/service/reports', $body + ['client_machine' => '1', 'client_model' => 'Z-45', 'client_serial_no' => 'Z1', 'client_type' => 'boom_lift']);
+        $c = InspectionReport::latest('id')->first();
+        $this->assertSame('Typed Sdn Bhd', $c->customer);
+        $this->actingAs($svc)->get("/service/reports/{$c->id}/edit")->assertSee('value="Typed Sdn Bhd" id="rep-customer" >', false);
+    }
 }

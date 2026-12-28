@@ -10,6 +10,7 @@
   $partsOther = collect($parts)->filter(fn ($p) => str_starts_with($p, 'Others: '))->map(fn ($p) => substr($p, 8))->implode("\n");
   $types = $editing ? [$report->machine_type] : array_keys(Checklists::PREFIX);
   $client = (bool) old('client_machine', $report->client_machine);
+  $ownCustomer = $report->ownCustomer($report->machine);
   $typeNames = ['boom_lift' => 'Boom Lift', 'scissor_lift' => 'Scissor Lift', 'awp' => 'AWP'];
   $power = old('power_type', $power);
   // One checklist per machine type and power option; the one matching the form is shown (the others are disabled).
@@ -25,6 +26,7 @@
 @extends('layouts.app', ['title' => $title])
 
 @section('content')
+  <style>#rep-customer[readonly] { background: var(--ground); color: var(--muted); cursor: not-allowed; }</style>
   <x-page-header :title="$title" :sub="$editing ? 'Draft · '.$names[$report->kind].' · saved '.($report->updated_at ?? $report->report_date)?->format('j M, g:i A') : 'The report no. (PM-B- / PM-S- / PM-AWP-) is given when you first save'"
     :back="$editing ? route('service.reports', ['kind' => $report->kind]) : route('service.new')">
     @if ($editing && Checklists::supports($report->machine_type))<a class="btn white" href="{{ route('service.reports.pdf', $report) }}" target="_blank" rel="noopener">Preview PDF</a>@endif
@@ -85,7 +87,7 @@
             <label class="field">Inspection type<input name="inspection_type" value="{{ $v('inspection_type', $report->kind === 'others' ? null : 'Daily / Every 8 Hours') }}" id="rep-interval" list="intervals" placeholder="Optional"></label>
             <datalist id="intervals">@foreach (array_merge(['Daily / Every 8 Hours', 'Monthly'], ServiceController::PM_TYPES) as $t)<option value="{{ $t }}">@endforeach</datalist>
           @endif
-          <label class="field">Client<input name="customer" value="{{ $v('customer') }}" id="rep-customer"></label>
+          <label class="field">Client<input name="customer" value="{{ $client ? $v('customer') : $ownCustomer }}" id="rep-customer" @readonly(! $client)></label>
           <label class="field">Site / location<input name="site_location" value="{{ $v('site_location') }}" id="rep-site"></label>
           @if ($report->hasMoveField())
             <label class="field">MOB / DEMOB
@@ -269,6 +271,7 @@
       const powerNow = () => powerBox.querySelector('input:checked')?.value || '';
 
       // Shows the checklist for the machine type + power option; only that one is sent with the form.
+      let typedCustomer = '';
       const pickType = () => {
         const isClient = client ? client.checked : @json($editing && $report->client_machine);
         if (sel) sel.disabled = isClient;
@@ -276,6 +279,12 @@
           el.hidden = !isClient;
           el.querySelectorAll('input').forEach((i) => { i.disabled = !isClient; });
         });
+        // Client: "Own fleet" and locked on our machines, typed on a client's machine (a typed name comes back if the tick does).
+        const cust = document.getElementById('rep-customer');
+        if (cust.readOnly === isClient) {
+          if (isClient) { cust.value = typedCustomer; } else { typedCustomer = cust.value; cust.value = @json($ownCustomer ?? ''); }
+          cust.readOnly = !isClient;
+        }
         const type = machineType(), allowed = powers[type] || [];
         document.getElementById('rep-power-field').hidden = !allowed.length;
         powerBox.querySelectorAll('label').forEach((l) => {
@@ -299,8 +308,8 @@
         document.querySelectorAll('[data-batt-part]').forEach((l) => { l.hidden = type === 'awp' && power === 'AC'; });
         if (sel && !isClient) {
           const opt = sel.selectedOptions[0];
-          const j = jobs[sel.value], c = document.getElementById('rep-customer'), s = document.getElementById('rep-site');
-          if (j) { if (!c.value) c.value = j.customer; if (!s.value) s.value = j.site; }
+          const j = jobs[sel.value], s = document.getElementById('rep-site');
+          if (j && !s.value) s.value = j.site;
           document.getElementById('rep-hours-hint').textContent = opt && opt.dataset.hours ? 'Last recorded: ' + opt.dataset.hours + ' h' : '';
         } else if (sel) {
           document.getElementById('rep-hours-hint').textContent = '';

@@ -218,7 +218,7 @@ class ServiceReportController extends Controller
         $report->update([
             'kind' => $data['kind'], 'report_date' => $data['report_date'], 'hourmeter' => $data['hourmeter'] ?? null,
             'job_id' => $machine ? $this->jobFor($machine->id, $data['report_date']) : null,
-            'inspection_type' => $data['inspection_type'] ?? null, 'customer' => $data['customer'] ?? null, 'site_location' => $data['site_location'] ?? null,
+            'inspection_type' => $data['inspection_type'] ?? null, 'customer' => $report->client_machine ? ($data['customer'] ?? null) : $report->ownCustomer($machine), 'site_location' => $data['site_location'] ?? null,
             'power_type' => $data['power_type'] ?? null,
             // The PDF's boom type box (IC / DC) follows the power option.
             'boom_type' => $report->machine_type === 'boom_lift' ? (['RT' => 'IC', 'DC' => 'DC'][$data['power_type'] ?? ''] ?? $machine?->boom_type) : null,
@@ -434,10 +434,10 @@ class ServiceReportController extends Controller
             ->where('start_date', '<=', $day)->where('end_date', '>=', $day)->orderByDesc('start_date')->value('id');
     }
 
-    /** machine id => [client, site] of its rental today, to prefill the report. */
+    /** machine id => [site] of its rental today, to prefill the report. */
     private function currentJobs(): array
     {
-        return RentalJob::onRentNow()->with('client')->orderBy('end_date')->get()
-            ->mapWithKeys(fn ($j) => [$j->machine_id => ['customer' => $j->client->name ?? '', 'site' => $j->site_name ?? '']])->all();
+        return RentalJob::onRentNow()->orderBy('end_date')->get()
+            ->mapWithKeys(fn ($j) => [$j->machine_id => ['site' => $j->site_name ?? '']])->all();
     }
 }

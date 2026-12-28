@@ -17,7 +17,20 @@ class InspectionReport extends Model
 
     protected $guarded = [];
 
+    public const OWN_CUSTOMER = 'Own fleet';
+
     public const KINDS = ['pm' => 'PM', 'pdi' => 'PDI', 'receiving' => 'Receiving', 'others' => 'Others'];
+
+    /**
+     * Client on a report of one of our machines: always "Own fleet", not typed (zul 28 Dec). A report completed
+     * before and reopened, or a draft of a cross rent machine, keeps the name it already has.
+     */
+    public function ownCustomer(?Machine $machine): ?string
+    {
+        $keep = $this->glide_row_id !== null || $this->completed_at !== null || ($machine && $machine->ownership !== 'own_fleet');
+
+        return $keep ? $this->customer : self::OWN_CUSTOMER;
+    }
 
     /**
      * MOB / DEMOB is only asked and shown on "Others": an RI always follows a DEMOB, a PDI always comes before a MOB, and
