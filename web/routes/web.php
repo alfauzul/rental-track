@@ -39,6 +39,8 @@ Route::middleware('auth')->group(function () {
     Route::get('/services', [HomeController::class, 'services'])->name('services');
     // The picture or PDF of an announcement card on Home (update-97).
     Route::get('/cards/{id}', [\App\Http\Controllers\HomeCardController::class, 'show'])->name('cards.show');
+    // The file it carries, such as a memo (update-123).
+    Route::get('/cards/{id}/file/{key}', [\App\Http\Controllers\HomeCardController::class, 'file'])->name('cards.file');
     // Each person's own "My favourites" tiles on Home (update-63).
     Route::get('/favourites', [HomeController::class, 'favourites'])->name('favourites');
     Route::post('/favourites', [HomeController::class, 'saveFavourites'])->name('favourites.save');
@@ -270,6 +272,8 @@ Route::middleware('auth')->group(function () {
         Route::get('/settings/home-cards', [\App\Http\Controllers\HomeCardController::class, 'index'])->name('settings.cards');
         Route::post('/settings/home-cards', [\App\Http\Controllers\HomeCardController::class, 'store'])->name('settings.cards.store');
         Route::post('/settings/home-cards/{id}/move', [\App\Http\Controllers\HomeCardController::class, 'move'])->name('settings.cards.move');
+        Route::post('/settings/home-cards/{id}/file', [\App\Http\Controllers\HomeCardController::class, 'attach'])->name('settings.cards.attach');
+        Route::delete('/settings/home-cards/{id}/file', [\App\Http\Controllers\HomeCardController::class, 'detach'])->name('settings.cards.detach');
         Route::delete('/settings/home-cards/{id}', [\App\Http\Controllers\HomeCardController::class, 'destroy'])->name('settings.cards.destroy');
         Route::get('/settings/service', [SettingsController::class, 'service'])->name('settings.service');
         Route::post('/settings/service', [SettingsController::class, 'saveService'])->name('settings.service.update');

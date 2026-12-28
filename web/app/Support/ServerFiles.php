@@ -35,7 +35,7 @@ class ServerFiles
             'photo' => $photos,
             'report' => InspectionReport::where('status', 'completed')->whereNull('deleted_at')->whereNotNull('pdf_file')
                 ->where(fn ($q) => $q->whereNull('pdf_url')->orWhere('pdf_url', 'not like', 'https://drive.google.com/%'))->orderBy('id')->pluck('id')->all(),
-            'card' => array_column(array_filter(HomeCards::all(), fn ($c) => empty($c['drive'])), 'id'),
+            'card' => array_column(array_filter(HomeCards::all(), HomeCards::waits(...)), 'id'),
         ]);
     }
 

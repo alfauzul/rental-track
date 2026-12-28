@@ -212,4 +212,29 @@ class ServerFilesTest extends TestCase
         $this->assertTrue($this->drive[$new['drive']]['trashed']);
         $this->assertFalse($this->drive[$old['drive']]['trashed']);
     }
+
+    public function test_a_file_on_a_home_card_goes_to_drive_too(): void
+    {
+        $this->actingAs($this->person('admin'));
+        $this->post('/settings/home-cards', ['file' => $this->pdf(), 'title' => 'Memo'])->assertSessionHasNoErrors();
+        $id = HomeCards::all()[0]['id'];
+        $this->down = true;
+        $this->post("/settings/home-cards/$id/file", ['attach' => $this->pdf('attached')])->assertSessionHasNoErrors();
+        $this->down = false;
+        $this->assertSame(['card' => [$id]], ServerFiles::waiting());
+        ServerFiles::sendAll(20);
+        $this->assertSame([], ServerFiles::waiting());
+
+        $card = HomeCards::all()[0];
+        $file = $card['file']['drive'];
+        $this->assertNotSame($card['drive'], $file);
+        $this->assertSame('root/Rental Track/Home cards', $this->drive[$file]['parent']);
+        File::delete(HomeCards::filePath($card));
+        $this->get("/cards/$id/file/".$card['file']['key'])->assertOk();
+        $this->assertStringContainsString('attached', File::get(HomeCards::filePath($card)));
+
+        $this->delete("/settings/home-cards/$id/file");
+        $this->assertTrue($this->drive[$file]['trashed']);
+        $this->assertFalse($this->drive[$card['drive']]['trashed']);
+    }
 }

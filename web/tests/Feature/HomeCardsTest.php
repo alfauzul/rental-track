@@ -90,6 +90,70 @@ class HomeCardsTest extends TestCase
         $this->assertSame('CAB', $order());
     }
 
+    /** A real upload: the fake one takes its type from the name, not from what is inside. */
+    private function upload(string $name, string $bytes): UploadedFile
+    {
+        File::put($tmp = storage_path(uniqid()), $bytes);
+
+        return new UploadedFile($tmp, $name, null, null, true);
+    }
+
+    public function test_a_card_carries_a_file_to_read_or_download(): void
+    {
+        $admin = $this->person('admin');
+        $sales = $this->person('sales');
+        $this->actingAs($admin)->post('/settings/home-cards', ['file' => UploadedFile::fake()->image('x.jpg', 500, 200), 'title' => 'Closing',
+            'attach' => $this->upload('Year-end memo é.pdf', "%PDF-1.4\nmemo\n%%EOF")])->assertSessionHasNoErrors();
+        $card = HomeCards::all()[0];
+        $this->assertSame('Year-end memo é.pdf', $card['file']['name']);
+        $url = '/cards/'.$card['id'].'/file/'.$card['file']['key'];
+
+        $this->actingAs($sales)->get('/')->assertOk()->assertSee($url)->assertSee('data-kind="pdf"', false)->assertSee('Open file');
+        $this->assertStringStartsWith('inline', $this->get($url)->assertOk()->assertHeader('Content-Type', 'application/pdf')->headers->get('Content-Disposition'));
+        $this->assertStringStartsWith('attachment', $this->get($url.'?download=1')->assertOk()->headers->get('Content-Disposition'));
+        $this->get('/cards/'.$card['id'])->assertOk()->assertHeader('Content-Type', 'image/jpeg');
+
+        // Replaced by a Word file: only a download, under a new address; the old file is gone.
+        $old = HomeCards::filePath($card);
+        $this->actingAs($admin)->post('/settings/home-cards/'.$card['id'].'/file', ['attach' => $this->upload('memo.docx', "PK\x03\x04word")])->assertSessionHasNoErrors();
+        $this->assertFileDoesNotExist($old);
+        $this->get($url)->assertNotFound();
+        $card = HomeCards::all()[0];
+        $this->assertStringStartsWith('attachment', $this->get('/cards/'.$card['id'].'/file/'.$card['file']['key'])->assertOk()->headers->get('Content-Disposition'));
+        $this->get('/')->assertSee('data-kind="other"', false);
+
+        // Taken off again: the card stays and opens itself.
+        $path = HomeCards::filePath($card);
+        $this->delete('/settings/home-cards/'.$card['id'].'/file')->assertRedirect();
+        $this->assertFileDoesNotExist($path);
+        $this->assertArrayNotHasKey('file', HomeCards::all()[0]);
+        $this->get('/')->assertSee('data-flash-open="Closing"', false)->assertDontSee('data-kind', false);
+
+        // Removing the card removes its file too.
+        $this->post('/settings/home-cards/'.$card['id'].'/file', ['attach' => $this->upload('a.xlsx', "PK\x03\x04sheet")])->assertSessionHasNoErrors();
+        $path = HomeCards::filePath(HomeCards::all()[0]);
+        $this->assertFileExists($path);
+        $this->delete('/settings/home-cards/'.$card['id']);
+        $this->assertFileDoesNotExist($path);
+    }
+
+    public function test_attached_files_are_checked_and_only_admins_attach(): void
+    {
+        $this->actingAs($this->person('admin'))->post('/settings/home-cards', ['file' => $this->pdf(), 'title' => 'Memo']);
+        $id = HomeCards::all()[0]['id'];
+        foreach (['x.pdf' => '<html>', 'x.html' => '<html>', 'x.docx' => '<html>', 'x.php' => "PK\x03\x04"] as $name => $bytes) {
+            $this->post("/settings/home-cards/$id/file", ['attach' => $this->upload($name, $bytes)])->assertSessionHasErrors('attach');
+        }
+        $this->post("/settings/home-cards/$id/file")->assertSessionHasErrors('attach');
+        $this->post('/settings/home-cards/gone/file', ['attach' => $this->upload('a.xls', "\xD0\xCF\x11\xE0")])->assertSessionHas('error');
+        $this->assertArrayNotHasKey('file', HomeCards::all()[0]);
+
+        $this->actingAs($this->person('sales'))->post("/settings/home-cards/$id/file", ['attach' => $this->upload('a.xls', "\xD0\xCF\x11\xE0")])->assertForbidden();
+        $this->delete("/settings/home-cards/$id/file")->assertForbidden();
+        $this->get('/')->assertSee('data-kind="pdf"', false); // a PDF card opens its own PDF
+        $this->assertStringContainsString('Memo.pdf', $this->get("/cards/$id?download=1")->assertOk()->headers->get('Content-Disposition'));
+    }
+
     public function test_dates_decide_when_a_card_shows(): void
     {
         $this->actingAs($this->person('admin'));

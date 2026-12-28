@@ -1128,11 +1128,32 @@ a.pill { display: inline-flex; align-items: center; text-decoration: none; }
 .flash-dots button.on::before { width: 20px; background: var(--brand); }
 .flash ~ .section:has(> [data-install-box][hidden]) { display: none; }
 dialog.flash-view { width: min(900px, calc(100vw - 24px)); max-width: none; max-height: calc(100dvh - 24px); padding: 14px; }
+dialog.flash-view[open] { display: flex; flex-direction: column; }
+dialog.flash-view.reads[open] { height: calc(100dvh - 24px); }
+.flash-head > div { min-width: 0; }
+.flash-head small { display: block; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.flash-acts { display: flex; gap: 8px; flex: none; }
+.flash-acts [hidden] { display: none; }
+.flash-body { overflow: auto; min-height: 0; border-radius: 10px; }
+.flash-body:focus { outline: none; }
+.flash-body:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.reads .flash-body { flex: 1; background: var(--seg); padding: 10px; }
+.flash-body img { display: block; max-width: 100%; margin: 0 auto; border-radius: 10px; }
+.flash-body p { margin: 0; padding: 14px 4px; text-align: center; color: var(--muted); font-size: 14px; }
+.flash-page { background: #fff; margin: 0 auto 10px; max-width: 860px; box-shadow: var(--shadow); }
+.flash-page canvas { display: block; width: 100%; height: 100%; }
+.flash-has { position: absolute; right: 8px; bottom: 8px; display: inline-flex; align-items: center; gap: 4px; padding: 4px 9px; border-radius: 12px; background: rgba(13, 24, 46, .82); color: #fff; font-size: 12px; font-weight: 600; }
+.flash-card { position: relative; }
+.card-attach { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 6px; }
+.card-attach a { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; min-width: 0; }
+.card-attach a svg { flex: none; }
+.card-attach .btn { position: relative; cursor: pointer; }
+.sr-file { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 0; }
+.card-attach .btn:focus-within { outline: 2px solid var(--brand); outline-offset: 2px; }
 .flash-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
 .flash-head h2 { min-width: 0; overflow-wrap: anywhere; }
-.flash-view > img { display: block; max-width: 100%; margin: 0 auto; border-radius: 10px; }
 .field input.card-file { height: auto; padding: 10px 12px; font-weight: 400; }
-[data-card-msg].bad { color: var(--danger); }
+[data-card-msg].bad, [data-attach-msg].bad { color: var(--danger); }
 .card-row { display: flex; align-items: center; gap: 14px; padding-top: 14px; border-top: 1px solid var(--line-soft); }
 .card-row .flash-card { flex: 0 0 150px; border-radius: 10px; }
 .card-row .flash-face.pdf { padding: 0 10px; gap: 0; }
@@ -1141,7 +1162,7 @@ dialog.flash-view { width: min(900px, calc(100vw - 24px)); max-width: none; max-
 .card-move { display: flex; gap: 6px; }
 .card-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
 .card-info small.off { color: var(--warn-ink); }
-@media (max-width: 520px) { .card-row { flex-wrap: wrap; } .card-row .flash-card { flex-basis: 110px; } .card-row .card-info { flex-basis: calc(100% - 130px); } .card-row form:last-child { margin-left: auto; } }
+@media (max-width: 520px) { .card-row { flex-wrap: wrap; } .card-row .flash-card { flex-basis: 110px; } .card-row .card-info { flex-basis: calc(100% - 130px); } .card-row > form:last-child { margin-left: auto; } }
 @media (min-width: 1024px) {
   .flash-track { margin: 0 -28px; padding: 2px 28px 4px; scroll-padding: 0 28px; gap: 16px; }
   .flash-track .flash-card, .flash-track.one .flash-card { flex-basis: 480px; max-width: 100%; }
