@@ -6,7 +6,8 @@
   $due = $machine->serviceDue;
   $state = $status?->state;
   $pma = $machine->pmaState();
-  $depot = $machine->depot_id ? DB::table('depots')->where('id', $machine->depot_id)->value('name') : null;
+  $site = \App\Support\Depots::site($status);
+  $depot = \App\Support\Depots::names()->get($machine->depot_id);
   $kinds = ['pm' => 'PM', 'pdi' => 'PDI', 'receiving' => 'Receiving', 'others' => 'Others'];
 @endphp
 
@@ -64,7 +65,7 @@
           <dt>Engine</dt><dd>{{ $machine->engine_model ?? '–' }}</dd>
           <dt>Year made</dt><dd>{{ $machine->manufacture_year ?? '–' }}</dd>
           <dt>Ownership</dt><dd>{{ FleetController::OWNERSHIP[$machine->ownership] ?? '–' }}@if ($machine->own_date) · since {{ $machine->own_date->format('M Y') }}@endif</dd>
-          <dt>Depot</dt><dd>{{ $depot ?? '–' }}</dd>
+          <dt>Depot</dt><dd>{{ $site !== null ? $site.' (rental site)' : ($depot ?? '–') }}</dd>
           <dt>Status</dt><dd>{{ $machine->hidden ? 'Inactive (left out of availability checks)' : 'Active' }}</dd>
           <dt>Fleet totals</dt><dd>{{ $machine->in_fleet ? 'Counted' : 'Not counted' }}</dd>
         </dl>

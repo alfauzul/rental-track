@@ -6,6 +6,7 @@ use App\Support\Notify;
 use App\Models\Machine;
 use App\Models\RentalJob;
 use App\Support\Availability;
+use App\Support\Depots;
 use App\Support\GoogleDrive;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
@@ -28,7 +29,7 @@ class FleetController extends Controller
     public const DOCS = ['pma_certificate_url' => 'PMA certificate', 'operator_manual_url' => 'Operator manual',
         'parts_manual_url' => 'Parts manual', 'service_manual_url' => 'Service manual'];
 
-    private const SORT = ['unit', 'model', 'category', 'type', 'owner', 'status', 'hours', 'pma', 'pm'];
+    private const SORT = ['unit', 'model', 'category', 'type', 'owner', 'status', 'depot', 'hours', 'pma', 'pm'];
 
     public function index(Request $request)
     {
@@ -39,6 +40,10 @@ class FleetController extends Controller
         $model = trim((string) $request->query('model', '')) ?: null;
         $category = trim((string) $request->query('category', '')) ?: null; // 'none' = not set yet
         $q = trim((string) $request->query('q', '')) ?: null;
+        // A depot id, 'rental' (at a rental site) or 'none' (not set yet).
+        $depots = Depots::names();
+        $depot = (string) $request->query('depot');
+        $depot = in_array($depot, ['rental', 'none'], true) || $depots->has($depot) ? $depot : null;
         $today = CarbonImmutable::today();
 
         $all = Availability::check($today, $today, null, null, $owner);
@@ -53,6 +58,7 @@ class FleetController extends Controller
             ->when($type, fn ($c) => $c->filter(fn ($r) => $r->machine->machine_type === $type))
             ->when($model, fn ($c) => $c->filter(fn ($r) => $r->machine->model === $model))
             ->when($category, fn ($c) => $c->filter(fn ($r) => $r->machine->category === ($category === 'none' ? null : $category)))
+            ->when($depot, fn ($c) => $c->filter(fn ($r) => $depot === ($r->state === 'rented' ? 'rental' : (string) ($r->machine->depot_id ?? 'none'))))
             ->when($q, fn ($c) => $c->filter(fn ($r) => stripos($r->machine->unit_id.' '.$r->machine->model.' '.$r->machine->category.' '.$r->machine->serial_no.' '.$r->machine->pma_no, $q) !== false));
 
         $sort = in_array($request->query('sort'), self::SORT, true) ? $request->query('sort') : null;
@@ -66,6 +72,8 @@ class FleetController extends Controller
                 'type' => $r->machine->machine_type,
                 'owner' => $r->machine->ownership,
                 'status' => $order[$r->state] ?? 9,
+                // Depots by name, then rental sites, then machines without a depot.
+                'depot' => ($site = Depots::site($r)) !== null ? [1, strtolower($site)] : ($r->machine->depot_id ? [0, strtolower((string) $depots->get($r->machine->depot_id))] : [2, '']),
                 'hours' => (float) $r->machine->current_hourmeter,
                 'pma' => $r->machine->pma_expiry?->format('Ymd') ?? '99999999',
                 'pm' => $r->machine->serviceDue?->next_pm_due?->format('Ymd') ?? '99999999',
@@ -75,7 +83,7 @@ class FleetController extends Controller
 
         return view('fleet.index', [
             'rows' => $rows->values(), 'tab' => $tab, 'counts' => $counts, 'type' => $type, 'owner' => $owner, 'model' => $model, 'category' => $category, 'q' => $q,
-            'models' => Availability::models(), 'categories' => Availability::categories(),
+            'depot' => $depot, 'depots' => $depots, 'models' => Availability::models(), 'categories' => Availability::categories(),
         ]);
     }
 

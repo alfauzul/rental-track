@@ -76,7 +76,7 @@ CREATE TABLE depots (
   id   BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   name VARCHAR(80) NOT NULL UNIQUE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-INSERT INTO depots (name) VALUES ('Bukit Kemuning'), ('i-Parc');
+INSERT INTO depots (name) VALUES ('Bukit Kemuning'), ('I-Parc'), ('MMHE');
 
 CREATE TABLE clients (
   id            BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,

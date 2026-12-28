@@ -8,6 +8,7 @@ use App\Models\JobRemark;
 use App\Models\Movement;
 use App\Models\RentalJob;
 use App\Models\Vehicle;
+use App\Support\Depots;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -46,23 +47,37 @@ class MovementController extends Controller
         abort_if($movement->deleted_at, 404);
         $movement->load('job.client', 'machine', 'driver', 'vehicle');
 
-        return view('moves.done', ['m' => $movement]);
+        return view('moves.done', ['m' => $movement, 'depots' => $movement->kind === 'demob' ? Depots::names() : null]);
     }
 
-    /** Marking done asks only when it happened and the hourmeter; the transporter has its own page. */
+    /** Marking done asks when it happened, the hourmeter and, for a DEMOB, the depot the machine goes to; the transporter has its own page. */
     public function update(Request $request, Movement $movement)
     {
         abort_if($movement->deleted_at, 404);
+        $demob = $movement->kind === 'demob';
+        $depots = $demob ? Depots::names() : collect();
+        // A cross rent machine may go straight back to its owner ('owner'); our own always goes to a depot.
+        $places = $depots->keys()->map(fn ($id) => (string) $id)->when($movement->machine?->ownership === 'cross_rent', fn ($c) => $c->push('owner'));
         $data = $request->validate([
+            ...($demob ? ['depot' => ['required', Rule::in($places->all())]] : []),
             'done_at' => ['required', 'date', 'before_or_equal:'.now()->addDay()->toDateString()],
             'hourmeter' => ['required', 'numeric', 'min:0', 'max:999999'],
         ], [
             'hourmeter.required' => 'Enter the hourmeter reading.',
+            'depot.*' => 'Choose the depot the machine goes to.',
         ]);
+        $depotId = ($data['depot'] ?? 'owner') === 'owner' ? null : (int) $data['depot'];
+        unset($data['depot']);
+        if ($demob) {
+            $data['to_location'] = $depotId ? $depots->get($depotId) : 'Back to owner';
+        }
 
         $wasDone = $movement->status === 'done';
-        DB::transaction(function () use ($movement, $data, $request) {
+        DB::transaction(function () use ($movement, $data, $request, $demob, $depotId) {
             $movement->update($data + ['status' => 'done', 'done_by' => $request->user()->name]);
+            if ($demob) {
+                Depots::arrived($movement, $depotId);
+            }
             $machine = $movement->machine;
             if ($machine && $data['hourmeter'] >= (float) $machine->current_hourmeter) {
                 $machine->update(['current_hourmeter' => $data['hourmeter']]);
@@ -161,7 +176,7 @@ class MovementController extends Controller
                     'body' => "{$label} done ({$was}) was undone.",
                 ]);
             }
-            $movement->update(['status' => 'planned', 'done_at' => null, 'done_by' => null, 'hourmeter' => null]);
+            $movement->update(['status' => 'planned', 'done_at' => null, 'done_by' => null, 'hourmeter' => null] + ($movement->kind === 'demob' ? ['to_location' => null] : []));
         });
 
         return back()->with('status', $label.' for '.$movement->machine?->unit_id.' is back to planned.');

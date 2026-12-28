@@ -73,6 +73,8 @@ Route::middleware('auth')->group(function () {
         Route::get('/fleet/mmhe-epass', [\App\Http\Controllers\FleetController::class, 'epass'])->name('fleet.epass');
         Route::get('/fleet/new', [\App\Http\Controllers\FleetController::class, 'create'])->middleware('module:master,edit')->name('fleet.create');
         Route::post('/fleet', [\App\Http\Controllers\FleetController::class, 'store'])->middleware('module:master,edit')->name('fleet.store');
+        Route::get('/fleet/depots', [\App\Http\Controllers\DepotController::class, 'machines'])->middleware('module:master,edit')->name('fleet.depots');
+        Route::post('/fleet/depots', [\App\Http\Controllers\DepotController::class, 'saveMachines'])->middleware('module:master,edit')->name('fleet.depots.save');
         Route::get('/fleet/{machine}', [\App\Http\Controllers\FleetController::class, 'show'])->whereNumber('machine')->name('fleet.show');
         Route::get('/fleet/{machine}/edit', [\App\Http\Controllers\FleetController::class, 'edit'])->middleware('module:master,edit')->name('fleet.edit');
         Route::put('/fleet/{machine}', [\App\Http\Controllers\FleetController::class, 'update'])->middleware('module:master,edit')->name('fleet.update');
@@ -271,6 +273,9 @@ Route::middleware('auth')->group(function () {
         Route::delete('/settings/home-cards/{id}', [\App\Http\Controllers\HomeCardController::class, 'destroy'])->name('settings.cards.destroy');
         Route::get('/settings/service', [SettingsController::class, 'service'])->name('settings.service');
         Route::post('/settings/service', [SettingsController::class, 'saveService'])->name('settings.service.update');
+        Route::get('/settings/depots', [\App\Http\Controllers\DepotController::class, 'index'])->name('settings.depots');
+        Route::post('/settings/depots', [\App\Http\Controllers\DepotController::class, 'store'])->name('settings.depots.store');
+        Route::delete('/settings/depots/{depot}', [\App\Http\Controllers\DepotController::class, 'destroy'])->whereNumber('depot')->name('settings.depots.destroy');
         Route::redirect('/settings/accounts', '/settings/emails'); // its place before update-84
         Route::get('/settings/emails', [SettingsController::class, 'emails'])->name('settings.emails');
         Route::post('/settings/emails', [SettingsController::class, 'saveEmails'])->name('settings.emails.update');

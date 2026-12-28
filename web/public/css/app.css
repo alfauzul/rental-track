@@ -608,9 +608,16 @@ a.card.stat { color: inherit; text-decoration: none; } a.card.stat:hover { box-s
 
 /* Fleet list: status and hourmeter sit tight; the spare width goes to unit and model. */
 .fleet-list th:nth-child(6), .fleet-list td:nth-child(6),
-.fleet-list th:nth-child(7), .fleet-list td:nth-child(7) { width: 1%; white-space: nowrap; }
-.fleet-list td:nth-child(6) small { display: block; }
-.fleet-list th:nth-child(7), .fleet-list td:nth-child(7) { padding-left: 24px; }
+.fleet-list th:nth-child(8), .fleet-list td:nth-child(8) { width: 1%; white-space: nowrap; }
+.fleet-list td:nth-child(6) small:not(.narrow-only) { display: block; }
+.fleet-list th:nth-child(8), .fleet-list td:nth-child(8) { padding-left: 24px; }
+.fleet-list .depot-cell { min-width: 130px; max-width: 260px; }
+/* The switch above the list already says which ownership is shown: the column gives way to Depot on smaller screens. */
+@media (max-width: 1800px) { .fleet-list .own-col { display: none; } table.jobs.fleet-list th, table.jobs.fleet-list td { padding-left: 8px; padding-right: 8px; } table.jobs.fleet-list small.due-text { white-space: normal; } }
+@media (min-width: 761px) { .g-tools .btn.depots-narrow { display: none; } }
+@media (max-width: 760px) { .page-head .depots-wide { display: none; } }
+.fleet-list td:nth-child(6) small { min-width: 96px; }
+@media (max-width: 760px) { .fleet-list td:nth-child(6) { white-space: normal; } }
 /* PMA expiry date already passed: yellow highlight (zul 17 Dec). */
 .pma-past { background: #fde68a; color: #713f12; padding: 2px 6px; border-radius: 4px; font-weight: 600; }
 [data-theme="dark"] .pma-past { background: #854d0e; color: #fef3c7; }
@@ -1178,3 +1185,21 @@ dialog.flash-view { width: min(900px, calc(100vw - 24px)); max-width: none; max-
 .rule-period input:disabled { opacity: 0.5; }
 .rule-held summary { cursor: pointer; font-size: 13px; font-weight: 600; padding: 4px 0; }
 .rule-held p { margin: 4px 0 0; font-size: 13px; line-height: 1.8; }
+
+/* Two or three choices as one pill switch inside a form (update-115) */
+.pick-toggle { margin: 0; align-self: flex-end; }
+.pick-toggle label { position: relative; cursor: pointer; }
+.pick-toggle input { position: absolute; inset: 0; opacity: 0; margin: 0; pointer-events: none; }
+.pick-toggle span { display: flex; align-items: center; height: 34px; padding: 0 16px; border-radius: 999px; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.pick-toggle input:checked + span { background: var(--brand); color: #fff; }
+.pick-toggle input:focus-visible + span { outline: 2px solid var(--brand); outline-offset: 2px; }
+
+/* Settings > Depots and Fleet > Set depots (update-115) */
+.depot-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line-soft); }
+.depot-row > div { min-width: 0; }
+.depot-row strong, .depot-row small { display: block; }
+.depot-row small { color: var(--muted); font-size: 13px; }
+.depot-row select { flex: 0 1 220px; min-width: 0; height: 44px; border-radius: 12px; border: 1px solid var(--field-line); background: var(--field); color: var(--ink); padding: 0 12px; font: inherit; font-size: 16px; }
+.depot-add { display: flex; align-items: flex-end; gap: 12px; }
+.depot-add .field { flex: 0 1 320px; min-width: 0; }
+.depot-all { max-width: 320px; }

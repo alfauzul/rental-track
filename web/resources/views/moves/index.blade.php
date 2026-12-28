@@ -23,10 +23,10 @@
             <tr @if ($m->job) data-href="{{ route('rental.show', $m->job) }}" @endif @class(['due' => $m->isLate()])>
               <td class="nowrap">@if ($m->job)<a href="{{ route('rental.show', $m->job) }}"><strong>{{ $m->machine->unit_id ?? '–' }}</strong></a>@else<strong>{{ $m->machine->unit_id ?? '–' }}</strong>@endif<x-pma :machine="$m->machine" /><small>{{ $m->job?->number() }}</small></td>
               <td class="client">{{ $m->job->client->name ?? '–' }}
-                <small class="narrow-only">{{ $when }}</small>
+                <small class="narrow-only">{{ $when }}{{ $kind === 'demob' && $m->status === 'done' && $m->to_location ? ' · to '.$m->to_location : '' }}</small>
                 @if ($m->isLate())<span class="narrow-chips"><span class="chip orange">Late</span></span>@endif
               </td>
-              <td class="wide clip-cell">{{ $place ?? '–' }}</td>
+              <td class="wide clip-cell">{{ $place ?? '–' }}@if ($kind === 'demob' && $m->status === 'done' && $m->to_location)<small>To {{ $m->to_location }}</small>@endif</td>
               <td class="nowrap wide">{{ $when }}</td>
               <td class="wide">
                 @if ($m->status === 'done'){{ $m->hourmeter !== null ? number_format($m->hourmeter, 1).' h' : 'No hourmeter' }}{{ $m->driverName() ? ' · '.$m->driverName() : '' }}

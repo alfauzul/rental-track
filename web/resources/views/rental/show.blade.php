@@ -106,7 +106,7 @@
           <div>
             <strong>{{ \App\Models\Movement::KINDS[$m->kind] }}</strong>
             <small>
-              @if ($m->status === 'done')Done {{ ($m->done_at ?? $m->planned_date)?->format('j M Y') }}@if ($m->hourmeter !== null) · {{ number_format($m->hourmeter, 1) }} h @endif @if ($m->driver) · {{ $m->driver->name }}@endif
+              @if ($m->status === 'done')Done {{ ($m->done_at ?? $m->planned_date)?->format('j M Y') }}@if ($m->hourmeter !== null) · {{ number_format($m->hourmeter, 1) }} h @endif @if ($m->kind === 'demob' && $m->to_location) · to {{ $m->to_location }}@endif @if ($m->driver) · {{ $m->driver->name }}@endif
               @elseif ($m->status === 'cancelled')Cancelled
               @else Planned {{ $m->planned_date?->format('j M Y') ?? '–' }}@if ($m->isLate()) <span class="chip orange">Late</span>@endif
               @endif

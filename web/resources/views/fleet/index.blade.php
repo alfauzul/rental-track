@@ -2,12 +2,13 @@
 @php
   use App\Http\Controllers\FleetController;
   use App\Support\Availability;
-  $keep = fn (array $extra) => route('fleet', array_filter($extra + ['tab' => $tab === 'all' ? null : $tab, 'type' => $type, 'owner' => $owner === 'own_fleet' ? null : $owner, 'model' => $model, 'category' => $category, 'q' => $q, 'sort' => request('sort'), 'dir' => request('dir')]));
+  use App\Support\Depots;
+  $keep = fn (array $extra) => route('fleet', array_filter($extra + ['tab' => $tab === 'all' ? null : $tab, 'type' => $type, 'owner' => $owner === 'own_fleet' ? null : $owner, 'model' => $model, 'category' => $category, 'depot' => $depot, 'q' => $q, 'sort' => request('sort'), 'dir' => request('dir')]));
 @endphp
 
 @section('content')
   <x-page-header title="Fleet" :sub="$counts['all'].' '.strtolower(Availability::OWNERS[$owner]).' machines · '.($counts['ready'] ?? 0).' rental ready · '.($counts['rented'] ?? 0).' on rental · '.($counts['service'] ?? 0).' in service'">
-    @can('module', ['master', 'edit'])<a href="{{ route('fleet.create') }}" class="btn white">+ Add machine</a>@endcan
+    @can('module', ['master', 'edit'])<a href="{{ route('fleet.depots') }}" class="btn white ghostish depots-wide">Set depots</a><a href="{{ route('fleet.create') }}" class="btn white">+ Add machine</a>@endcan
   </x-page-header>
   <div class="section lift">
     <form method="get" action="{{ route('fleet') }}" class="panel g-tools">
@@ -23,13 +24,17 @@
       <label class="field">Type
         <select name="type"><option value="">All types</option>@foreach (FleetController::TYPES as $k => $l)<option value="{{ $k }}" @selected($type === $k)>{{ $l }}</option>@endforeach</select>
       </label>
-      <div class="owner-toggle" role="radiogroup" aria-label="Machines">
+      <label class="field">Depot
+        <select name="depot"><option value="">All depots</option>@foreach ($depots as $id => $name)<option value="{{ $id }}" @selected($depot === (string) $id)>{{ $name }}</option>@endforeach<option value="rental" @selected($depot === 'rental')>On rental</option><option value="none" @selected($depot === 'none')>Not set yet</option></select>
+      </label>
+      <div class="view-toggle pick-toggle" role="radiogroup" aria-label="Machines">
         @foreach (Availability::OWNERS as $k => $l)
           <label><input type="radio" name="owner" value="{{ $k }}" @checked($owner === $k) onchange="this.form.submit()"><span>{{ $l }}</span></label>
         @endforeach
       </div>
       <button class="btn small" type="submit">Apply</button>
-      @if ($q || $model || $category || $type)<a class="btn ghost small" href="{{ route('fleet', array_filter(['tab' => $tab === 'all' ? null : $tab, 'owner' => $owner === 'own_fleet' ? null : $owner])) }}">Clear</a>@endif
+      @if ($q || $model || $category || $type || $depot)<a class="btn ghost small" href="{{ route('fleet', array_filter(['tab' => $tab === 'all' ? null : $tab, 'owner' => $owner === 'own_fleet' ? null : $owner])) }}">Clear</a>@endif
+      @can('module', ['master', 'edit'])<a class="btn ghost small depots-narrow" href="{{ route('fleet.depots') }}">Set depots</a>@endcan
     </form>
 
     <nav class="seg-tabs" aria-label="Fleet lists" style="margin-top:14px">
@@ -42,27 +47,29 @@
     <div class="table-wrap">
       <table class="jobs fleet-list">
         <thead><tr>
-          <x-sort-th key="unit" label="Unit" /><x-sort-th key="model" label="Model" /><x-sort-th key="category" label="Category" class="wide" /><x-sort-th key="type" label="Type" class="wide" /><x-sort-th key="owner" label="Ownership" class="wide" />
-          <x-sort-th key="status" label="Status" /><x-sort-th key="hours" label="Hourmeter" class="wide num" /><x-sort-th key="pma" label="PMA expiry" class="wide" /><x-sort-th key="pm" label="Next PM" class="wide" />
+          <x-sort-th key="unit" label="Unit" /><x-sort-th key="model" label="Model" /><x-sort-th key="category" label="Category" class="wide" /><x-sort-th key="type" label="Type" class="wide" /><x-sort-th key="owner" label="Ownership" class="wide own-col" />
+          <x-sort-th key="status" label="Status" /><x-sort-th key="depot" label="Depot" class="wide" /><x-sort-th key="hours" label="Hourmeter" class="wide num" /><x-sort-th key="pma" label="PMA expiry" class="wide" /><x-sort-th key="pm" label="Next PM" class="wide" />
         </tr></thead>
         <tbody>
           @forelse ($rows as $r)
-            @php $m = $r->machine; $due = $m->serviceDue; @endphp
+            @php $m = $r->machine; $due = $m->serviceDue; $site = Depots::site($r); $place = $site ?? $depots->get($m->depot_id); @endphp
             <tr data-href="{{ route('fleet.show', $m) }}">
               <td class="nowrap"><a href="{{ route('fleet.show', $m) }}"><strong>{{ $m->unit_id }}</strong></a><x-pma :machine="$m" /><small>{{ $m->serial_no }}</small></td>
               <td>{{ $m->model ?? '–' }}@if ($m->category)<small class="narrow-only">{!! preg_replace('/(?=Electric|Diesel)/', '<wbr>', e($m->category)) !!}</small>@endif</td>
               <td class="wide">{{ $m->category ?? '–' }}</td>
               <td class="wide">{{ FleetController::TYPES[$m->machine_type] ?? '–' }}</td>
-              <td class="wide">{{ FleetController::OWNERSHIP[$m->ownership] ?? '–' }}</td>
+              <td class="wide own-col">{{ FleetController::OWNERSHIP[$m->ownership] ?? '–' }}</td>
               <td><span class="chip {{ ['ready' => 'green', 'rented' => 'orange', 'service' => 'red'][$r->state] ?? 'grey' }}">{{ Availability::STATES[$r->state] ?? 'Inactive' }}</span>
                 @if ($r->state === 'rented' && ($r->late ?? null) && $r->jobs->first()?->is($r->late))<small class="due-text" title="{{ $r->late->client->name ?? '' }}">ended {{ \App\Models\RentalJob::day($r->late->end_date) }}, DEMOB not done</small>
-                @elseif ($r->state === 'rented' && $r->jobs->first())<small title="{{ $r->jobs->first()->client->name ?? '' }}">until {{ \App\Models\RentalJob::day($r->jobs->first()->end_date) }}</small>@endif</td>
+                @elseif ($r->state === 'rented' && $r->jobs->first())<small title="{{ $r->jobs->first()->client->name ?? '' }}">until {{ \App\Models\RentalJob::day($r->jobs->first()->end_date) }}</small>@endif
+                @if ($place)<small class="narrow-only">{{ $place }}</small>@endif</td>
+              <td class="wide depot-cell">@if ($site){{ $site }}<small>Rental site</small>@else{{ $place ?? '–' }}@endif</td>
               <td class="wide num nowrap">{{ $m->current_hourmeter !== null ? number_format($m->current_hourmeter, 1).' h' : '–' }}</td>
               <td class="wide nowrap">@if ($m->pma_expiry)<span @class(['pma-past' => $m->monitored() && $m->pma_expiry->lt(today())])>{{ $m->pma_expiry->format('j M Y') }}</span>@else – @endif</td>
               <td class="wide nowrap">@if ($due?->next_pm_due)<span @class(['due-text' => $due->overdue])>{{ $due->next_pm_due->format('j M Y') }}</span>@else – @endif</td>
             </tr>
           @empty
-            <tr><td colspan="9" class="muted empty">No machines match.</td></tr>
+            <tr><td colspan="10" class="muted empty">No machines match.</td></tr>
           @endforelse
         </tbody>
       </table>
