@@ -92,7 +92,7 @@
 
 <table style="margin-top:8pt"><tr>
   <td style="width:49%">
-    <div style="margin-bottom:3pt"><span class="lbl">PRE-DELIVERY CHECKLIST:</span> &nbsp;&nbsp; {!! $box(strtolower((string) $r->mob_demob) === 'mob') !!} MOB &nbsp;&nbsp;&nbsp; {!! $box(strtolower((string) $r->mob_demob) === 'demob') !!} DEMOB</div>
+    <div style="margin-bottom:3pt"><span class="lbl">PRE-DELIVERY CHECKLIST:</span>@if ($r->hasMoveField()) &nbsp;&nbsp; {!! $box(strtolower((string) $r->mob_demob) === 'mob') !!} MOB &nbsp;&nbsp;&nbsp; {!! $box(strtolower((string) $r->mob_demob) === 'demob') !!} DEMOB @endif</div>
     <table class="grid">
       <tr><th style="text-align:center">DESCRIPTION</th><th style="width:9%">YES</th><th style="width:9%">NO</th><th style="width:28%">INSPECTION DATE</th></tr>
       @foreach (array_slice(ServiceController::GENERAL_CHECKS, 0, 2) as $item)

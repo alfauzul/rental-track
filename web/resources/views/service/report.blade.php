@@ -37,7 +37,7 @@
           <dt>Client</dt><dd>{{ $report->customer ?: '–' }}</dd>
           <dt>Site</dt><dd>{{ $report->site_location ?: '–' }}</dd>
           @if ($report->job)<dt>Rental job</dt><dd><a class="link" @href('rental.show', $report->job)>{{ $report->job->number() }}</a></dd>@endif
-          @if ($report->mob_demob)<dt>MOB / DEMOB</dt><dd>{{ $report->mob_demob }}</dd>@endif
+          @if ($report->hasMoveField() && $report->mob_demob)<dt>MOB / DEMOB</dt><dd>{{ $report->mob_demob }}</dd>@endif
           @if ($report->category)<dt>Category</dt><dd>{{ $report->category }}</dd>@endif
           @if ($report->power())<dt>Power</dt><dd>{{ Checklists::POWER_LABELS[$report->power()] ?? $report->power() }}</dd>@elseif ($report->boom_type)<dt>Boom type</dt><dd>{{ $report->boom_type }}</dd>@endif
           @if ($report->completed_at && $report->status === 'completed')<dt>Completed</dt><dd>{{ $report->completed_at->format('j M Y, g:i A') }}</dd>@endif

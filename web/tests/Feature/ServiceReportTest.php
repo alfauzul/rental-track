@@ -312,6 +312,27 @@ class ServiceReportTest extends TestCase
         $this->actingAs($svc)->delete("/service/reports/{$r->id}")->assertForbidden();
     }
 
+    public function test_mob_demob_is_only_on_others_reports(): void
+    {
+        $svc = $this->person('service');
+        $m = $this->machine('scissor_lift');
+        foreach (['pm', 'pdi', 'receiving'] as $kind) {
+            $this->actingAs($svc)->get("/service/reports/new?kind=$kind")->assertOk()->assertDontSee('name="mob_demob"', false);
+        }
+        $this->actingAs($svc)->get('/service/reports/new?kind=others')->assertOk()->assertSee('name="mob_demob"', false);
+
+        $pdf = fn (InspectionReport $r) => \App\Support\ReportPdf::html($r);
+        foreach (['pm', 'pdi', 'receiving', 'others'] as $kind) {
+            // An older report keeps the value it was saved with when it is edited, even though it no longer shows.
+            $r = InspectionReport::create(['machine_id' => $m->id, 'machine_type' => 'scissor_lift', 'kind' => $kind, 'status' => 'draft', 'report_no' => "T-$kind", 'report_date' => now(), 'mob_demob' => 'Demob']);
+            $this->actingAs($svc)->put("/service/reports/{$r->id}", ['kind' => $kind, 'report_date' => now()->format('Y-m-d\TH:i'), 'inspected_by_name' => 'Zaw'] + ($kind === 'others' ? ['mob_demob' => 'Mob'] : []))->assertSessionHasNoErrors();
+            $this->assertSame($kind === 'others' ? 'Mob' : 'Demob', $r->refresh()->mob_demob);
+            $page = $this->actingAs($svc)->get("/service/reports/{$r->id}")->assertOk();
+            $kind === 'others' ? $page->assertSee('<dt>MOB / DEMOB</dt>', false) : $page->assertDontSee('<dt>MOB / DEMOB</dt>', false);
+            $this->assertSame($kind === 'others', str_contains($pdf($r), ' DEMOB'), $kind);
+        }
+    }
+
     public function test_power_option_trims_the_checklist(): void
     {
         $count = fn ($t, $p) => array_map('count', array_values(Checklists::sections($t, $p)));

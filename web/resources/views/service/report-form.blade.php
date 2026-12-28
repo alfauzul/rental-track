@@ -85,9 +85,11 @@
           @endif
           <label class="field">Client<input name="customer" value="{{ $v('customer') }}" id="rep-customer"></label>
           <label class="field">Site / location<input name="site_location" value="{{ $v('site_location') }}" id="rep-site"></label>
-          <label class="field">MOB / DEMOB
-            <select name="mob_demob"><option value="">–</option>@foreach (['Mob', 'Demob', 'Other'] as $o)<option @selected($v('mob_demob') === $o)>{{ $o }}</option>@endforeach</select>
-          </label>
+          @if ($report->hasMoveField())
+            <label class="field">MOB / DEMOB
+              <select name="mob_demob"><option value="">–</option>@foreach (['Mob', 'Demob', 'Other'] as $o)<option @selected($v('mob_demob') === $o)>{{ $o }}</option>@endforeach</select>
+            </label>
+          @endif
           <label class="field">Category
             <select name="category"><option value="">–</option>@foreach (['Claimable', 'Non-Claimable'] as $o)<option @selected($v('category') === $o)>{{ $o }}</option>@endforeach</select>
           </label>

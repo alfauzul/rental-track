@@ -33,7 +33,7 @@ class ServiceReportController extends Controller
     {
         $kind = array_key_exists($request->query('kind'), InspectionReport::KINDS) ? $request->query('kind') : 'pm';
         $report = new InspectionReport(['kind' => $kind, 'status' => 'draft', 'report_date' => now(), 'inspected_by_name' => $request->user()->name,
-            'machine_id' => $request->integer('machine') ?: null, 'mob_demob' => ['pdi' => 'Mob', 'receiving' => 'Demob'][$kind] ?? null]);
+            'machine_id' => $request->integer('machine') ?: null]);
 
         return $this->form($report);
     }
@@ -223,7 +223,7 @@ class ServiceReportController extends Controller
             'boom_type' => $report->machine_type === 'boom_lift' ? (['RT' => 'IC', 'DC' => 'DC'][$data['power_type'] ?? ''] ?? $machine?->boom_type) : null,
             'client_model' => $report->client_machine ? ($data['client_model'] ?? $report->client_model) : null,
             'client_serial_no' => $report->client_machine ? ($data['client_serial_no'] ?? $report->client_serial_no) : null,
-            'mob_demob' => $data['mob_demob'] ?? null, 'category' => $data['category'] ?? null, 'general_checks' => $checks ?: null,
+            'mob_demob' => $report->hasMoveField() ? ($data['mob_demob'] ?? null) : $report->mob_demob, 'category' => $data['category'] ?? null, 'general_checks' => $checks ?: null,
             'damage_notes' => $data['damage_notes'] ?? null, 'remarks' => $data['remarks'] ?? null,
             'inspected_by_name' => $data['inspected_by_name'], 'helpers' => ServiceController::helperIds($request) ?: null,
             'checked_by_name' => $data['checked_by_name'] ?? null,

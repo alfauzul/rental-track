@@ -19,6 +19,15 @@ class InspectionReport extends Model
 
     public const KINDS = ['pm' => 'PM', 'pdi' => 'PDI', 'receiving' => 'Receiving', 'others' => 'Others'];
 
+    /**
+     * MOB / DEMOB is only asked and shown on "Others": an RI always follows a DEMOB, a PDI always comes before a MOB, and
+     * a PM depends on neither (zul 28 Dec, update-127). Values saved on older reports stay in the table.
+     */
+    public function hasMoveField(): bool
+    {
+        return $this->kind === 'others';
+    }
+
     protected function casts(): array
     {
         return ['report_date' => 'datetime', 'completed_at' => 'datetime', 'updated_at' => 'datetime', 'checked_by_date' => 'date', 'pma_expiry' => 'date',
