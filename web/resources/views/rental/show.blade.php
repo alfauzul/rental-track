@@ -47,7 +47,7 @@
           @endif
         @endif
         If the machine is back,
-        @if ($demob && Gate::allows('module', ['move', 'edit']))
+        @if ($demob && Gate::allows('mark-moves'))
           <a class="link-inline" href="{{ route('moves.edit', $demob) }}">mark the DEMOB done</a>.
         @else
           the DEMOB has to be marked done.
@@ -113,9 +113,9 @@
             </small>
           </div>
           @if ($m->status === 'planned')
-            @can('module', ['move', 'edit'])<a class="btn ghost small" href="{{ route('moves.edit', $m) }}">Mark done</a>@endcan
+            @can('mark-moves')<a class="btn ghost small" href="{{ route('moves.edit', $m) }}">Mark done</a>@endcan
           @elseif ($m->canUndo())
-            @can('module', ['move', 'edit'])<form method="post" action="{{ route('moves.undo', $m) }}" class="inline" onsubmit="return confirm('Undo this {{ \App\Models\Movement::KINDS[$m->kind] }}? It goes back to planned.')">@csrf<button class="btn ghost small" type="submit">Undo</button></form>@endcan
+            @can('mark-moves')<form method="post" action="{{ route('moves.undo', $m) }}" class="inline" onsubmit="return confirm('Undo this {{ \App\Models\Movement::KINDS[$m->kind] }}? It goes back to planned.')">@csrf<button class="btn ghost small" type="submit">Undo</button></form>@endcan
           @endif
         </div>
         @if ($m->status !== 'cancelled')

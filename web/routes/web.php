@@ -134,15 +134,15 @@ Route::middleware('auth')->group(function () {
         Route::put('/mmhe/{job}', [\App\Http\Controllers\MmheController::class, 'update'])->whereNumber('job')->middleware('module:rental|accounts,edit')->name('mmhe.update');
     });
 
-    // MOB and DEMOB (module "move")
-    Route::middleware('module:move')->group(function () {
+    // MOB and DEMOB (module "move"). Service staff open them too, and mark done or undo, see Access::canMarkMoves() (update-114).
+    Route::middleware('module:move|service')->group(function () {
         Route::get('/mob', [MovementController::class, 'index'])->defaults('kind', 'mob')->name('mob');
         Route::get('/demob', [MovementController::class, 'index'])->defaults('kind', 'demob')->name('demob');
-        Route::get('/moves/{movement}/done', [MovementController::class, 'edit'])->middleware('module:move,edit')->name('moves.edit');
-        Route::put('/moves/{movement}', [MovementController::class, 'update'])->middleware('module:move,edit')->name('moves.update');
+        Route::get('/moves/{movement}/done', [MovementController::class, 'edit'])->middleware('can:mark-moves')->name('moves.edit');
+        Route::put('/moves/{movement}', [MovementController::class, 'update'])->middleware('can:mark-moves')->name('moves.update');
         Route::get('/moves/{movement}/transporter', [MovementController::class, 'transport'])->middleware('module:move,edit')->name('moves.transport');
         Route::put('/moves/{movement}/transporter', [MovementController::class, 'transportUpdate'])->middleware('module:move,edit')->name('moves.transport.update');
-        Route::post('/moves/{movement}/undo', [MovementController::class, 'undo'])->middleware('module:move,edit')->name('moves.undo');
+        Route::post('/moves/{movement}/undo', [MovementController::class, 'undo'])->middleware('can:mark-moves')->name('moves.undo');
     });
 
     // Back charges (module "back_charge")

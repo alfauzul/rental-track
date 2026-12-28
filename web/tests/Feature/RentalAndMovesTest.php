@@ -111,7 +111,7 @@ class RentalAndMovesTest extends TestCase
         $this->actingAs($viewer)->get('/rental')->assertOk()->assertDontSee('+ New job');
         $this->actingAs($viewer)->get('/rental/new')->assertForbidden();
         $this->actingAs($viewer)->post('/rental', [])->assertForbidden();
-        $none = $this->person('view_only', ['rental' => 'none', 'move' => 'none']);
+        $none = $this->person('view_only', ['rental' => 'none', 'move' => 'none', 'service' => 'none']);
         $this->actingAs($none)->get('/rental')->assertForbidden();
         $this->actingAs($none)->get('/mob')->assertForbidden();
     }
@@ -126,7 +126,7 @@ class RentalAndMovesTest extends TestCase
 
         $log = $this->person('logistics');
         $this->actingAs($log)->get('/mob')->assertOk()->assertSee($m->unit_id)->assertSee('Mark done');
-        $this->actingAs($sales)->get("/moves/{$mob->id}/done")->assertForbidden(); // sales has view only on MOB/DEMOB
+        $this->actingAs($this->person('sales', ['service' => 'none']))->get("/moves/{$mob->id}/done")->assertForbidden(); // MOB/DEMOB View alone is not enough
 
         $this->actingAs($log)->get("/moves/{$mob->id}/done")->assertOk()->assertDontSee('name="driver_id"', false)->assertDontSee('name="transport"', false);
         $this->actingAs($log)->from("/moves/{$mob->id}/done")->put("/moves/{$mob->id}", ['done_at' => now()->format('Y-m-d\TH:i')])
@@ -469,7 +469,9 @@ class RentalAndMovesTest extends TestCase
             ->assertSessionHas('undo', $mob->id);
         $this->actingAs($log)->get('/mob?tab=done')->assertSee('Undo');
 
-        $this->actingAs($sales)->post("/moves/{$mob->id}/undo")->assertForbidden();
+        $noService = $this->person('sales', ['service' => 'none']);
+        $this->actingAs($noService)->get('/mob?tab=done')->assertOk()->assertDontSee('Undo');
+        $this->actingAs($noService)->post("/moves/{$mob->id}/undo")->assertForbidden();
         $this->actingAs($log)->from('/mob?tab=done')->post("/moves/{$mob->id}/undo")->assertRedirect('/mob?tab=done')->assertSessionHas('status');
 
         $mob->refresh();
@@ -484,6 +486,35 @@ class RentalAndMovesTest extends TestCase
         $mob->update(['status' => 'done', 'done_at' => now()->subDays(30), 'hourmeter' => 160]);
         $this->actingAs($log)->post("/moves/{$mob->id}/undo")->assertSessionHas('error');
         $this->assertSame('done', $mob->fresh()->status, 'old history is not undone');
+    }
+
+    public function test_anyone_with_service_access_marks_moves_done_and_undoes_them(): void
+    {
+        $m = $this->machine('SV');
+        $this->actingAs($this->person('sales'))->post('/rental', $this->jobInput($m, ['start_date' => today()->toDateString()]));
+        $mob = Movement::where('machine_id', $m->id)->where('kind', 'mob')->first();
+
+        // Service at View or Edit is enough, also with no MOB/DEMOB access at all.
+        foreach ([['view', 'view'], ['edit', 'view'], ['view', 'none'], ['edit', 'none']] as [$service, $move]) {
+            $p = $this->person('view_only', ['service' => $service, 'move' => $move]);
+            $this->actingAs($p)->get('/mob')->assertOk()->assertSee(route('moves.edit', $mob));
+            $this->actingAs($p)->get('/demob')->assertOk();
+            $this->actingAs($p)->get("/rental/{$mob->job_id}")->assertOk()->assertSee(route('moves.edit', $mob))->assertDontSee(route('moves.transport', $mob));
+            $this->actingAs($p)->get("/moves/{$mob->id}/done")->assertOk();
+            $this->actingAs($p)->put("/moves/{$mob->id}", ['done_at' => now()->format('Y-m-d\TH:i'), 'hourmeter' => '150'])->assertSessionHas('undo', $mob->id);
+            $this->assertSame('done', $mob->fresh()->status);
+            $this->actingAs($p)->get('/mob?tab=done')->assertSee(route('moves.undo', $mob));
+            $this->actingAs($p)->get("/rental/{$mob->job_id}")->assertSee(route('moves.undo', $mob));
+            $this->actingAs($p)->post("/moves/{$mob->id}/undo")->assertSessionHas('status');
+            $this->assertSame('planned', $mob->fresh()->status);
+            $this->actingAs($p)->get("/moves/{$mob->id}/transporter")->assertForbidden();
+        }
+
+        $viewer = $this->person('view_only', ['service' => 'none', 'move' => 'view']);
+        $this->actingAs($viewer)->get('/mob')->assertOk()->assertDontSee(route('moves.edit', $mob));
+        $this->actingAs($viewer)->get("/moves/{$mob->id}/done")->assertForbidden();
+        $this->actingAs($viewer)->put("/moves/{$mob->id}", ['done_at' => now()->format('Y-m-d\TH:i'), 'hourmeter' => '150'])->assertForbidden();
+        $this->actingAs($this->person('view_only', ['service' => 'none', 'move' => 'none']))->get('/mob')->assertForbidden();
     }
 
     public function test_client_and_machine_stay_fixed_on_edit_and_client_page_lists_jobs(): void

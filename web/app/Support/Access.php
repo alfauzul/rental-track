@@ -13,8 +13,8 @@ class Access
 {
     public const MODULES = [
         'rental' => ['name' => 'Rental jobs', 'hint' => 'Jobs, dates, sites, remarks'],
-        'move' => ['name' => 'MOB and DEMOB', 'hint' => 'Transport, hourmeter'],
-        'service' => ['name' => 'Service', 'hint' => 'Service calls, PM, PMA'],
+        'move' => ['name' => 'MOB and DEMOB', 'hint' => 'Transport, hourmeter. Anyone with Service can also mark done or undo'],
+        'service' => ['name' => 'Service', 'hint' => 'Service calls, PM, PMA, and marking MOB/DEMOB done'],
         'accounts' => ['name' => 'Accounts', 'hint' => 'Invoice, payment, CN. Also needed to see any rate or amount in the app'],
         'back_charge' => ['name' => 'Back charge', 'hint' => 'Charges to clients (amounts need Accounts)'],
         'master' => ['name' => 'Master data', 'hint' => 'Fleet, clients, drivers'],
@@ -74,6 +74,15 @@ class Access
         }
 
         return false;
+    }
+
+    /**
+     * Marking a MOB or DEMOB done, and undoing it: MOB/DEMOB Edit, or any Service access, View or Edit, because the
+     * service team moves the machines too (zul 28 Dec, update-114). The transporter still needs MOB/DEMOB Edit.
+     */
+    public static function canMarkMoves(Staff $staff): bool
+    {
+        return self::allows($staff, 'move', 'edit') || self::allows($staff, 'service');
     }
 
     /** The modules a role fills in, so everything but BY_HAND. @return array<string, array{name: string, hint: string}> */

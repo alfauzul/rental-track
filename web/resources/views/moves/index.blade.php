@@ -33,7 +33,7 @@
                 @else{{ \App\Models\RentalJob::TRANSPORT[$m->transport] ?? 'Not set' }}@if ($m->driverName())<small>{{ $m->driverName() }}{{ $m->vehicleNo() ? ' · '.$m->vehicleNo() : '' }}</small>@endif @endif
               </td>
               <td class="nowrap num">
-                @can('module', ['move', 'edit'])
+                @can('mark-moves')
                   @if ($m->status === 'planned')<a class="btn small" href="{{ route('moves.edit', $m) }}"><span class="wide-inline">Mark done</span><span class="narrow-inline">Done</span></a>
                   @elseif ($m->canUndo())<form method="post" action="{{ route('moves.undo', $m) }}" class="inline" onsubmit="return confirm('Undo this {{ \App\Models\Movement::KINDS[$m->kind] }}? It goes back to planned.')">@csrf<button class="btn ghost small" type="submit">Undo</button></form>@endif
                 @endcan

@@ -32,5 +32,6 @@ class AppServiceProvider extends ServiceProvider
         Gate::define('admin', fn (Staff $staff) => $staff->isAdmin());
         // Module access, e.g. @can('module', ['accounts', 'edit'])
         Gate::define('module', fn (Staff $staff, string $module, string $level = 'view') => Access::allows($staff, $module, $level));
+        Gate::define('mark-moves', fn (Staff $staff) => Access::canMarkMoves($staff));
     }
 }
