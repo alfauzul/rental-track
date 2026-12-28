@@ -25,6 +25,21 @@ class Billing
 {
     public const DAILY_ONE_LINE = true;
 
+    /** First day the app bills jobs that came from Glide, unless config billing.start_date gives another. */
+    public const SWITCH_OVER_DAY = '2026-12-17';
+
+    /**
+     * The switch-over day. Anything but a real date in the config (no config file on the server, or a blank
+     * BILLING_START_DATE) falls back to SWITCH_OVER_DAY: Carbon reads a blank as today, so the first billable
+     * day moved on every day and the entries of the days before were removed (28 Dec 2026, update-108).
+     */
+    public static function switchOverDay(): CarbonImmutable
+    {
+        $day = trim((string) config('billing.start_date'));
+
+        return CarbonImmutable::parse(preg_match('/^\d{4}-\d{2}-\d{2}$/', $day) ? $day : self::SWITCH_OVER_DAY)->startOfDay();
+    }
+
     /**
      * All billing periods of a job, from the start date to the end date.
      *
@@ -42,6 +57,11 @@ class Billing
             // extended, the extra days become a new line after the invoiced ones.
             $cursor = $from && $from->gt($start) ? $from : $start;
             foreach ($fixed as [$fs, $fe]) {
+                if ($fs->gt($cursor) && $fs->lte($end)) {
+                    // Days before the invoiced ones that no invoice covers yet.
+                    $out[] = ['start' => $cursor, 'end' => $fs->subDay(), 'amount' => round($rate * $cursor->diffInDays($fs), 2)];
+                    $cursor = $fs;
+                }
                 if ($fs->equalTo($cursor) && $fe->gte($cursor)) {
                     $out[] = ['start' => $fs, 'end' => $fe, 'amount' => round($rate * ($fs->diffInDays($fe) + 1), 2)];
                     $cursor = $fe->addDay();
@@ -93,7 +113,7 @@ class Billing
         // day (config billing.start_date) and after Glide's last alert.
         $from = null;
         if ($job->glide_row_id) {
-            $from = CarbonImmutable::parse(config('billing.start_date'))->startOfDay();
+            $from = self::switchOverDay();
             if ($job->last_alert_date && CarbonImmutable::parse($job->last_alert_date)->gte($from)) {
                 $from = CarbonImmutable::parse($job->last_alert_date)->addDay();
             }
@@ -114,7 +134,7 @@ class Billing
 
         $added = 0;
         $keep = [];
-        DB::transaction(function () use ($job, $lines, $periods, $swapNote, &$added, &$keep) {
+        DB::transaction(function () use ($job, $lines, $periods, $swapNote, $today, &$added, &$keep) {
             foreach ($periods as $p) {
                 $line = $lines->first(fn ($l) => $l->period_start->equalTo($p['start']));
                 $values = [
@@ -122,12 +142,13 @@ class Billing
                     'amount_to_invoice' => $p['amount'], 'machine_unit_id' => $job->machine?->unit_id, 'client_name' => $job->client?->name,
                 ];
                 if (! $line) {
+                    $check = $p['start']->lt($today) ? self::lateNote($job, $p['start'], $p['end']) : null;
                     $line = BillingLine::create($values + [
                         'job_id' => $job->id, 'period_start' => $p['start']->toDateString(), 'due_date' => $p['start']->toDateString(),
                         'payment_term_days' => $job->payment_term_days ?? $job->client?->payment_term_days, 'updated_by' => 'Billing',
                     ] + ($swapNote && $swapNote['until'] && $p['start']->lte($swapNote['until'])
                         ? ['flag_note' => $swapNote['note'].' This new line overlaps the invoice already issued for the old machine: delete it to keep that invoice, or issue both.', 'flag_at' => now()]
-                        : []));
+                        : ($check ? ['flag_note' => $check, 'flag_at' => now()] : [])));
                     $added++;
                 } elseif (! $line->invoiced) {
                     $line->fill($values);
@@ -166,6 +187,26 @@ class Billing
         }
 
         return ['note' => $flagged->first()->flag_note, 'until' => $flagged->map(fn ($l) => CarbonImmutable::parse($l->period_end ?? $l->due_date))->max()];
+    }
+
+    /**
+     * For an entry made after its first day (put back, or a job entered late): a note for accounts when the
+     * same days may be invoiced already, so nothing is billed twice. Null when there is nothing to check.
+     */
+    private static function lateNote(RentalJob $job, CarbonImmutable $from, CarbonImmutable $to): ?string
+    {
+        $others = BillingLine::where('job_id', $job->id)->whereNull('glide_row_id')->whereNull('credit_for_id')->where('due_date', '>=', $from->toDateString())->get();
+        $byHand = $others->first(fn ($l) => $l->manual && ! $l->deleted_at);
+        $issued = $job->rental_type === 'daily' ? $others->first(fn ($l) => ! $l->manual && $l->invoiced && ! $l->deleted_at) : null;
+        $deleted = $others->first(fn ($l) => ! $l->manual && $l->deleted_at && $l->deleted_by !== 'Billing' && $l->period_start?->lte($to));
+        $why = match (true) {
+            (bool) $byHand => 'an invoice was also added by hand for this job'.($byHand->invoice_no ? ' ('.$byHand->invoice_no.')' : ''),
+            (bool) $issued => 'other days of this job are already invoiced'.($issued->invoice_no ? ' ('.$issued->invoice_no.')' : ''),
+            (bool) $deleted => $deleted->deleted_by.' deleted an entry for part of these days',
+            default => null,
+        };
+
+        return $why ? 'This entry was added late, and '.$why.'. Check that '.$from->format('j M').' – '.$to->format('j M Y').' is not invoiced already: delete this entry if it is.' : null;
     }
 
     /** What the rules charge for one stretch of days of a job (the sum of its periods). */
@@ -249,10 +290,16 @@ class Billing
         return $added;
     }
 
+    /** Cache key of the day's run. "2": the first page opened after update-108 runs it again and puts the removed entries back. */
+    public static function dayKey(): string
+    {
+        return 'billing-sync-2:'.today()->toDateString();
+    }
+
     /** Runs syncAll at most once a day, for screens opened before the morning cron has run. */
     public static function syncAllOncePerDay(): void
     {
-        Cache::remember('billing-sync:'.today()->toDateString(), now()->endOfDay(), function () {
+        Cache::remember(self::dayKey(), now()->endOfDay(), function () {
             self::syncAll();
 
             return true;

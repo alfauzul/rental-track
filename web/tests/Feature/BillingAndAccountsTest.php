@@ -104,6 +104,53 @@ class BillingAndAccountsTest extends TestCase
         $this->assertSame(['2027-03-15', '2027-03-22'], BillingLine::where('job_id', $job->id)->orderBy('period_start')->pluck('period_start')->map->toDateString()->all());
     }
 
+    public function test_entries_of_imported_jobs_stay_when_the_start_date_setting_is_missing(): void
+    {
+        foreach ([null, '', 'today'] as $setting) {
+            config(['billing.start_date' => $setting]);
+            // As RJ-03339: daily, MOB and DEMOB never marked done.
+            $daily = $this->job(['rental_type' => 'daily', 'rate' => 240, 'start_date' => '2026-12-25', 'end_date' => '2026-12-27', 'glide_row_id' => 'g'.uniqid(), 'last_alert_date' => '2026-12-24']);
+            $monthly = $this->job(['start_date' => '2026-10-26', 'end_date' => '2027-01-25', 'glide_row_id' => 'g'.uniqid(), 'last_alert_date' => '2026-12-24']);
+            foreach (['2026-12-25', '2026-12-26', '2026-12-27', '2026-12-28', '2027-01-05'] as $day) {
+                $this->travelTo($day.' 08:00');
+                Billing::sync($daily->fresh());
+                Billing::sync($monthly->fresh());
+            }
+            foreach ([[$daily, '2026-12-25', '720.00'], [$monthly, '2026-12-26', '3000.00']] as [$job, $start, $amount]) {
+                $all = BillingLine::where('job_id', $job->id)->get();
+                $this->assertCount(1, $all, 'one entry, never removed and made again');
+                $this->assertSame([$start, $amount, null, null], [$all[0]->period_start->toDateString(), $all[0]->amount_to_invoice, $all[0]->deleted_at, $all[0]->flag_note]);
+            }
+        }
+    }
+
+    public function test_removed_entries_come_back_once_and_are_flagged_when_days_may_be_invoiced_already(): void
+    {
+        config(['billing.start_date' => null]);
+        $this->travelTo('2026-12-28 09:00');
+        $make = function (array $line = []) {
+            $job = $this->job(['rental_type' => 'daily', 'rate' => 240, 'start_date' => '2026-12-25', 'end_date' => '2026-12-27', 'glide_row_id' => 'g'.uniqid(), 'last_alert_date' => '2026-12-24']);
+            $base = ['job_id' => $job->id, 'period_start' => '2026-12-26', 'period_end' => '2026-12-27', 'due_date' => '2026-12-26', 'rental_type' => 'daily', 'rate' => 240, 'amount_to_invoice' => 480];
+            BillingLine::create($line + $base + ($line ? [] : ['deleted_at' => '2026-12-27 05:40:09', 'deleted_by' => 'Billing']));
+            Billing::sync($job->fresh());
+            Billing::sync($job->fresh());
+
+            return BillingLine::where('job_id', $job->id)->whereNull('deleted_at')->where('invoiced', false)->where('manual', false)->get();
+        };
+        // Removed by the app: back in full, nothing to check.
+        $back = $make();
+        $this->assertSame([['720.00', null]], $back->map(fn ($l) => [$l->amount_to_invoice, $l->flag_note])->all());
+        // 26-27 Dec already invoiced: only 25 Dec is added, to check.
+        $back = $make(['invoiced' => true, 'invoice_no' => 'TIV-9', 'invoiced_amount' => 480]);
+        $this->assertSame([['2026-12-25', '2026-12-25', '240.00']], $back->map(fn ($l) => [$l->period_start->toDateString(), $l->period_end->toDateString(), $l->amount_to_invoice])->all());
+        $this->assertStringContainsString('TIV-9', $back[0]->flag_note);
+        // Invoiced by hand meanwhile, or an entry deleted by accounts: back, to check.
+        $this->assertStringContainsString('by hand for this job (TIV-10)', $make(['manual' => true, 'invoiced' => true, 'invoice_no' => 'TIV-10', 'invoiced_amount' => 720])[0]->flag_note);
+        $this->assertStringContainsString('Yenne deleted', $make(['deleted_at' => '2026-12-26 10:00', 'deleted_by' => 'Yenne'])[0]->flag_note);
+        // The very entry deleted by accounts stays deleted.
+        $this->assertCount(0, $make(['period_start' => '2026-12-25', 'due_date' => '2026-12-25', 'deleted_at' => '2026-12-26 10:00', 'deleted_by' => 'Yenne']));
+    }
+
     public function test_accounts_record_invoice_payment_and_credit_note(): void
     {
         $job = $this->job(['start_date' => today()->toDateString(), 'end_date' => today()->addMonths(2)->toDateString()]);

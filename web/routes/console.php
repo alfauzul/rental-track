@@ -20,7 +20,7 @@ Artisan::command('inspire', function () {
 Artisan::command('billing:daily {--no-email : Only make the billing lines} {--monthly : Send the monthly summary today too}', function () {
     try {
         $added = Billing::syncAll();
-        Cache::put('billing-sync:'.today()->toDateString(), true, now()->endOfDay());
+        Cache::put(Billing::dayKey(), true, now()->endOfDay());
         $this->info("Billing lines added: $added");
         // Notifications (update-47): PMA countdown alerts for the next 7 days, sent once a day.
         $pma = \App\Support\Notify::daily();
