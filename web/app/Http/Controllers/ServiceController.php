@@ -52,8 +52,8 @@ class ServiceController extends Controller
             'openCalls' => ServiceCall::live()->open()->count(),
             'newCalls' => ServiceCall::live()->open()->whereNull('attended_at')->count(),
             'openTasks' => ServiceTask::live()->where('done', false)->count(),
-            'overdue' => $this->dueQuery()->where('d.overdue', 1)->count(),
-            'soon' => $this->dueQuery()->where('d.overdue', 0)->whereBetween('d.next_pm_due', [$today->toDateString(), $today->copy()->addDays(30)->toDateString()])->count(),
+            'overdue' => self::dueQuery()->where('d.overdue', 1)->count(),
+            'soon' => self::dueQuery()->where('d.overdue', 0)->whereBetween('d.next_pm_due', [$today->toDateString(), $today->copy()->addDays(30)->toDateString()])->count(),
             'reports' => InspectionReport::live()->count(),
             'waiting' => self::waiting(),
             'latestCalls' => ServiceCall::live()->open()->with('machine', 'job.client')->latest('reported_at')->limit(5)->get(),
@@ -556,7 +556,7 @@ class ServiceController extends Controller
 
     // ---------------------------------------------------------------- PM due
 
-    private function dueQuery()
+    private static function dueQuery()
     {
         return DB::table('machine_service_due as d')->join('machines as m', 'm.id', '=', 'd.machine_id')
             ->where('m.hidden', false)->where('m.ownership', 'own_fleet');
@@ -568,7 +568,7 @@ class ServiceController extends Controller
         $today = today()->toDateString();
         $soonEnd = today()->addDays(30)->toDateString();
         $q = trim((string) $request->query('q'));
-        $rows = $this->dueQuery()
+        $rows = self::dueQuery()
             ->select('d.*', 'm.model', 'm.machine_type', 'm.current_hourmeter')
             ->when($tab === 'overdue', fn ($w) => $w->where('d.overdue', 1))
             ->when($tab === 'due', fn ($w) => $w->where(fn ($x) => $x->where('d.overdue', 1)->orWhere('d.next_pm_due', '<=', $soonEnd)))
@@ -576,10 +576,10 @@ class ServiceController extends Controller
             ->when($q !== '', fn ($w) => $w->where(fn ($s) => $s->where('d.unit_id', 'like', '%'.$q.'%')->orWhere('m.model', 'like', '%'.$q.'%')))
             ->orderByRaw('d.next_pm_due is null, d.next_pm_due')->orderBy('d.unit_id')->get();
         $counts = [
-            'due' => $this->dueQuery()->where(fn ($x) => $x->where('d.overdue', 1)->orWhere('d.next_pm_due', '<=', $soonEnd))->count(),
-            'overdue' => $this->dueQuery()->where('d.overdue', 1)->count(),
-            'soon' => $this->dueQuery()->where('d.overdue', 0)->whereBetween('d.next_pm_due', [$today, $soonEnd])->count(),
-            'all' => $this->dueQuery()->count(),
+            'due' => self::dueQuery()->where(fn ($x) => $x->where('d.overdue', 1)->orWhere('d.next_pm_due', '<=', $soonEnd))->count(),
+            'overdue' => self::dueQuery()->where('d.overdue', 1)->count(),
+            'soon' => self::dueQuery()->where('d.overdue', 0)->whereBetween('d.next_pm_due', [$today, $soonEnd])->count(),
+            'all' => self::dueQuery()->count(),
         ];
         // Current job per machine, for the "on rent" column.
         $jobs = RentalJob::onRentNow()->with('client')
@@ -639,6 +639,19 @@ class ServiceController extends Controller
         }
 
         return $out;
+    }
+
+    /**
+     * Counts for the overdue cards on Home (zul 28 Dec): the same machines as Service Due > Overdue and the RI / PDI
+     * waiting lists on the PM page. RI and PDI have no due date, so a machine waiting for one counts as overdue.
+     *
+     * @return array{pm: int, ri: int, pdi: int}
+     */
+    public static function overdueCounts(): array
+    {
+        $waiting = self::waiting();
+
+        return ['pm' => self::dueQuery()->where('d.overdue', 1)->count(), 'ri' => $waiting['receiving']->count(), 'pdi' => $waiting['pdi']->count()];
     }
 
     // ---------------------------------------------------------------- PMA

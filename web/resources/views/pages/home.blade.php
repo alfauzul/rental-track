@@ -27,6 +27,13 @@
       <a href="{{ route('mob') }}"><strong>{{ $today->mobs_today }}</strong><span>Mobs today</span></a>
       <a href="{{ route('demob') }}"><strong>{{ $today->demobs_today }}</strong><span>Demobs today</span></a>
     </div>
+    @if ($overdue)
+      <div class="today">
+        <a href="{{ route('service.due', ['tab' => 'overdue']) }}" @class(['warn' => $overdue['pm']])><strong>{{ $overdue['pm'] }}</strong><span>PM Overdue</span></a>
+        <a href="{{ route('service.reports', ['kind' => 'receiving']) }}" @class(['warn' => $overdue['ri']])><strong>{{ $overdue['ri'] }}</strong><span>RI Overdue</span></a>
+        <a href="{{ route('service.reports', ['kind' => 'pdi']) }}" @class(['warn' => $overdue['pdi']])><strong>{{ $overdue['pdi'] }}</strong><span>PDI Overdue</span></a>
+      </div>
+    @endif
   </section>
 
   <section class="section">

@@ -2,12 +2,14 @@
 
 namespace Tests\Feature;
 
+use App\Http\Controllers\ServiceController;
 use App\Models\InspectionReport;
 use App\Models\Machine;
 use App\Models\Movement;
 use App\Models\Staff;
 use App\Support\Readiness;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 /** DEMOB -> RI -> PDI -> Rental ready, with In service in between and a 7-day PDI (update-60). */
@@ -94,5 +96,35 @@ class ReadinessTest extends TestCase
         $this->actingAs($admin)->get('/service/reports')->assertSee($pm->report_no)->assertDontSee($ri->report_no);
         $this->actingAs($admin)->get('/')->assertOk();
         $this->actingAs($admin)->get('/service/due')->assertOk()->assertSee('class="wide">Where', false);
+    }
+
+    /** PM / RI / PDI Overdue on Home count the same machines as the pages they open, for Service access only (update-111). */
+    public function test_home_overdue_cards(): void
+    {
+        $staff = fn (string $role) => Staff::forceCreate(['name' => 'H '.uniqid(), 'email' => 'h'.uniqid().'@equip-inc.com', 'role' => $role, 'active' => true, 'must_change_password' => false]);
+        $before = ServiceController::overdueCounts();
+
+        $pm = $this->machine();
+        $this->report($pm, 'pm', now()->subMonths(4));
+        $this->report($pm, 'pdi', now());
+        $ri = $this->machine();
+        $this->move($ri, 'demob', now()->subDay());
+        $pdi = $this->machine();
+        $this->move($pdi, 'demob', now()->subDays(2));
+        $this->report($pdi, 'receiving', now()->subDay());
+        $this->move($this->machine('cross_rent'), 'demob', now()->subDay()); // not ours: never counted
+
+        $now = ServiceController::overdueCounts();
+        $this->assertSame(['pm' => $before['pm'] + 1, 'ri' => $before['ri'] + 1, 'pdi' => $before['pdi'] + 1], $now);
+
+        $page = $this->actingAs($staff('admin'))->get('/')->assertOk();
+        foreach (['PM' => $now['pm'], 'RI' => $now['ri'], 'PDI' => $now['pdi']] as $name => $n) {
+            $page->assertSee('<strong>'.$n.'</strong><span>'.$name.' Overdue</span>', false);
+        }
+        $page->assertSee('/service/due?tab=overdue', false);
+
+        $none = $staff('sales');
+        DB::table('staff_access')->insert(['staff_id' => $none->id, 'module' => 'service', 'level' => 'none']);
+        $this->actingAs($none)->get('/')->assertOk()->assertSee('Mobs today')->assertDontSee('PM Overdue');
     }
 }

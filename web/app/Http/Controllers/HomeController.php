@@ -37,6 +37,8 @@ class HomeController extends Controller
         return view('pages.home', [
             'fleet' => $fleet ?? (object) ['own_fleet' => 0, 'rental_ready' => 0, 'on_rent' => 0, 'in_service' => 0],
             'today' => $today ?? (object) ['invoices_due' => 0, 'mobs_today' => 0, 'demobs_today' => 0],
+            // The cards open Service pages, so only people with Service access get them.
+            'overdue' => Access::allows(auth()->user(), 'service') ? ServiceController::overdueCounts() : null,
             'favourites' => Shortcuts::favouritesFor(auth()->user()),
         ]);
     }
