@@ -53,6 +53,14 @@ class ServiceTest extends TestCase
         $this->actingAs($view)->get('/service/calls/new')->assertForbidden();
     }
 
+    public function test_service_home_has_one_reports_tile(): void
+    {
+        $html = $this->actingAs($this->person('service'))->get('/service')->assertOk()->getContent();
+        preg_match_all('#<a href="([^"]*)" class="tile tint">.*?</i>([^<]*)</a>#s', $html, $m);
+        $this->assertSame(['Service calls', 'Workshop tasks', 'Service Due', 'Reports', 'PMA'], $m[2]);
+        $this->assertStringEndsWith('/service/reports?kind=all', $m[1][3]);
+    }
+
     public function test_call_logged_attended_and_closed_with_charge(): void
     {
         $svc = $this->person('service');
