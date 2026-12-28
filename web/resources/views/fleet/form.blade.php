@@ -33,10 +33,15 @@
         <label class="field">Boom type<input name="boom_type" value="{{ $v('boom_type') }}" placeholder="IC / DC"></label>
         <label class="field">Engine model<input name="engine_model" value="{{ $v('engine_model') }}"></label>
         <label class="field">Year made<input type="number" name="manufacture_year" value="{{ $v('manufacture_year') }}" min="1980" max="{{ date('Y') + 1 }}">@if ($err('manufacture_year'))<small class="err">{{ $err('manufacture_year') }}</small>@endif</label>
-        <label class="field">Ownership<select name="ownership">@foreach (FleetController::OWNERSHIP as $k => $l)<option value="{{ $k }}" @selected($v('ownership') === $k)>{{ $l }}</option>@endforeach</select></label>
+        <label class="field">Ownership<select name="ownership" id="ownership">@foreach (FleetController::OWNERSHIP as $k => $l)<option value="{{ $k }}" @selected($v('ownership') === $k)>{{ $l }}</option>@endforeach</select></label>
         <label class="field">Owned since<input type="date" name="own_date" value="{{ $v('own_date') }}"></label>
-        <label class="field">Depot<select name="depot_id"><option value="">–</option>@foreach ($depots as $d)<option value="{{ $d->id }}" @selected((int) $v('depot_id') === $d->id)>{{ $d->name }}</option>@endforeach</select></label>
+        <label class="field" id="depot-field" @if ($v('ownership') === 'cross_rent') hidden @endif>Depot<select name="depot_id"><option value="">–</option>@foreach ($depots as $d)<option value="{{ $d->id }}" @selected((int) $v('depot_id') === $d->id)>{{ $d->name }}</option>@endforeach</select></label>
       </div>
+
+      <script>
+        // Depots are for our own machines only.
+        document.getElementById('ownership').addEventListener('change', (e) => { document.getElementById('depot-field').hidden = e.target.value !== 'own_fleet'; });
+      </script>
 
       <div class="field-grid">
         <label class="field">Status

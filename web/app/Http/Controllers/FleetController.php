@@ -40,10 +40,10 @@ class FleetController extends Controller
         $model = trim((string) $request->query('model', '')) ?: null;
         $category = trim((string) $request->query('category', '')) ?: null; // 'none' = not set yet
         $q = trim((string) $request->query('q', '')) ?: null;
-        // A depot id, 'rental' (at a rental site) or 'none' (not set yet).
+        // Own fleet only (zul 28 Dec): a depot id, 'rental' (at a rental site) or 'none' (not set yet).
         $depots = Depots::names();
         $depot = (string) $request->query('depot');
-        $depot = in_array($depot, ['rental', 'none'], true) || $depots->has($depot) ? $depot : null;
+        $depot = $owner === 'own_fleet' && (in_array($depot, ['rental', 'none'], true) || $depots->has($depot)) ? $depot : null;
         $today = CarbonImmutable::today();
 
         $all = Availability::check($today, $today, null, null, $owner);
@@ -194,6 +194,9 @@ class FleetController extends Controller
         $data['mmhe_epass_tracked'] = $request->boolean('mmhe_epass_tracked');
         if (! $data['mmhe_epass_tracked']) {
             unset($data['mmhe_epass_expiry']); // Unticked: the last date stays, ready for when it is ticked again.
+        }
+        if ($data['ownership'] !== 'own_fleet') {
+            $data['depot_id'] = null; // depots are for our own machines
         }
         $data['in_fleet'] = $request->boolean('in_fleet');
         $data['hidden'] = ! $request->boolean('active');

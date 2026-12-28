@@ -11,7 +11,7 @@ use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
-/** Depots: Fleet filter and column, chosen when a DEMOB is done, list in Settings (update-115). */
+/** Depots: Fleet filter and column, chosen when a DEMOB is done, list in Settings (update-115, 116). */
 class DepotTest extends TestCase
 {
     use DatabaseTransactions;
@@ -72,9 +72,9 @@ class DepotTest extends TestCase
         $demob = $this->demob($m);
         $this->actingAs($this->person('service'));
 
-        $this->get("/moves/{$demob->id}/done")->assertOk()->assertSee('Choose the depot')->assertDontSee('Back to its owner');
+        $this->get("/moves/{$demob->id}/done")->assertOk()->assertSee('Choose the depot');
         $this->put("/moves/{$demob->id}", $this->done())->assertSessionHasErrors('depot');
-        $this->put("/moves/{$demob->id}", $this->done(['depot' => 'owner']))->assertSessionHasErrors('depot'); // ours, so always a depot
+        $this->put("/moves/{$demob->id}", $this->done(['depot' => 999999]))->assertSessionHasErrors('depot');
         $this->assertSame('planned', $demob->fresh()->status);
 
         $this->put("/moves/{$demob->id}", $this->done(['depot' => $this->depot('MMHE')]))->assertSessionHasNoErrors();
@@ -97,21 +97,32 @@ class DepotTest extends TestCase
         $this->assertSame($this->depot('I-Parc'), $m->fresh()->depot_id);
     }
 
-    public function test_a_cross_rent_machine_can_go_back_to_its_owner_and_a_mob_asks_no_depot(): void
+    public function test_cross_rent_machines_have_no_depot(): void
     {
-        $m = $this->machine('I-Parc', 'cross_rent');
+        $m = $this->machine(null, 'cross_rent');
         $demob = $this->demob($m);
         $mob = Movement::create(['job_id' => $demob->job_id, 'machine_id' => $m->id, 'kind' => 'mob', 'status' => 'planned', 'planned_date' => today(), 'to_location' => 'Site Pengerang']);
-        $this->actingAs($this->person('logistics'));
-        $this->get("/moves/{$mob->id}/done")->assertDontSee('Choose the depot');
-        $this->put("/moves/{$mob->id}", $this->done())->assertSessionHasNoErrors();
+        $this->actingAs($this->person('admin'));
+        foreach ([$mob, $demob] as $move) {
+            $this->get("/moves/{$move->id}/done")->assertOk()->assertDontSee('Choose the depot');
+            $this->put("/moves/{$move->id}", $this->done(['depot' => $this->depot('MMHE')]))->assertSessionHasNoErrors();
+            $this->assertSame('done', $move->fresh()->status);
+        }
+        $this->assertNull($m->fresh()->depot_id);
+        $this->assertNull($demob->fresh()->to_location);
         $this->post("/moves/{$mob->id}/undo");
         $this->assertSame('Site Pengerang', $mob->fresh()->to_location);
 
-        $this->get("/moves/{$demob->id}/done")->assertSee('Back to its owner');
-        $this->put("/moves/{$demob->id}", $this->done(['depot' => 'owner']))->assertSessionHasNoErrors();
-        $this->assertNull($m->fresh()->depot_id);
-        $this->assertSame('Back to owner', $demob->fresh()->to_location);
+        // No column, filter or row; a depot in the address is ignored.
+        $this->get('/fleet?owner=cross_rent&depot='.$this->depot('MMHE'))->assertOk()->assertSee($m->unit_id)->assertDontSee('All depots')->assertDontSee('Set depots');
+        $this->get('/fleet/'.$m->id)->assertOk()->assertDontSee('<dt>Depot</dt>', false);
+        $this->get('/fleet/depots')->assertDontSee($m->unit_id);
+        $this->post('/fleet/depots', ['depot' => [$m->id => $this->depot('MMHE')], 'was' => [$m->id => '']])->assertSessionHas('status', 'Nothing was changed.');
+
+        // One of ours changed to cross rent loses its depot.
+        $own = $this->machine('MMHE');
+        $this->put('/fleet/'.$own->id, ['unit_id' => $own->unit_id, 'machine_type' => 'scissor_lift', 'ownership' => 'cross_rent', 'depot_id' => $this->depot('MMHE'), 'active' => '1'])->assertRedirect();
+        $this->assertNull($own->fresh()->depot_id);
     }
 
     public function test_admins_add_and_remove_depots(): void
@@ -145,7 +156,7 @@ class DepotTest extends TestCase
         $this->demob($out);
         $this->actingAs($this->person('admin'));
         $this->get('/fleet/depots')->assertOk()->assertSee($a->unit_id)->assertSee($b->unit_id)->assertDontSee($out->unit_id);
-        $this->get('/fleet/depots?depot=none&owner=own_fleet')->assertSee($a->unit_id)->assertDontSee($b->unit_id);
+        $this->get('/fleet/depots?depot=none')->assertSee($a->unit_id)->assertDontSee($b->unit_id);
 
         // While the page was open, a DEMOB put $b in MMHE: it was not touched on the page, so it stays there.
         $b->update(['depot_id' => $this->depot('MMHE')]);

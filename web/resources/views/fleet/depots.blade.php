@@ -2,23 +2,17 @@
 @php use App\Support\Availability; @endphp
 
 @section('content')
-  <x-page-header title="Set depots" :sub="$machines->count().' '.Str::plural('machine', $machines->count()).' not on rental'" :back="route('fleet')" />
+  <x-page-header title="Set depots" :sub="$machines->count().' own fleet '.Str::plural('machine', $machines->count()).' not on rental'" :back="route('fleet')" />
   <div class="section lift">
     <form method="get" action="{{ route('fleet.depots') }}" class="panel g-tools">
       <label class="field">Depot now
         <select name="depot" onchange="this.form.submit()"><option value="">All depots</option>@foreach ($depots as $id => $name)<option value="{{ $id }}" @selected($depot === (string) $id)>{{ $name }}</option>@endforeach<option value="none" @selected($depot === 'none')>Not set</option></select>
       </label>
-      <div class="view-toggle pick-toggle" role="radiogroup" aria-label="Machines">
-        @foreach (['' => 'All'] + Availability::OWNERS as $k => $l)
-          <label><input type="radio" name="owner" value="{{ $k }}" @checked((string) $owner === $k) onchange="this.form.submit()"><span>{{ $l }}</span></label>
-        @endforeach
-      </div>
       <noscript><button class="btn small" type="submit">Apply</button></noscript>
     </form>
     <x-flash />
     <form method="post" action="{{ route('fleet.depots.save') }}" class="panel form" id="depot-form">
       @csrf
-      @if ($owner)<input type="hidden" name="owner" value="{{ $owner }}">@endif
       <p class="muted" style="margin:0">Machines on rental are left out: they are at the rental site, and their DEMOB asks for the depot.</p>
       @if ($machines->isNotEmpty())
         <label class="field depot-all">Set every machine below to

@@ -47,35 +47,32 @@ class MovementController extends Controller
         abort_if($movement->deleted_at, 404);
         $movement->load('job.client', 'machine', 'driver', 'vehicle');
 
-        return view('moves.done', ['m' => $movement, 'depots' => $movement->kind === 'demob' ? Depots::names() : null]);
+        return view('moves.done', ['m' => $movement, 'depots' => Depots::asked($movement) ? Depots::names() : null]);
     }
 
-    /** Marking done asks when it happened, the hourmeter and, for a DEMOB, the depot the machine goes to; the transporter has its own page. */
+    /** Marking done asks when it happened, the hourmeter and, for a DEMOB of our own machine, the depot the machine goes to; the transporter has its own page. */
     public function update(Request $request, Movement $movement)
     {
         abort_if($movement->deleted_at, 404);
-        $demob = $movement->kind === 'demob';
-        $depots = $demob ? Depots::names() : collect();
-        // A cross rent machine may go straight back to its owner ('owner'); our own always goes to a depot.
-        $places = $depots->keys()->map(fn ($id) => (string) $id)->when($movement->machine?->ownership === 'cross_rent', fn ($c) => $c->push('owner'));
+        $depots = Depots::asked($movement) ? Depots::names() : null;
         $data = $request->validate([
-            ...($demob ? ['depot' => ['required', Rule::in($places->all())]] : []),
+            ...($depots ? ['depot' => ['required', Rule::in($depots->keys()->all())]] : []),
             'done_at' => ['required', 'date', 'before_or_equal:'.now()->addDay()->toDateString()],
             'hourmeter' => ['required', 'numeric', 'min:0', 'max:999999'],
         ], [
             'hourmeter.required' => 'Enter the hourmeter reading.',
             'depot.*' => 'Choose the depot the machine goes to.',
         ]);
-        $depotId = ($data['depot'] ?? 'owner') === 'owner' ? null : (int) $data['depot'];
+        $depotId = $depots ? (int) $data['depot'] : null;
         unset($data['depot']);
-        if ($demob) {
-            $data['to_location'] = $depotId ? $depots->get($depotId) : 'Back to owner';
+        if ($depotId) {
+            $data['to_location'] = $depots->get($depotId);
         }
 
         $wasDone = $movement->status === 'done';
-        DB::transaction(function () use ($movement, $data, $request, $demob, $depotId) {
+        DB::transaction(function () use ($movement, $data, $request, $depotId) {
             $movement->update($data + ['status' => 'done', 'done_by' => $request->user()->name]);
-            if ($demob) {
+            if ($depotId) {
                 Depots::arrived($movement, $depotId);
             }
             $machine = $movement->machine;

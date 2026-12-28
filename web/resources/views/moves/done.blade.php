@@ -13,8 +13,7 @@
         <label class="field">Hourmeter (h)<input type="number" name="hourmeter" step="0.1" min="0" inputmode="decimal" value="{{ old('hourmeter') }}" required></label>
         @if ($depots)
           <label class="field">Machine goes to
-            <select name="depot" required><option value="">Choose the depot</option>@foreach ($depots as $id => $name)<option value="{{ $id }}" @selected(old('depot') === (string) $id)>{{ $name }}</option>@endforeach
-              @if ($m->machine?->ownership === 'cross_rent')<option value="owner" @selected(old('depot') === 'owner')>Back to its owner</option>@endif</select>
+            <select name="depot" required><option value="">Choose the depot</option>@foreach ($depots as $id => $name)<option value="{{ $id }}" @selected(old('depot') === (string) $id)>{{ $name }}</option>@endforeach</select>
           </label>
         @endif
       </div>

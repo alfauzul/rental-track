@@ -608,9 +608,9 @@ a.card.stat { color: inherit; text-decoration: none; } a.card.stat:hover { box-s
 
 /* Fleet list: status and hourmeter sit tight; the spare width goes to unit and model. */
 .fleet-list th:nth-child(6), .fleet-list td:nth-child(6),
-.fleet-list th:nth-child(8), .fleet-list td:nth-child(8) { width: 1%; white-space: nowrap; }
+table.fleet-list .hours-col { width: 1%; white-space: nowrap; }
 .fleet-list td:nth-child(6) small:not(.narrow-only) { display: block; }
-.fleet-list th:nth-child(8), .fleet-list td:nth-child(8) { padding-left: 24px; }
+table.jobs.fleet-list .hours-col { padding-left: 24px; }
 .fleet-list .depot-cell { min-width: 130px; max-width: 260px; }
 /* The switch above the list already says which ownership is shown: the column gives way to Depot on smaller screens. */
 @media (max-width: 1800px) { .fleet-list .own-col { display: none; } table.jobs.fleet-list th, table.jobs.fleet-list td { padding-left: 8px; padding-right: 8px; } table.jobs.fleet-list small.due-text { white-space: normal; } }

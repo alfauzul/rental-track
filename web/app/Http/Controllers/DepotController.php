@@ -53,20 +53,18 @@ class DepotController extends Controller
         return redirect()->route('settings.depots')->with('status', $name.' removed.');
     }
 
-    /** Machines not on rental, inactive ones included, each with its depot to correct. */
+    /** Own fleet machines not on rental, inactive ones included, each with its depot to correct. */
     public function machines(Request $request)
     {
         $depots = Depots::names();
         $depot = $request->query('depot');
         $depot = $depot === 'none' || $depots->has($depot) ? (string) $depot : null;
-        $owner = array_key_exists((string) $request->query('owner'), Availability::OWNERS) ? $request->query('owner') : null;
         $today = CarbonImmutable::today();
-        $states = Availability::check($today, $today, null)->pluck('state', 'machine.id');
+        $states = Availability::check($today, $today, null, null, 'own_fleet')->pluck('state', 'machine.id');
 
         return view('fleet.depots', [
-            'depots' => $depots, 'depot' => $depot, 'owner' => $owner, 'states' => $states,
-            'machines' => Machine::whereNotIn('id', $states->filter(fn ($s) => $s === 'rented')->keys())
-                ->when($owner, fn ($q) => $q->where('ownership', $owner))
+            'depots' => $depots, 'depot' => $depot, 'states' => $states,
+            'machines' => Machine::where('ownership', 'own_fleet')->whereNotIn('id', $states->filter(fn ($s) => $s === 'rented')->keys())
                 ->when($depot === 'none', fn ($q) => $q->whereNull('depot_id'))
                 ->when($depot && $depot !== 'none', fn ($q) => $q->where('depot_id', $depot))
                 ->orderBy('unit_id')->get(),
@@ -82,11 +80,11 @@ class DepotController extends Controller
         foreach ($data['depot'] ?? [] as $machine => $to) {
             // Only what was changed on the page: a DEMOB may have moved another machine since it was opened.
             if ((int) $to !== (int) ($data['was'][$machine] ?? 0)) {
-                $changed += Machine::whereKey((int) $machine)->update(['depot_id' => $to ?: null]);
+                $changed += Machine::whereKey((int) $machine)->where('ownership', 'own_fleet')->update(['depot_id' => $to ?: null]);
             }
         }
 
-        return redirect()->route('fleet.depots', array_filter($request->only('owner'), 'is_string'))
+        return redirect()->route('fleet.depots')
             ->with('status', $changed ? 'Depot saved for '.$changed.($changed === 1 ? ' machine.' : ' machines.') : 'Nothing was changed.');
     }
 
@@ -95,6 +93,6 @@ class DepotController extends Controller
     {
         $today = CarbonImmutable::today();
 
-        return Availability::check($today, $today, null)->where('state', 'rented')->pluck('machine.id');
+        return Availability::check($today, $today, null, null, 'own_fleet')->where('state', 'rented')->pluck('machine.id');
     }
 }

@@ -7,7 +7,7 @@
       <x-flash />
       <div>
         <h2 style="margin:0">Depots</h2>
-        <p class="muted" style="margin:4px 0 0">The places a machine can go back to. Marking a DEMOB done asks for one of these, and Fleet can be filtered by them.</p>
+        <p class="muted" style="margin:4px 0 0">The places our own machines go back to. Cross rent machines have no depot. Marking a DEMOB done asks for one of these, and Fleet can be filtered by them.</p>
       </div>
       <div>
         @foreach ($depots as $id => $name)
