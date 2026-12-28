@@ -6,8 +6,6 @@
   $v = fn ($f, $d = null) => old($f, $report->{$f} instanceof \DateTimeInterface ? $report->{$f}->format($f === 'checked_by_date' ? 'Y-m-d' : 'Y-m-d\TH:i') : ($report->{$f} ?? $d));
   $editing = $report->exists;
   $title = $editing ? $report->report_no.' · '.($report->client_machine ? "Client's machine" : ($report->machine->unit_id ?? '')) : 'New '.$names[$report->kind];
-  // A new PM, PDI or RI: the first save gives it its number and goes on to its checklist (zul 28 Dec).
-  $draftLabel = ! $editing && $report->kind !== 'others' ? 'Continue to checklist' : 'Save draft';
   $general = (array) $report->general_checks;
   $partsOther = collect($parts)->filter(fn ($p) => str_starts_with($p, 'Others: '))->map(fn ($p) => substr($p, 8))->implode("\n");
   $types = $editing ? [$report->machine_type] : array_keys(Checklists::PREFIX);
@@ -36,6 +34,8 @@
       @csrf
       @if ($editing) @method('put') @endif
       <input type="hidden" name="kind" value="{{ $report->kind }}" id="rep-kind">
+      {{-- Enter in a field saves the draft, not the first button on the page (Upload Photos). --}}
+      @if (! $editing)<button type="submit" name="action" value="draft" hidden tabindex="-1" aria-hidden="true"></button>@endif
       <x-flash />
 
       <div class="panel form">
@@ -120,11 +120,15 @@
         @endif
       @endforeach
 
+      @if (! $editing)
+        {{-- Photos need a saved report (its number names the Drive folder): this saves the draft and opens Photos (zul 28 Dec). --}}
+        <div class="photos-start"><button class="btn" type="submit" name="action" value="photos">Upload Photos</button></div>
+      @endif
       <div class="panel fold" data-fold="photos">
         <button type="button" class="fold-head" aria-expanded="false"><h2>Photos</h2><small class="fold-count" id="photo-count">{{ $editing && $photos->flatten()->count() ? $photos->flatten()->count().' added' : '' }}</small><span class="chev" aria-hidden="true"></span></button>
         <div class="fold-body">
         @if (! $editing)
-          <p class="muted" style="margin:0">Press {{ $draftLabel }} first, then add the photos (tires, sides, panels, battery, hour meter…).</p>
+          <p class="muted" style="margin:0">Press Upload Photos above to add the photos (tires, sides, panels, battery, hour meter…).</p>
         @elseif (! $drive)
           <p class="notice warn" style="margin:0">Google Drive is not connected, so photos can't be saved yet. An admin can connect it under Settings &gt; Google Drive.</p>
         @else
@@ -194,7 +198,7 @@
 
       <div class="report-actions">
         <span class="muted" id="cl-progress"></span>
-        <button class="btn ghost" type="submit" name="action" value="draft">{{ $draftLabel }}</button>
+        <button class="btn ghost" type="submit" name="action" value="draft">Save draft</button>
         <button class="btn" type="submit" name="action" value="complete">Complete</button>
       </div>
     </form>
@@ -376,10 +380,10 @@
         if (!document.querySelector('[data-fold="general"]').classList.contains('all-done')) setFold('general', true);
       @endif
 
-      // Came from "Continue to checklist": start at the checklist, with the general checks open.
-      @if (session('to_checklist'))
-        setFold('general', true);
-        document.querySelector('[data-fold="general"]').scrollIntoView();
+      // Came from "Upload Photos" on a new report: start at the photos, opened.
+      @if (session('to_photos'))
+        setFold('photos', true);
+        document.querySelector('[data-fold="photos"]').scrollIntoView();
       @endif
 
       // Save draft / Complete: the buttons wait while the report is being saved (Complete also makes the PDF), so it
@@ -390,13 +394,14 @@
         const keep = document.createElement('input');
         keep.type = 'hidden'; keep.name = b.name; keep.value = b.value;
         form.append(keep);
-        form.querySelectorAll('.report-actions button').forEach((x) => { x.disabled = true; });
+        form.querySelectorAll('.report-actions button, .photos-start button').forEach((x) => { x.disabled = true; });
         b.textContent = b.value === 'complete' ? 'Completing…' : 'Saving…';
       });
       window.addEventListener('pageshow', () => {
-        form.querySelectorAll('.report-actions button').forEach((x) => { x.disabled = false; });
-        form.querySelector('.report-actions [value=draft]').textContent = @json($draftLabel);
+        form.querySelectorAll('.report-actions button, .photos-start button').forEach((x) => { x.disabled = false; });
+        form.querySelector('.report-actions [value=draft]').textContent = 'Save draft';
         form.querySelector('.report-actions [value=complete]').textContent = 'Complete';
+        const up = form.querySelector('.photos-start button'); if (up) up.textContent = 'Upload Photos';
         form.querySelectorAll(':scope > input[type=hidden][name=action]').forEach((x) => x.remove());
       });
 

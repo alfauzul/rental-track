@@ -529,21 +529,21 @@ class ServiceReportTest extends TestCase
         $this->assertStringContainsString('data:image/jpeg;base64', $html);
     }
 
-    public function test_a_new_report_continues_to_its_checklist(): void
+    public function test_upload_photos_on_a_new_report_saves_the_draft_and_opens_photos(): void
     {
         $svc = $this->person('service');
-        foreach (['pm', 'pdi', 'receiving'] as $kind) {
-            $this->actingAs($svc)->get("/service/reports/new?kind=$kind")->assertOk()->assertSee('value="draft">Continue to checklist<', false)
-                ->assertSee('Press Continue to checklist first')->assertDontSee('value="draft">Save draft<', false);
+        foreach (['pm', 'pdi', 'receiving', 'others'] as $kind) {
+            $this->actingAs($svc)->get("/service/reports/new?kind=$kind")->assertOk()->assertDontSee('Continue to checklist')
+                ->assertSeeInOrder(['value="photos">Upload Photos<', 'data-fold="photos"', 'value="draft">Save draft<', 'value="complete">Complete<'], false);
         }
-        $this->actingAs($svc)->get('/service/reports/new?kind=others')->assertOk()->assertSee('value="draft">Save draft<', false);
 
-        // The first save goes on to the checklist; later saves are "Save draft" and stay where they were.
         $m = $this->machine('boom_lift');
-        $body = ['kind' => 'pdi', 'machine_id' => $m->id, 'report_date' => now()->format('Y-m-d\TH:i'), 'power_type' => 'RT', 'inspected_by_name' => 'Saiful', 'action' => 'draft'];
-        $this->actingAs($svc)->post('/service/reports', $body)->assertSessionHas('to_checklist', true);
+        $body = ['kind' => 'pdi', 'machine_id' => $m->id, 'report_date' => now()->format('Y-m-d\TH:i'), 'power_type' => 'RT', 'inspected_by_name' => 'Saiful'];
+        $this->actingAs($svc)->post('/service/reports', $body + ['action' => 'photos'])->assertSessionHas('to_photos', true);
         $r = InspectionReport::latest('id')->first();
-        $this->actingAs($svc)->get("/service/reports/{$r->id}/edit")->assertOk()->assertSee('value="draft">Save draft<', false);
-        $this->actingAs($svc)->put("/service/reports/{$r->id}", $body)->assertSessionHas('to_checklist', false);
+        $this->assertSame('draft', $r->status);
+        // Saved now: the photos are open to add, so the button is gone.
+        $this->actingAs($svc)->get("/service/reports/{$r->id}/edit")->assertOk()->assertDontSee('value="photos"', false)->assertSee('value="draft">Save draft<', false);
+        $this->actingAs($svc)->put("/service/reports/{$r->id}", $body + ['action' => 'draft'])->assertSessionHas('to_photos', false);
     }
 }
