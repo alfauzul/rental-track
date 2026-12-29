@@ -235,6 +235,27 @@ class HrTest extends TestCase
         $this->assertNotContains($new->id, Hr::approversOf($w));
     }
 
+    public function test_dashboard_shows_approved_and_pending_leave(): void
+    {
+        $today = date('Y-m-d');
+        $next = date('Y-m-d', strtotime('+1 day'));
+        $leave = fn (Staff $s, string $type, string $from, string $to, string $status) => DB::table('hr_leaves')->insert(['user_id' => $s->id, 'type' => $type,
+            'start_date' => $from, 'end_date' => $to, 'days' => 1, 'remarks' => 'secret', 'address' => '', 'status' => $status]);
+        $leave($this->boss, 'medical', $today, $today, 'pending');
+        $leave($this->worker, 'annual', $today, $next, 'approved');
+        $leave($this->other, 'annual', $today, $next, 'rejected');
+        $leave($this->other, 'annual', $next, $next, 'pending');
+        $gone = $this->person('Gone', 'staff');
+        $leave($gone, 'annual', $today, $next, 'pending');
+        $gone->forceFill(['active' => false])->save();
+
+        $list = fn ($r, string $day) => array_map(fn ($p) => [$p['name'], $p['type'], $p['status']], $r->json($day));
+        $r = $this->read($this->other, 'today')->assertOk()->assertDontSee('secret');
+        $this->assertSame([[$this->worker->name, 'annual', 'approved'], [$this->boss->name, 'other', 'pending']], $list($r, 'today')); // approved first, private type hidden
+        $this->assertSame([[$this->worker->name, 'annual', 'approved'], [$this->other->name, 'annual', 'pending']], $list($r, 'tomorrow'));
+        $this->assertSame('medical', $this->read($this->hr, 'today')->json('today.1.type'));
+    }
+
     public function test_leave_year_sums(): void
     {
         $this->assertSame([14, true], Hr::entitlement(null, 2026));

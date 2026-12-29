@@ -228,11 +228,11 @@ class HrApiController extends Controller
         return ['ok' => true];
     }
 
-    /** Who has approved leave on a day. */
+    /** Who has leave on a day: approved first, then still waiting for approval (update-156). */
     private function away(string $d): array
     {
-        $rows = Hr::rows("SELECT u.id AS pid,u.name,u.photo,r.type FROM hr_leaves r JOIN hr_people u ON u.id=r.user_id
-            WHERE r.status='approved' AND ? BETWEEN r.start_date AND r.end_date ORDER BY u.name", [$d]);
+        $rows = Hr::rows("SELECT u.id AS pid,u.name,u.photo,r.type,r.status FROM hr_leaves r JOIN hr_people u ON u.id=r.user_id
+            WHERE (r.status='approved' OR (r.status='pending' AND u.active=1)) AND ? BETWEEN r.start_date AND r.end_date ORDER BY r.status='pending', u.name", [$d]);
 
         return self::photos($this->maskTypes($rows));
     }
