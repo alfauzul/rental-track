@@ -16,6 +16,7 @@ use Illuminate\Support\Facades\DB;
  *
  * Each step can be switched off, and the 7 days changed, in Settings > Service (ReadyRules).
  * A machine whose last done movement is a MOB is out on site, so none of this applies until it comes back.
+ * A DEMOB whose RI was cleared (movements.ri_cleared_for, update-151) goes straight to the PDI step.
  * A machine never demobbed in the app (e.g. new to the fleet) only needs a PDI that is still valid.
  */
 class Readiness
@@ -52,6 +53,11 @@ class Readiness
         $mob = $lastMove('mob');
         $ri = $lastReport('receiving');
         $pdi = $lastReport('pdi');
+        // DEMOBs from the move out of Glide that need no RI any more (zul 29 Dec). Holds only while done_at is the same:
+        // a DEMOB undone and marked done again, or any later one, needs its RI as usual.
+        $cleared = DB::table('movements')->whereIn('machine_id', $own)->whereNull('deleted_at')
+            ->where('kind', 'demob')->where('status', 'done')->whereColumn('ri_cleared_for', 'done_at')
+            ->groupBy('machine_id')->selectRaw('machine_id, max(done_at) at')->pluck('at', 'machine_id');
         $overdue = DB::table('machine_service_due')->whereIn('machine_id', $own)->where('overdue', 1)->pluck('machine_id')->flip();
 
         [$needRi, $needPdi, $needPm] = [ReadyRules::on('ri'), ReadyRules::on('pdi'), ReadyRules::on('pm')];
@@ -68,6 +74,9 @@ class Readiness
             }
             $r = $day($ri[$id] ?? null);
             $p = $day($pdi[$id] ?? null);
+            if ($d && (! $r || $r->lt($d)) && ($cleared[$id] ?? null) === $demob[$id]) {
+                $r = $d;
+            }
             if ($needRi && $d && (! $r || $r->lt($d))) {
                 $out[$id] = self::stage('ri', $d);
 

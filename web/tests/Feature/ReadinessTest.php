@@ -127,4 +127,27 @@ class ReadinessTest extends TestCase
         DB::table('staff_access')->insert(['staff_id' => $none->id, 'module' => 'service', 'level' => 'none']);
         $this->actingAs($none)->get('/')->assertOk()->assertSee('Mobs today')->assertDontSee('PM Overdue');
     }
+
+    /** One-time clear of old DEMOBs without an RI (update-151): on to the PDI, and a later DEMOB needs its RI again. */
+    public function test_cleared_demob_needs_no_ri(): void
+    {
+        $m = $this->machine();
+        $this->report($m, 'pm', now()->subDays(20));
+        $this->move($m, 'demob', now()->subDays(40));
+        $this->assertSame('ri', Readiness::of($m->id)->stage);
+
+        Movement::where('machine_id', $m->id)->update(['ri_cleared_for' => DB::raw('done_at')]);
+        $this->assertSame('pdi', Readiness::of($m->id)->stage);
+        $this->report($m, 'pdi', now());
+        $this->assertNull(Readiness::of($m->id));
+
+        // Undone and marked done again: another done_at, so the RI is needed.
+        Movement::where('machine_id', $m->id)->update(['done_at' => now()->subDays(39)]);
+        $this->assertSame('ri', Readiness::of($m->id)->stage);
+        Movement::where('machine_id', $m->id)->update(['ri_cleared_for' => DB::raw('done_at')]);
+        $this->assertNull(Readiness::of($m->id));
+
+        $this->move($m, 'demob', now()->subDay());
+        $this->assertSame('ri', Readiness::of($m->id)->stage, 'a later DEMOB needs its RI');
+    }
 }

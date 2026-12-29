@@ -250,6 +250,7 @@ CREATE TABLE movements (
   hourmeter     DECIMAL(10,1),
   glide_row_id  VARCHAR(64),
   deleted_at    DATETIME,
+  ri_cleared_for DATETIME,    -- DEMOB that needs no RI: its done_at when cleared (one-time, update-151)
   KEY (planned_date),
   FOREIGN KEY (job_id) REFERENCES rental_jobs (id) ON DELETE CASCADE,
   FOREIGN KEY (machine_id) REFERENCES machines (id),
