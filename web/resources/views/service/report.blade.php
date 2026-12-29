@@ -19,17 +19,17 @@
         <h2 id="done-title">Report completed</h2>
         <p style="margin:0"><strong>{{ $report->machineName() }}</strong> {{ $report->workName() }} is completed by {{ $report->inspected_by_name ?: auth()->user()->name }}.</p>
         <p class="muted" style="margin:0">{{ $report->report_no }} · the PDF is ready and the team has been notified.</p>
-        @if ($p = session('completed_pdi'))<p style="margin:0"><a class="link" href="{{ route('service.reports.show', $p['id']) }}"><strong>PDI {{ $p['report_no'] }}</strong></a> was made from this PM.</p>@endif
+        @if ($p = session('completed_pdi'))<p style="margin:0"><a class="link-inline" href="{{ route('service.reports.show', $p['id']) }}"><strong>PDI {{ $p['report_no'] }}</strong></a> was made from this PM.</p>@endif
         @if (session('completed_note'))<p style="margin:0">{{ session('completed_note') }}</p>@endif
         <div class="done-actions">
           @if ($report->pdf_url)<a href="{{ $report->pdfLink() }}" class="btn ghost" target="_blank" rel="noopener">Open PDF</a>@endif
-          <button class="btn" type="button" onclick="this.closest('dialog').close()">OK</button>
+          <button class="btn" type="button" autofocus onclick="this.closest('dialog').close()">OK</button>
         </div>
       </dialog>
       <script>document.getElementById('done-pop').showModal();</script>
     @endif
     @if ($report->combinedPm)
-      <p @class(['notice', 'warn' => $report->isDraft()])>This PDI was combined with PM <a class="link" href="{{ route('service.reports.show', $report->combinedPm) }}"><strong>{{ $report->combinedPm->report_no }}</strong></a>.
+      <p @class(['notice', 'warn' => $report->isDraft()])>This PDI was combined with PM <a class="link-inline" href="{{ route('service.reports.show', $report->combinedPm) }}"><strong>{{ $report->combinedPm->report_no }}</strong></a>.
         {{ $report->isDraft() ? 'That PM was reopened, so this PDI does not count until the PM is completed again.' : 'To correct it, an admin reopens the PM and the PDI follows.' }}</p>
     @elseif ($report->isDraft())<p class="notice warn">Draft: not completed yet{{ $report->updated_at ? ' (last saved '.$report->updated_at->format('j M, g:i A').')' : '' }}.</p>@endif
     <div class="grid-2">
