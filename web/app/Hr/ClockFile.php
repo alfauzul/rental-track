@@ -21,6 +21,11 @@ class ClockFile
 
     private const MAX_ROWS = 50000;
 
+    /** Minutes taken off the duration for the break (zul, 29 Dec 2026), on stays longer than BREAK_AFTER: a Saturday morning has no break. */
+    private const BREAK = 60;
+
+    private const BREAK_AFTER = 300;
+
     /**
      * Reads the file. @return list<array{name: string, date: string, in: ?string, out: ?string}> times as HH:MM:SS
      *
@@ -178,7 +183,7 @@ class ClockFile
         return $id;
     }
 
-    /** @param list<int|string> $people @return array<int, array<string, array{in: ?string, out: ?string, min: ?int}>> person => date => times (HH:MM) and minutes between them */
+    /** @param list<int|string> $people @return array<int, array<string, array{in: ?string, out: ?string, min: ?int, brk: bool}>> person => date => times (HH:MM), minutes between them without the break, and whether a break was taken off */
     public static function days(array $people, string $from, string $to): array
     {
         $by = [];
@@ -188,7 +193,8 @@ class ClockFile
                 $s = strtotime("1970-01-02 $r->out_time") - strtotime("1970-01-02 $r->in_time");
                 $min = intdiv($s < 0 ? $s + 86400 : $s, 60); // out before in: a night shift that ended the next morning
             }
-            $by[$r->user_id][$r->work_date] = ['in' => $r->in_time ? substr($r->in_time, 0, 5) : null, 'out' => $r->out_time ? substr($r->out_time, 0, 5) : null, 'min' => $min];
+            $brk = $min !== null && $min > self::BREAK_AFTER;
+            $by[$r->user_id][$r->work_date] = ['in' => $r->in_time ? substr($r->in_time, 0, 5) : null, 'out' => $r->out_time ? substr($r->out_time, 0, 5) : null, 'min' => $brk ? $min - self::BREAK : $min, 'brk' => $brk];
         }
 
         return $by;
