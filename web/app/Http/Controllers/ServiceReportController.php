@@ -51,11 +51,11 @@ class ServiceReportController extends Controller
             'batteries' => $report->batteries(), 'sections' => Checklists::supports($report->machine_type) ? $report->sectionsFor($answers) : []]);
     }
 
-    public function edit(InspectionReport $report)
+    public function edit(Request $request, InspectionReport $report)
     {
         abort_if($report->deleted_at, 404);
         if (! $report->isDraft()) {
-            return redirect()->route('service.reports.show', $report)->with('status', $report->report_no.' is completed. An admin can reopen it.');
+            return redirect()->route('service.reports.show', $report)->with('status', $report->report_no.' is completed. '.($request->user()->can('reopen-reports') ? 'Tap Reopen to correct it.' : 'An admin or Service Supervisor can reopen it.'));
         }
 
         if ($report->combinedPm) {
@@ -477,10 +477,9 @@ class ServiceReportController extends Controller
         }
     }
 
-    /** Admins: back to draft so it can be corrected; the PDF is made again on completion. */
-    public function reopen(Request $request, InspectionReport $report)
+    /** Admins and Service Supervisors (gate reopen-reports): back to draft so it can be corrected; the PDF is made again on completion. */
+    public function reopen(InspectionReport $report)
     {
-        abort_unless($request->user()->isAdmin(), 403);
         abort_if($report->deleted_at || $report->isDraft() || $report->combined_pm_id || ! Checklists::supports($report->machine_type), 404);
         $report->update(['status' => 'draft', 'updated_at' => now()]);
         PmPdi::reopened($report);

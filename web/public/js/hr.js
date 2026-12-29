@@ -465,7 +465,7 @@ function staffForm(u){
   const hr=ACCOUNTS?'':`
     <div class="row2">${fld('Short name','short_name','text',`required maxlength="30" value="${esc(u.name.slice(0,30))}"`)}${fld('Employee no','emp_no','text',`maxlength="30" value="${esc(u.emp_no||'')}"`)}</div>
     <div class="row2"><label>HR role<select name="role">${['staff','supervisor'].map(k=>opt(k,ROLE[k],k===(u.base_role==='staff'?'staff':'supervisor'))).join('')}</select></label><label>Work time<select name="work_type">${me.types.map(t=>opt(t.code,t.label,t.code===u.work_type)).join('')}</select></label></div>
-    <small>Supervisors approve requests from their own team.</small>
+    <small>Supervisors approve requests from their own team. With the Service role, they can also reopen completed service reports.</small>
     <label>Supervisor (approves their requests)<select name="supervisor_id"><option value="">None (HR admins approve)</option>${st.users.filter(x=>x.role!=='staff'&&x.id!=u.id&&(+x.active||x.id==u.supervisor_id)).map(x=>opt(x.id,x.name,x.id==u.supervisor_id)).join('')}</select></label>
     ${fld('Join date','join_date','date',`value="${esc(u.join_date||'')}"`)}<small>Sets entitled leave: 14 days under 5 years, 18 days from 5 to 10 years, 21 days over 10 years.</small>
     <label class="chk"><input type="checkbox" name="in_hr" ${+u.in_hr?'checked':''}>In HR (sees the HR menu, and is in the HR lists)</label>

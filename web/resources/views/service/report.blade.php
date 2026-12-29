@@ -6,7 +6,7 @@
     @if ($report->isDraft())
       @can('module', ['service', 'edit'])<a href="{{ route('service.reports.edit', $report) }}" class="btn white">{{ $report->combinedPm ? 'Resume PM' : 'Resume draft' }}</a>@endcan
     @elseif ($report->pdfLink())<a href="{{ $report->pdfLink() }}" class="btn white" target="_blank" rel="noopener">Open PDF</a>@endif
-    @if (! $report->isDraft() && ! $report->combined_pm_id && auth()->user()->isAdmin() && Checklists::supports($report->machine_type))
+    @if (! $report->isDraft() && ! $report->combined_pm_id && auth()->user()->can('reopen-reports') && Checklists::supports($report->machine_type))
       <form method="post" action="{{ route('service.reports.reopen', $report) }}" class="inline" onsubmit="return confirm('Reopen {{ $report->report_no }} as a draft? {{ $report->combinedPdi ? 'Its PDI '.$report->combinedPdi->report_no.' does not count until you complete it again. ' : '' }}The PDF is made again when it is completed.')">@csrf<button class="btn white ghostish" type="submit">Reopen</button></form>
     @endif
   </x-page-header>
@@ -30,7 +30,7 @@
     @endif
     @if ($report->combinedPm)
       <p @class(['notice', 'warn' => $report->isDraft()])>This PDI was combined with PM <a class="link-inline" href="{{ route('service.reports.show', $report->combinedPm) }}"><strong>{{ $report->combinedPm->report_no }}</strong></a>.
-        {{ $report->isDraft() ? 'That PM was reopened, so this PDI does not count until the PM is completed again.' : 'To correct it, an admin reopens the PM and the PDI follows.' }}</p>
+        {{ $report->isDraft() ? 'That PM was reopened, so this PDI does not count until the PM is completed again.' : 'To correct it, an admin or Service Supervisor reopens the PM and the PDI follows.' }}</p>
     @elseif ($report->isDraft())<p class="notice warn">Draft: not completed yet{{ $report->updated_at ? ' (last saved '.$report->updated_at->format('j M, g:i A').')' : '' }}.</p>@endif
     <div class="grid-2">
       <div class="panel">

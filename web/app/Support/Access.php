@@ -88,6 +88,16 @@ class Access
         return self::allows($staff, 'move', 'edit') || self::allows($staff, 'service');
     }
 
+    /**
+     * Reopening a completed service report: admins, and Service Supervisors (zul 29 Dec, update-144). A Service Supervisor
+     * has the Service role with Service Edit, and Supervisor as HR role on their staff form.
+     */
+    public static function canReopenReports(Staff $staff): bool
+    {
+        return $staff->isAdmin() || ($staff->role === 'service' && self::allows($staff, 'service', 'edit')
+            && DB::table('hr_profiles')->where('staff_id', $staff->id)->value('role') === 'supervisor');
+    }
+
     /** True when the page's own guards ("module:" and "can:") let this person in. Buttons, icons and links ask this, so they never lead to a closed page (update-126). */
     public static function opens(?Staff $staff, string $routeName): bool
     {

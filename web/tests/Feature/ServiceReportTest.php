@@ -246,6 +246,37 @@ class ServiceReportTest extends TestCase
         Cache::forget('drive_access_token');
     }
 
+    public function test_service_supervisors_reopen_completed_reports(): void
+    {
+        $m = $this->machine('scissor_lift');
+        $r = InspectionReport::create(['report_no' => 'PM-S-'.uniqid(), 'machine_id' => $m->id, 'machine_type' => 'scissor_lift', 'kind' => 'pm',
+            'status' => 'completed', 'report_date' => now(), 'inspected_by_name' => 'Ali']);
+        $url = "/service/reports/{$r->id}";
+        $as = function (string $role, string $hrRole): Staff {
+            $s = $this->person($role);
+            DB::table('hr_profiles')->insert(['staff_id' => $s->id, 'role' => $hrRole, 'work_type' => 'workshop', 'in_hr' => true]);
+
+            return $s;
+        };
+
+        // Not a technician, nor a supervisor of another team (even with Service Edit), nor one whose Service is lowered to View.
+        $sales = $as('sales', 'supervisor');
+        $viewer = $as('service', 'supervisor');
+        DB::table('staff_access')->insert([['staff_id' => $sales->id, 'module' => 'service', 'level' => 'edit'], ['staff_id' => $viewer->id, 'module' => 'service', 'level' => 'view']]);
+        foreach ([$as('service', 'staff'), $this->person('service'), $sales, $viewer] as $p) {
+            $this->actingAs($p)->get($url)->assertOk()->assertDontSee('Reopen</button>', false);
+            $this->actingAs($p)->post("$url/reopen")->assertForbidden();
+        }
+        $this->assertSame('completed', $r->fresh()->status);
+
+        $boss = $as('service', 'supervisor');
+        $this->actingAs($boss)->get($url)->assertSee('Reopen</button>', false);
+        $this->actingAs($boss)->get("$url/edit")->assertRedirect($url)->assertSessionHas('status', $r->report_no.' is completed. Tap Reopen to correct it.');
+        $this->actingAs($boss)->post("$url/reopen")->assertRedirect("$url/edit");
+        $this->assertSame('draft', $r->fresh()->status);
+        $this->actingAs($boss)->get("$url/edit")->assertOk();
+    }
+
     public function test_report_pdf_opens_for_service_or_fleet_access_without_drive(): void
     {
         Storage::fake('local');

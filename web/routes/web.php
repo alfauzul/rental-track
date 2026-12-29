@@ -230,7 +230,7 @@ Route::middleware('auth')->group(function () {
         Route::get('/service/reports/{report}/edit', [\App\Http\Controllers\ServiceReportController::class, 'edit'])->middleware('module:service,edit')->name('service.reports.edit');
         Route::put('/service/reports/{report}', [\App\Http\Controllers\ServiceReportController::class, 'update'])->middleware('module:service,edit')->name('service.reports.update');
         Route::delete('/service/reports/{report}', [\App\Http\Controllers\ServiceReportController::class, 'destroy'])->middleware('module:service,edit')->name('service.reports.destroy');
-        Route::post('/service/reports/{report}/reopen', [\App\Http\Controllers\ServiceReportController::class, 'reopen'])->middleware('module:service,edit')->name('service.reports.reopen');
+        Route::post('/service/reports/{report}/reopen', [\App\Http\Controllers\ServiceReportController::class, 'reopen'])->middleware(['module:service,edit', 'can:reopen-reports'])->name('service.reports.reopen');
         Route::post('/service/reports/{report}/photos', [\App\Http\Controllers\ServiceReportController::class, 'uploadPhoto'])->middleware('module:service,edit')->name('service.reports.photos.store');
         Route::delete('/service/reports/{report}/photos/{photo}', [\App\Http\Controllers\ServiceReportController::class, 'deletePhoto'])->middleware('module:service,edit')->name('service.reports.photos.destroy');
     });
