@@ -224,6 +224,7 @@ Route::middleware('auth')->group(function () {
         Route::get('/service/pma', [\App\Http\Controllers\ServiceController::class, 'pma'])->name('service.pma');
         Route::get('/service/new', [\App\Http\Controllers\ServiceController::class, 'chooser'])->middleware('module:service,edit')->name('service.new');
         Route::get('/service/reports/new', [\App\Http\Controllers\ServiceReportController::class, 'create'])->middleware('module:service,edit')->name('service.reports.create');
+        Route::get('/service/reports/ri-checklist', [\App\Http\Controllers\ServiceReportController::class, 'riChecklist'])->middleware('module:service,edit')->name('service.reports.ri');
         Route::post('/service/reports', [\App\Http\Controllers\ServiceReportController::class, 'store'])->middleware('module:service,edit')->name('service.reports.store');
         Route::get('/service/reports/{report}', [\App\Http\Controllers\ServiceReportController::class, 'show'])->whereNumber('report')->name('service.reports.show');
         Route::get('/service/reports/{report}/edit', [\App\Http\Controllers\ServiceReportController::class, 'edit'])->middleware('module:service,edit')->name('service.reports.edit');

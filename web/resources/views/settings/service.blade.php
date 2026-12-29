@@ -40,6 +40,11 @@
         @endforeach
       </div>
       <p class="muted" style="margin:0;font-size:13px">A machine is counted under the first condition that holds it, from top to bottom. RI, PDI and PM apply to own fleet only. Draft reports do not count until they are completed. A machine In service can still be booked with "Book anyway".</p>
+      <div>
+        <h2 style="margin:0">Copy the RI checklist to a PDI</h2>
+        <label class="rule-period" style="margin-top:8px">Allowed for <input type="number" name="ri_copy_days" min="0" max="{{ ReadyRules::MAX_RI_COPY_DAYS }}" inputmode="numeric" value="{{ $sent ? old('ri_copy_days') : ReadyRules::riCopyDays() }}" @if ($errors->has('ri_copy_days')) aria-invalid="true" @endif> days after the RI</label>
+        <p class="muted" style="margin:4px 0 0;font-size:13px">Within this time, a new PDI has a button to copy the checklist from the machine's completed RI. 0 = only on the day of the RI. Items that failed on the RI are not copied. It can't be used once the machine has moved again (MOB or DEMOB).</p>
+      </div>
       <div class="form-actions"><button class="btn" type="submit">Save</button></div>
     </form>
   </div>

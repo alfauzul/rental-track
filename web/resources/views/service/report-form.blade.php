@@ -113,6 +113,14 @@
         @endif
       </div>
 
+      @if ($report->kind === 'pdi')
+        {{-- Fills in the form from the machine's RI (App\Support\RiCopy); shown when there is one that can be copied (zul 29 Dec). --}}
+        <div class="panel form" id="ri-copy" hidden>
+          <p id="ri-copy-text" role="status" style="margin:0"></p>
+          <div id="ri-copy-go"><button type="button" class="btn">Copy RI checklist</button></div>
+        </div>
+      @endif
+
       <div class="panel fold" data-fold="general">
         <button type="button" class="fold-head" aria-expanded="false"><h2>General checks</h2><small class="cl-count" id="general-count"></small><span class="chev" aria-hidden="true"></span></button>
         <div class="fold-body check-list">
@@ -422,6 +430,80 @@
 
       if (!client.checked) fillOwn(true);
       pickType();
+
+      // PDI: copy the checklist of the machine's RI (update-143). Only empty answers are filled, and nothing is saved yet.
+      const riBox = document.getElementById('ri-copy');
+      if (riBox) {
+        const text = document.getElementById('ri-copy-text'), go = document.getElementById('ri-copy-go');
+        const date = form.querySelector('[name=report_date]'), remarks = form.querySelector('[name=remarks]');
+        let ri = null, copied = null, asked = 0;
+        const show = (t, button) => { text.textContent = t; go.hidden = !button; riBox.hidden = !t; };
+        const ask = async () => {
+          const n = ++asked;
+          ri = null;
+          show('', false);
+          if (client.checked || !sel.value || !date.value) return;
+          let d = null;
+          try {
+            const res = await fetch(@json(route('service.reports.ri')) + '?' + new URLSearchParams({ machine: sel.value, date: date.value }), { headers: { Accept: 'application/json' } });
+            if (res.ok) d = await res.json();
+          } catch (e) { /* no connection: the checklist can still be filled in by hand */ }
+          if (n !== asked || !d) return;
+          if (!d.ri || d.ri.type !== machineType()) { show(d.why || '', false); return; }
+          ri = d.ri;
+          if (remarks.value.includes(ri.remark)) { copied = ri; show('Checklist copied from RI ' + ri.label + '.', false); return; }
+          show('This machine has a completed RI: ' + ri.label + '. Copy its checklist, then do the remaining items.', true);
+        };
+        const cells = (wrap) => [...wrap.querySelectorAll('.batt-cells input')];
+        const setCells = (wrap, volts) => {
+          const count = wrap.querySelector('.batt-count');
+          if (!count) return;
+          count.value = volts.length;
+          count.dispatchEvent(new Event('change', { bubbles: true }));
+          cells(wrap).forEach((i, k) => { i.value = volts[k] ?? ''; });
+        };
+        go.querySelector('button').addEventListener('click', () => {
+          const wrap = active();
+          if (!ri) return;
+          if (!wrap) { show('Pick the power option first, then copy the checklist of RI ' + ri.label + '.', true); return; }
+          let n = 0;
+          Object.entries(ri.radios).forEach(([name, value]) => {
+            const group = [...(name.startsWith('checks') ? form : wrap).querySelectorAll('input[type=radio]')].filter((i) => i.name === name);
+            const pick = group.find((i) => i.value === value);
+            if (pick && !group.some((i) => i.checked)) { pick.checked = true; n++; }
+          });
+          const put = (name, value) => { const i = wrap.querySelector(`[name=${name}]`); if (i && !i.value && value !== null) i.value = value; };
+          put('battery_total', ri.total); put('battery_cca', ri.cca);
+          if (ri.cells.length && cells(wrap).every((i) => !i.value)) setCells(wrap, ri.cells);
+          if (!remarks.value.includes(ri.remark)) remarks.value = (ri.remark + '\n' + remarks.value).trim();
+          copied = ri;
+          dirty = true;
+          refresh();
+          findingsCount();
+          wrap.querySelectorAll('.cl-section:not([hidden]):not(.all-done)').forEach((s) => setFold(s.dataset.fold, true));
+          show(n + ' answers copied from RI ' + ri.label + '. ' + (ri.again.length ? 'Not OK on the RI, so check again: ' + ri.again.join('; ') + '. ' : '') + 'Do the remaining items, then complete the PDI.', false);
+        });
+        // Another machine: the copied answers belong to the first one, so they go. Runs before the machine change itself.
+        form.addEventListener('change', (e) => {
+          if (e.target !== sel && e.target !== client) return;
+          if (copied) {
+            form.querySelectorAll('input[type=radio]:checked').forEach((i) => { if (copied.radios[i.name] === i.value) i.checked = false; });
+            document.querySelectorAll('.cl-wrap').forEach((w) => {
+              [['battery_total', copied.total], ['battery_cca', copied.cca]].forEach(([name, v]) => {
+                const i = w.querySelector(`[name=${name}]`);
+                if (i && v !== null && (i.value === String(v) || +i.value === +v)) i.value = '';
+              });
+              if (copied.cells.length && copied.cells.every((v, k) => +cells(w)[k]?.value === v)) setCells(w, []);
+            });
+            remarks.value = remarks.value.replace(copied.remark, '').trim();
+            copied = null;
+            findingsCount();
+          }
+        }, true);
+        [sel, client, date].forEach((i) => i.addEventListener('change', ask));
+        ask();
+      }
+
       // Complete was refused: open the sections that still have items to answer.
       @if (session('error'))
         active()?.querySelectorAll('.cl-section:not([hidden]):not(.all-done)').forEach((s) => setFold(s.dataset.fold, true));

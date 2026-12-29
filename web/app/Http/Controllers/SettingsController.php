@@ -114,15 +114,18 @@ class SettingsController extends Controller
         $data = $request->validate([
             'pdi_days' => ['nullable', 'integer', 'min:1', 'max:'.ReadyRules::MAX_PDI_DAYS],
             'pm_months' => [Rule::requiredIf(ReadyRules::pmMonthsAdjustable()), 'integer', 'min:1', 'max:'.ReadyRules::MAX_PM_MONTHS],
+            'ri_copy_days' => ['sometimes', 'required', 'integer', 'min:0', 'max:'.ReadyRules::MAX_RI_COPY_DAYS],
         ], [
             'pdi_days.*' => 'PDI: enter 1 to '.ReadyRules::MAX_PDI_DAYS.' days, or leave it empty if a PDI does not expire.',
             'pm_months.*' => 'PM: enter 1 to '.ReadyRules::MAX_PM_MONTHS.' months.',
+            'ri_copy_days.*' => 'RI checklist: enter 0 to '.ReadyRules::MAX_RI_COPY_DAYS.' days. 0 = only on the day of the RI.',
         ]);
         $on = [];
         foreach (ReadyRules::RULES as $rule => $_) {
             $on[$rule] = $request->boolean("on.$rule");
         }
-        $changes = ReadyRules::save($on, isset($data['pdi_days']) ? (int) $data['pdi_days'] : null, isset($data['pm_months']) ? (int) $data['pm_months'] : null, $request->user()->name);
+        $changes = ReadyRules::save($on, isset($data['pdi_days']) ? (int) $data['pdi_days'] : null, isset($data['pm_months']) ? (int) $data['pm_months'] : null, $request->user()->name,
+            isset($data['ri_copy_days']) ? (int) $data['ri_copy_days'] : null);
         if ($changes) {
             Hr::audit((int) $request->user()->id, 'ready_rules', 'settings', null, implode(', ', $changes));
         }

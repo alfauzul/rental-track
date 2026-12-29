@@ -26,6 +26,11 @@ class ReadyRules
 
     public const PM_MONTHS = 3;
 
+    /** Days after an RI that its checklist can still be copied into a PDI (App\Support\RiCopy). */
+    public const RI_COPY_DAYS = 7;
+
+    public const MAX_RI_COPY_DAYS = 90;
+
     public const MAX_PDI_DAYS = 365;
 
     public const MAX_PM_MONTHS = 24;
@@ -42,6 +47,12 @@ class ReadyRules
     public static function pdiDays(): ?int
     {
         return ((int) (Settings::get('ready_pdi_days') ?? self::PDI_DAYS)) ?: null;
+    }
+
+    /** 0 = only on the day of the RI. */
+    public static function riCopyDays(): int
+    {
+        return (int) (Settings::get('ri_copy_days') ?? self::RI_COPY_DAYS);
     }
 
     /** Months from one quarterly PM to the next. */
@@ -62,7 +73,7 @@ class ReadyRules
      * @param  array<string, bool>  $on  rule => on or off
      * @return list<string>
      */
-    public static function save(array $on, ?int $pdiDays, ?int $pmMonths, string $by): array
+    public static function save(array $on, ?int $pdiDays, ?int $pmMonths, string $by, ?int $riCopyDays = null): array
     {
         $changes = [];
         foreach (self::RULES as $rule => [$name]) {
@@ -79,6 +90,11 @@ class ReadyRules
         if ($pmMonths && self::pmMonthsAdjustable() && $pmMonths !== self::pmMonths()) {
             $changes[] = 'PM due every: '.self::count(self::pmMonths(), 'month').' to '.self::count($pmMonths, 'month');
             Settings::set(self::PM_SETTING, (string) $pmMonths, $by);
+        }
+        if ($riCopyDays !== null && $riCopyDays !== self::riCopyDays()) {
+            $text = fn (int $d) => $d ? self::count($d, 'day') : 'same day only';
+            $changes[] = 'RI checklist can be copied to a PDI for: '.$text(self::riCopyDays()).' to '.$text($riCopyDays);
+            Settings::set('ri_copy_days', (string) $riCopyDays, $by);
         }
 
         return $changes;

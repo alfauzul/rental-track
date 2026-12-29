@@ -15,6 +15,7 @@ use App\Support\GoogleDrive;
 use App\Support\Notify;
 use App\Support\PmPdi;
 use App\Support\ReportPdf;
+use App\Support\RiCopy;
 use App\Support\ServerFiles;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -62,6 +63,15 @@ class ServiceReportController extends Controller
         }
 
         return $this->form($report);
+    }
+
+    /** The PDI form asks which RI checklist it can copy for this machine and date (update-143). */
+    public function riChecklist(Request $request)
+    {
+        $data = $request->validate(['machine' => ['required', 'integer'], 'date' => ['required', 'date']]);
+        ['ri' => $ri, 'why' => $why] = RiCopy::find((int) $data['machine'], \Carbon\CarbonImmutable::parse($data['date']));
+
+        return response()->json(['ri' => $ri ? RiCopy::fields($ri) : null, 'why' => $why]);
     }
 
     private function form(InspectionReport $report)
