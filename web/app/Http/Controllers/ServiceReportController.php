@@ -64,14 +64,14 @@ class ServiceReportController extends Controller
         $machine = $report->machine_id ? Machine::withTrashed()->find($report->machine_id) : null;
         // Own fleet only: cross rent machines are not serviced by us (zul 19 Dec). A draft keeps its machine.
         $machines = Machine::withTrashed()->where(fn ($q) => $q->where(fn ($o) => $o->where('ownership', 'own_fleet')->whereNull('deleted_at'))->when($report->machine_id, fn ($w) => $w->orWhere('id', $report->machine_id)))
-            ->orderBy('unit_id')->get(['id', 'unit_id', 'model', 'machine_type', 'boom_type', 'current_hourmeter', 'hidden']);
+            ->orderBy('unit_id')->get(['id', 'unit_id', 'model', 'serial_no', 'machine_type', 'boom_type', 'current_hourmeter', 'hidden']);
 
         return view('service.report-form', [
             'report' => $report,
             'machines' => $machines,
-            // Power option to start with: the draft's, else a guess from the machine's model (own machines).
-            'power' => $report->exists ? ($report->power() ?? ($machine ? Checklists::guessPower($machine->machine_type, $machine->model, $machine->boom_type) : null))
-                : null,
+            // Own machines: power option from Fleet, else from the model; it is only open to pick when neither gives one (zul 29 Dec).
+            'power' => $report->exists ? ($machine ? $this->ownPower($report, $machine, $report->power()) : $report->power()) : null,
+            'ownMachine' => $machine,
             'guess' => $machines->mapWithKeys(fn ($m) => [$m->id => Checklists::guessPower($m->machine_type, $m->model, $m->boom_type)])->filter()->all(),
             'team' => Staff::serviceTeam($report->helpers ?? []),
             'jobs' => $this->currentJobs(),
@@ -82,6 +82,17 @@ class ServiceReportController extends Controller
             'photos' => $report->exists ? $report->photos()->get()->groupBy('slot') : collect(),
             'drive' => GoogleDrive::connected(),
         ]);
+    }
+
+    /** An own machine's power option is not typed on the report: Fleet's, else the draft's own, else from the model; $picked only counts when the machine gives none. */
+    private function ownPower(InspectionReport $report, Machine $machine, ?string $picked): ?string
+    {
+        if ($set = Checklists::setPower($report->machine_type, $machine->boom_type)) {
+            return $set;
+        }
+        $guess = Checklists::guessPower($report->machine_type, $machine->model);
+
+        return $guess === null ? $picked : ($report->power() ?? $guess);
     }
 
     public function store(Request $request)
@@ -215,6 +226,9 @@ class ServiceReportController extends Controller
     {
         $checks = collect(ServiceController::GENERAL_CHECKS)->mapWithKeys(fn ($c, $i) => [$c => $request->input("checks.$i")])->filter()->all();
         $sig = fn ($k, $old) => match ($data[$k] ?? null) { null, '' => $old, 'clear' => null, default => $data[$k] };
+        if ($machine && ! $report->client_machine) {
+            $data['power_type'] = $this->ownPower($report, $machine, $data['power_type'] ?? null);
+        }
         $report->update([
             'kind' => $data['kind'], 'report_date' => $data['report_date'], 'hourmeter' => $data['hourmeter'] ?? null,
             'job_id' => $machine ? $this->jobFor($machine->id, $data['report_date']) : null,

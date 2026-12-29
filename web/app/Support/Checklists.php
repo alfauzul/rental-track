@@ -288,12 +288,19 @@ class Checklists
         return in_array($power, self::POWER[$type] ?? [], true) ? $power : null;
     }
 
-    /** Best guess of an own machine's power option from the one set in Fleet (boom_type), else its model (the form lets the inspector change it). */
+    /** The power option set on the machine in Fleet (machines.boom_type; IC until update-137), if it fits the type. */
+    public static function setPower(?string $type, ?string $boomType): ?string
+    {
+        $b = strtoupper(trim((string) $boomType));
+
+        return self::power($type, $b === 'IC' ? 'RT' : $b);
+    }
+
+    /** An own machine's power option: the one set in Fleet, else a best guess from its model. null = not known, the inspector picks it. */
     public static function guessPower(?string $type, ?string $model, ?string $boomType = null): ?string
     {
         $m = strtoupper((string) $model);
-        $b = strtoupper(trim((string) $boomType));
-        if ($set = self::power($type, $b === 'IC' ? 'RT' : $b)) {
+        if ($set = self::setPower($type, $boomType)) {
             return $set;
         }
 
@@ -308,7 +315,7 @@ class Checklists
                 (bool) preg_match('/RT\b|\b(GS-?)?(26|32|33|40|43|53|54)(68|69|84|90|94)\b|GS-5390/', $m) => 'RT',
                 default => 'DC',
             },
-            'awp' => str_contains($m, 'AC') ? 'AC' : 'DC',
+            'awp' => $m === '' ? null : (str_contains($m, 'AC') ? 'AC' : 'DC'),
             default => null,
         };
     }

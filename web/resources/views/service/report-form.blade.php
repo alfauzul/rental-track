@@ -21,13 +21,20 @@
           $wraps[] = [$t, $p];
       }
   }
+  // The saved report's own machine, for the page's script: power '' = not known, the inspector picks it.
+  $savedOwn = $editing && ! $client && $ownMachine ? ['power' => (string) Checklists::guessPower($report->machine_type, $ownMachine->model, $ownMachine->boom_type), 'set' => (bool) Checklists::setPower($report->machine_type, $ownMachine->boom_type)] : null;
   $unit = $editing ? ($report->client_machine ? "Client's machine" : ($report->machine->unit_id ?? '')) : '';
 @endphp
 @extends('layouts.app', ['title' => $title])
 
 @section('content')
   <style>#rep-customer[readonly] { background: var(--ground); color: var(--muted); cursor: not-allowed; }
-    #report-form .row-start { grid-column-start: 1; } #report-form .field [hidden] { display: none; }</style>
+    #report-form .row-start { grid-column-start: 1; } #report-form .row-all { grid-column-end: -1; } #report-form .field [hidden] { display: none; }
+    @media (min-width: 421px) { #report-form .machine-pick { grid-row: span 2; align-self: start; } }
+    #rep-ctype, #rep-power { align-self: flex-start; }
+    #rep-power-hint { min-height: 2.5em; line-height: 1.25; } #rep-hours-hint { min-height: 1.25em; line-height: 1.25; } /* so nothing below moves */
+    #rep-model:disabled, #rep-serial:disabled { opacity: 1; background: var(--ground); color: var(--muted); }
+    #rep-ctype label:has(:disabled), #rep-power label:has(:disabled) { cursor: not-allowed; background: var(--ground); color: var(--muted); }</style>
   <x-page-header :title="$title" :sub="$editing ? 'Draft · '.$names[$report->kind].' · saved '.($report->updated_at ?? $report->report_date)?->format('j M, g:i A') : 'The report no. (PM-B- / PM-S- / PM-AWP-) is given when you first save'"
     :back="$editing ? route('service.reports', ['kind' => $report->kind]) : route('service.new')">
     @if ($editing && Checklists::supports($report->machine_type))<a class="btn white" href="{{ route('service.reports.pdf', $report) }}" target="_blank" rel="noopener">Preview PDF</a>@endif
@@ -44,17 +51,20 @@
       <div class="panel form">
         <h2>Machine</h2>
         <div class="field-grid">
-          @if ($editing && $report->client_machine)
-            <div class="field">Machine<strong class="static">Client's machine</strong></div>
-          @elseif ($editing)
-            <div class="field">Machine<strong class="static">{{ $report->machine?->label() ?? '–' }}</strong></div>
+          {{-- Every field keeps its place (zul 29 Dec). Client's machine ticked: type, model, serial no. and power are typed.
+               Not ticked: they show the own machine's details and can't be changed. row-start = first field of its row. --}}
+          @if ($editing)
+            <div class="field machine-pick">
+              <label class="field">Machine<input value="{{ $client ? '–' : ($report->machine?->label() ?? '–') }}" disabled></label>
+              <label class="tick client-tick"><input type="checkbox" disabled @checked($client)> Client's machine</label>
+            </div>
           @else
             <div class="field machine-pick">
               <label class="field">Machine
                 <select name="machine_id" required id="rep-machine" @disabled($client)>
                   <option value="">Choose a machine</option>
                   @foreach ($machines as $m)
-                    <option value="{{ $m->id }}" data-type="{{ $m->machine_type }}" data-hours="{{ $m->current_hourmeter }}" data-power="{{ $guess[$m->id] ?? '' }}" @selected((int) $v('machine_id') === $m->id)>{{ $m->unit_id }}{{ $m->model ? ' · '.$m->model : '' }}{{ $m->hidden ? ' (inactive)' : '' }}</option>
+                    <option value="{{ $m->id }}" data-type="{{ $m->machine_type }}" data-hours="{{ $m->current_hourmeter }}" data-power="{{ $guess[$m->id] ?? '' }}" data-set="{{ Checklists::setPower($m->machine_type, $m->boom_type) ? 1 : '' }}" data-model="{{ $m->model }}" data-serial="{{ $m->serial_no }}" @selected((int) $v('machine_id') === $m->id)>{{ $m->unit_id }}{{ $m->model ? ' · '.$m->model : '' }}{{ $m->hidden ? ' (inactive)' : '' }}</option>
                   @endforeach
                 </select>
               </label>
@@ -63,24 +73,23 @@
           @endif
           <label class="field">Client<input name="customer" value="{{ $client ? $v('customer') : $ownCustomer }}" id="rep-customer" @readonly(! $client)></label>
           <label class="field">Date and time<input type="datetime-local" name="report_date" value="{{ $v('report_date') }}" required></label>
-          {{-- Same place for every field with or without Client's machine: Client and Date on top, then type + power,
-               then the client's model + serial no. under the type (zul 29 Dec). row-start = first field of its row. --}}
-          <div class="field row-start">Machine type
-            @if (! $editing)
-              <div class="owner-toggle small client-only" id="rep-ctype" @if (! $client) hidden @endif>@foreach ($typeNames as $k => $l)<label><input type="radio" name="client_type" value="{{ $k }}" @checked(old('client_type') === $k) @disabled(! $client)><span>{{ $l }}</span></label>@endforeach</div>
-            @endif
-            <strong class="static" id="rep-own-type" @if (! $editing && $client) hidden @endif>{{ $editing ? ($typeNames[$report->machine_type] ?? 'Other') : '–' }}</strong>
-          </div>
-          <div class="field" id="rep-power-field" @if (! $editing) hidden @endif>Power option
-            <div class="owner-toggle small" id="rep-power">
-              @foreach (['DC', 'RT', 'AC'] as $p)<label data-power="{{ $p }}" @if ($editing && ! in_array($p, Checklists::POWER[$report->machine_type] ?? [], true)) hidden @endif><input type="radio" name="power_type" value="{{ $p }}" @checked($power === $p)><span title="{{ Checklists::POWER_LABELS[$p] }}">{{ $p }}</span></label>@endforeach
-            </div>
-            <small class="hint" id="rep-power-hint">The checklist follows it, e.g. no engine or fuel items on DC.</small>
-          </div>
-          @if (! $editing || $report->client_machine)
-            <label class="field client-only row-start" @if (! $client) hidden @endif>Machine model<input name="client_model" value="{{ $v('client_model') }}" placeholder="e.g. Genie Z-45/25J" @disabled(! $client) required></label>
-            <label class="field client-only" @if (! $client) hidden @endif>Machine serial no.<input name="client_serial_no" value="{{ $v('client_serial_no') }}" @disabled(! $client) required></label>
+          <label class="field">Site / location<input name="site_location" value="{{ $v('site_location') }}" id="rep-site"></label>
+          @if ($report->hasMoveField())
+            <label class="field">MOB / DEMOB
+              <select name="mob_demob"><option value="">–</option>@foreach (['Mob', 'Demob', 'Other'] as $o)<option @selected($v('mob_demob') === $o)>{{ $o }}</option>@endforeach</select>
+            </label>
           @endif
+          <div class="field row-start row-all">Machine type
+            <div class="owner-toggle small" id="rep-ctype">@foreach ($typeNames as $k => $l)<label><input type="radio" name="client_type" value="{{ $k }}" @checked(($editing ? $report->machine_type : old('client_type')) === $k) @disabled($editing || ! $client)><span>{{ $l }}</span></label>@endforeach</div>
+          </div>
+          <label class="field row-start">Machine model<input name="client_model" value="{{ $client ? $v('client_model') : $ownMachine?->model }}" id="rep-model" @disabled(! $client) required></label>
+          <label class="field">Machine serial no.<input name="client_serial_no" value="{{ $client ? $v('client_serial_no') : $ownMachine?->serial_no }}" id="rep-serial" @disabled(! $client) required></label>
+          <div class="field" id="rep-power-field">Power option
+            <div class="owner-toggle small" id="rep-power">
+              @foreach (['DC', 'RT', 'AC'] as $p)<label data-power="{{ $p }}" @if (! in_array($p, Checklists::POWER[$editing ? $report->machine_type : ''] ?? ['DC', 'RT'], true)) hidden @endif><input type="radio" name="power_type" value="{{ $p }}" @checked($power === $p) @disabled(! $client)><span title="{{ Checklists::POWER_LABELS[$p] }}">{{ $p }}</span></label>@endforeach
+            </div>
+            <small class="hint" id="rep-power-hint"></small>
+          </div>
           <label class="field row-start">Hourmeter<input type="number" name="hourmeter" step="0.1" min="0" inputmode="decimal" value="{{ $v('hourmeter') }}" id="rep-hours"><small class="hint" id="rep-hours-hint">@if ($editing && $report->machine?->current_hourmeter)Last recorded: {{ $report->machine->current_hourmeter }} h @endif</small></label>
           @if ($report->kind === 'pm')
             <label class="field">PM interval
@@ -91,12 +100,6 @@
           @else
             <label class="field">Inspection type<input name="inspection_type" value="{{ $v('inspection_type', $report->kind === 'others' ? null : 'Daily / Every 8 Hours') }}" id="rep-interval" list="intervals" placeholder="Optional"></label>
             <datalist id="intervals">@foreach (array_merge(['Daily / Every 8 Hours', 'Monthly'], ServiceController::PM_TYPES) as $t)<option value="{{ $t }}">@endforeach</datalist>
-          @endif
-          <label class="field row-start">Site / location<input name="site_location" value="{{ $v('site_location') }}" id="rep-site"></label>
-          @if ($report->hasMoveField())
-            <label class="field">MOB / DEMOB
-              <select name="mob_demob"><option value="">–</option>@foreach (['Mob', 'Demob', 'Other'] as $o)<option @selected($v('mob_demob') === $o)>{{ $o }}</option>@endforeach</select>
-            </label>
           @endif
           <label class="field">Category
             <select name="category"><option value="">–</option>@foreach (['Claimable', 'Non-Claimable'] as $o)<option @selected($v('category') === $o)>{{ $o }}</option>@endforeach</select>
@@ -226,7 +229,11 @@
       const powers = @json(Checklists::POWER);
       const fixedType = @json($editing ? $report->machine_type : null);
       const client = document.getElementById('rep-client');
-      const powerBox = document.getElementById('rep-power');
+      const powerBox = document.getElementById('rep-power'), typeBox = document.getElementById('rep-ctype');
+      const modelIn = document.getElementById('rep-model'), serialIn = document.getElementById('rep-serial');
+      // The own machine on the report: the chosen one, or the saved report's. power '' = not known, the inspector picks it.
+      const savedOwn = @json($savedOwn);
+      const own = () => (sel ? (sel.value ? sel.selectedOptions[0].dataset : null) : savedOwn);
 
       // Same rule as App\Support\Checklists::level().
       const level = () => {
@@ -279,10 +286,8 @@
       const pickType = () => {
         const isClient = client ? client.checked : @json($editing && $report->client_machine);
         if (sel) sel.disabled = isClient;
-        document.querySelectorAll('.client-only').forEach((el) => {
-          el.hidden = !isClient;
-          el.querySelectorAll('input').forEach((i) => { i.disabled = !isClient; });
-        });
+        modelIn.disabled = serialIn.disabled = !isClient;
+        if (sel) typeBox.querySelectorAll('input').forEach((i) => { i.disabled = !isClient; });
         // Client: "Own fleet" and locked on our machines, typed on a client's machine (a typed name comes back if the tick does).
         const cust = document.getElementById('rep-customer');
         if (cust.readOnly === isClient) {
@@ -290,17 +295,17 @@
           cust.readOnly = !isClient;
         }
         const type = machineType(), allowed = powers[type] || [];
-        if (sel) {
-          const own = document.getElementById('rep-own-type');
-          own.hidden = isClient;
-          own.textContent = sel.value ? (@json($typeNames)[type] || 'Other') : '–';
-        }
-        document.getElementById('rep-power-field').hidden = !allowed.length;
+        // Power option: open on a client's machine, or when an own machine gives none (not set in Fleet, nothing from its model).
+        const o = own(), pickable = isClient || (!!o && allowed.length > 0 && !o.power);
         powerBox.querySelectorAll('label').forEach((l) => {
-          const on = allowed.includes(l.dataset.power);
-          l.hidden = !on;
-          if (!on) l.querySelector('input').checked = false;
+          const i = l.querySelector('input');
+          l.hidden = !(allowed.length ? allowed : ['DC', 'RT']).includes(l.dataset.power);
+          if (l.hidden) i.checked = false;
+          i.disabled = !pickable;
         });
+        document.getElementById('rep-power-hint').textContent = isClient ? 'The checklist follows it, e.g. no engine or fuel items on DC.'
+          : !o || !allowed.length ? '' : o.set ? 'From the machine\'s details in Fleet.'
+          : o.power ? 'From the model. Wrong? Set it on the machine in Fleet.' : 'Not set on the machine in Fleet. Pick it here.';
         allowed.forEach((pw) => powerBox.append(powerBox.querySelector(`label[data-power="${pw}"]`))); // AWP: AC first
         const power = powerNow();
         const want = power || (fixedType ? '' : null);
@@ -325,13 +330,24 @@
         }
         refresh();
       };
-      // A newly chosen own machine starts with its usual power option (from its model).
-      sel?.addEventListener('change', () => {
-        const g = sel.selectedOptions[0]?.dataset.power;
-        powerBox.querySelectorAll('input').forEach((i) => { i.checked = !!g && i.value === g; });
+      const setRadio = (box, v) => box.querySelectorAll('input').forEach((i) => { i.checked = !!v && i.value === v; });
+      const fillOwn = (keepPower) => {
+        const o = own();
+        setRadio(typeBox, o?.type); modelIn.value = o?.model || ''; serialIn.value = o?.serial || '';
+        if (o?.power || !keepPower) setRadio(powerBox, o?.power);
+      };
+      // What was typed for a client's machine comes back if the tick does.
+      let typed = { type: '', power: '', model: '', serial: '' };
+      sel?.addEventListener('change', () => { if (!client.checked) fillOwn(); pickType(); });
+      client?.addEventListener('change', () => {
+        if (client.checked) {
+          setRadio(typeBox, typed.type); setRadio(powerBox, typed.power); modelIn.value = typed.model; serialIn.value = typed.serial;
+        } else {
+          typed = { type: typeBox.querySelector('input:checked')?.value, power: powerNow(), model: modelIn.value, serial: serialIn.value };
+          fillOwn();
+        }
         pickType();
       });
-      client?.addEventListener('change', () => { powerBox.querySelectorAll('input').forEach((i) => { i.checked = false; }); pickType(); });
       form.querySelectorAll('[name=client_type], [name=power_type]').forEach((r) => r.addEventListener('change', pickType));
       interval?.addEventListener('change', refresh);
       interval?.addEventListener('input', refresh);
@@ -386,11 +402,7 @@
       form.querySelector('[data-fold="findings"]').addEventListener('change', findingsCount);
       findingsCount();
 
-      // Started from "Start RI / PDI" with the machine already chosen: use its usual power option.
-      if (sel?.value && !powerNow()) {
-        const g = sel.selectedOptions[0]?.dataset.power;
-        powerBox.querySelectorAll('input').forEach((i) => { i.checked = !!g && i.value === g; });
-      }
+      if (sel && !client.checked) fillOwn(true);
       pickType();
       // Complete was refused: open the sections that still have items to answer.
       @if (session('error'))

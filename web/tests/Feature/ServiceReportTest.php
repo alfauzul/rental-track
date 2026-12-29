@@ -383,7 +383,9 @@ class ServiceReportTest extends TestCase
         foreach (['scissor_lift' => ['DC', 'RT'], 'boom_lift' => ['DC', 'RT'], 'awp' => ['DC', 'AC']] as $type => $options) {
             foreach ($options as $power) {
                 $ans = $this->allPass($type, 'receiving', null, $power);
-                $this->actingAs($svc)->post('/service/reports', ['kind' => 'receiving', 'machine_id' => $this->machine($type)->id,
+                $m = $this->machine($type);
+                $m->update(['boom_type' => $power]);
+                $this->actingAs($svc)->post('/service/reports', ['kind' => 'receiving', 'machine_id' => $m->id,
                     'report_date' => now()->format('Y-m-d\TH:i'), 'power_type' => $power, 'inspected_by_name' => 'Zaw', 'action' => 'draft', 'ans' => $ans]);
                 $r = InspectionReport::latest('id')->first();
                 $dom = new \DOMDocument;
@@ -403,15 +405,43 @@ class ServiceReportTest extends TestCase
     public function test_machine_fields_keep_their_order(): void
     {
         $svc = $this->person('service');
-        $order = ['name="customer"', 'name="report_date"', '>Machine type', '>Power option', 'name="client_model"', 'name="client_serial_no"', 'name="hourmeter"', 'name="inspection_type"', 'name="site_location"', 'name="category"'];
+        $order = ['name="customer"', 'name="report_date"', 'name="site_location"', '>Machine type', 'name="client_model"', 'name="client_serial_no"', '>Power option', 'name="hourmeter"', 'name="inspection_type"', 'name="category"'];
         foreach (['pm', 'pdi', 'receiving', 'others'] as $kind) {
             $this->actingAs($svc)->get("/service/reports/new?kind=$kind")->assertOk()->assertSeeInOrder(array_merge(['name="machine_id"', 'id="rep-client"'], $order), false);
         }
         $body = ['kind' => 'pm', 'report_date' => now()->format('Y-m-d\TH:i'), 'inspected_by_name' => 'Zaw', 'power_type' => 'DC', 'action' => 'draft'];
         $this->actingAs($svc)->post('/service/reports', $body + ['client_machine' => '1', 'client_model' => 'Z-45', 'client_serial_no' => 'Z1', 'client_type' => 'boom_lift']);
-        $this->actingAs($svc)->get('/service/reports/'.InspectionReport::latest('id')->first()->id.'/edit')->assertOk()->assertSeeInOrder($order, false)->assertSee('>Boom Lift</strong>', false);
+        $this->actingAs($svc)->get('/service/reports/'.InspectionReport::latest('id')->first()->id.'/edit')->assertOk()->assertSeeInOrder($order, false)->assertSee('value="Z1" id="rep-serial"  required', false);
         $this->actingAs($svc)->post('/service/reports', $body + ['machine_id' => $this->machine('scissor_lift')->id]);
-        $this->actingAs($svc)->get('/service/reports/'.InspectionReport::latest('id')->first()->id.'/edit')->assertOk()->assertDontSee('name="client_model"', false)->assertSee('>Scissor Lift</strong>', false);
+        $this->actingAs($svc)->get('/service/reports/'.InspectionReport::latest('id')->first()->id.'/edit')->assertOk()->assertSeeInOrder($order, false)->assertSee('value="GS-4047" id="rep-model" disabled', false)->assertSee('value="SN123" id="rep-serial" disabled', false);
+    }
+
+    /** Own machines: power option comes from Fleet, else the model; it is picked only when neither gives one (zul 29 Dec). */
+    public function test_own_machine_power_option_follows_the_machine(): void
+    {
+        $svc = $this->person('service');
+        $save = function (Machine $m, array $more = [], ?InspectionReport $r = null) use ($svc) {
+            $body = $more + ['kind' => 'pm', 'machine_id' => $m->id, 'report_date' => now()->format('Y-m-d\TH:i'), 'inspected_by_name' => 'Zaw', 'action' => 'draft'];
+            $r ? $this->actingAs($svc)->put("/service/reports/{$r->id}", $body)->assertSessionHasNoErrors() : $this->actingAs($svc)->post('/service/reports', $body)->assertSessionHasNoErrors();
+
+            return $r ? $r->fresh() : InspectionReport::latest('id')->first();
+        };
+        // Not set in Fleet: from the model (Z-60/34 = RT). Once set in Fleet, a draft follows it.
+        $m = $this->machine('boom_lift');
+        $r = $save($m, ['power_type' => 'DC']);
+        $this->assertSame('RT', $r->power_type);
+        $m->update(['boom_type' => 'DC']);
+        $this->assertSame(['DC', 'DC'], array_values($save($m, [], $r)->only('power_type', 'boom_type')));
+        // A draft with another option than the model gives (picked before this update) keeps it.
+        $m->update(['boom_type' => null]);
+        $this->assertSame('DC', $save($m, [], $r)->power_type);
+        // Nothing to go by: the inspector picks it, and can change it.
+        $m2 = $this->machine('boom_lift');
+        $m2->update(['model' => null]);
+        $r = $save($m2, ['power_type' => 'DC']);
+        $this->assertSame('DC', $r->power_type);
+        $this->assertSame('RT', $save($m2, ['power_type' => 'RT'], $r)->power_type);
+        $this->assertNull(Checklists::guessPower('awp', null));
     }
 
     public function test_client_machine_report(): void
