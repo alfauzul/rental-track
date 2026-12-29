@@ -105,6 +105,24 @@ class HrTest extends TestCase
         $this->read($admin, 'users_list')->assertForbidden();
     }
 
+    public function test_timesheet_machine_list_is_own_fleet_only(): void
+    {
+        [$own, $cross] = ['OWN-'.uniqid(), 'XR-'.uniqid()];
+        DB::table('machines')->insert([['unit_id' => $own, 'ownership' => 'own_fleet'], ['unit_id' => $cross, 'ownership' => 'cross_rent']]);
+        $d = $this->workday();
+        $units = $this->read($this->worker, 'week', ['d' => $d])->assertOk()->json('units');
+        $this->assertContains($own, $units);
+        $this->assertNotContains($cross, $units);
+
+        // A cross rent or client's machine is typed in; it saves, and stays when the activity is edited.
+        $xrent = ['machine_id' => $cross, 'owner' => 'XRent'] + $this->activity($d, 2);
+        $this->send($this->worker, 'ts_item_save', $xrent)->assertOk();
+        $id = DB::table('hr_timesheet_items')->where('machine_id', $cross)->value('id');
+        $this->assertNotNull($id);
+        $this->send($this->worker, 'ts_item_save', ['id' => $id, 'hours' => 3] + $xrent)->assertOk();
+        $this->assertDatabaseHas('hr_timesheet_items', ['id' => $id, 'machine_id' => $cross, 'owner_name' => 'XRent', 'hours' => 3]);
+    }
+
     public function test_leave_request_approval_and_privacy(): void
     {
         $y = (int) date('Y') + 1; // next year, so this does not depend on today's date
