@@ -20,7 +20,7 @@
         <div class="form">
           <h2 id="same-no-title">Invoice {{ old('invoice_no') }} is already used on this job</h2>
           @foreach ($sameNo as $o)
-            <p style="margin:10px 0 0">{{ $o->invoiced ? 'Issued invoice' : 'To invoice entry' }} dated {{ $d($o->invoiced ? ($o->invoice_date ?? $o->due_date) : $o->due_date) }}, RM {{ $money($o->invoiced ? ($o->invoiced_amount ?? $o->amount_to_invoice) : $o->amount_to_invoice) }}. <a href="{{ route('accounts.show', $o->id) }}">Open it</a></p>
+            <p style="margin:10px 0 0">{{ $o->invoiced ? 'Issued invoice' : 'To invoice entry' }} dated {{ $d($o->invoiced ? ($o->invoice_date ?? $o->due_date) : $o->due_date) }}, RM {{ $money($o->invoiced ? ($o->invoiced_amount ?? $o->amount_to_invoice) : $o->amount_to_invoice) }}. <a href="{{ route('accounts.show', $o->id) }}" style="text-decoration:underline;font-weight:600">Open it</a></p>
           @endforeach
           <p class="muted" style="margin:10px 0 16px">Nothing is saved yet.{{ $l->invoiced ? '' : ' If that invoice already covers this period, delete this entry instead, so it is not counted twice.' }}</p>
           <div class="form-actions plain" style="flex-wrap:wrap">
