@@ -22,7 +22,7 @@
       @endif
       <h2>Client and machine</h2>
       @if ($job->exists)
-        {{-- Fixed once the job is made: both drive the billing. A machine changes only by a swap after a breakdown. --}}
+        {{-- Fixed once the job is made: both drive the billing. A machine changes only by a swap after a breakdown, or a correction when the wrong one was picked. --}}
         <div class="fixed-grid">
           <a class="fixed-card" href="{{ route('clients.show', $job->client_id) }}">
             <small>Client</small><strong>{{ $job->client->name ?? '–' }}</strong><span class="muted">See all jobs with this client ›</span>
@@ -32,7 +32,8 @@
             @if ($job->machine && Gate::allows('module', 'master'))<a class="link-inline" href="{{ route('fleet.show', $job->machine) }}"><strong>{{ $job->machine->label() }}</strong></a>
             @else<strong>{{ $job->machine?->label() ?? '–' }}</strong>@endif
             @if ($canSwap ?? false)<a class="link" href="{{ route('rental.swap', $job) }}">Machine broke down? Swap machine ›</a>
-            @else<span class="muted">The machine changes only by a swap after a breakdown.</span>@endif
+            @elseif (! \App\Http\Controllers\RentalController::canCorrect(auth()->user(), $job))<span class="muted">The machine changes only by a swap after a breakdown.</span>@endif
+            @if (\App\Http\Controllers\RentalController::canCorrect(auth()->user(), $job))<a class="link" href="{{ route('rental.correct', $job) }}">Wrong machine picked? Correct it ›</a>@endif
           </div>
         </div>
       @else

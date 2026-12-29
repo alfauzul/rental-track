@@ -18,6 +18,7 @@ use App\Models\RentalJob;
 use App\Models\Staff;
 use App\Support\Access;
 use App\Support\Availability;
+use App\Support\MachineCorrection;
 use App\Support\Money;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\QueryException;
@@ -504,6 +505,42 @@ class RentalController extends Controller
 
     public const SWAP_WARNING = 'This action will end the rental of the current machine until today, and set a new rental for the '
         .'replacement machine, with start date is the day after the swap date, and the end date follows the end date of the current rental job.';
+
+    /** The wrong machine was picked for the job (update-146). Same people as the dates: the sales PIC and admins. Ended and invoiced jobs too. */
+    public static function canCorrect(?Staff $me, RentalJob $job): bool
+    {
+        return ! $job->deleted_at && $job->status !== 'cancelled' && self::canChangeDates($me, $job);
+    }
+
+    public function correctForm(Request $request, RentalJob $job)
+    {
+        abort_if($job->deleted_at || $job->status === 'cancelled', 404);
+        abort_unless(self::canCorrect($request->user(), $job), 403, 'Only the sales PIC of this job or an admin can correct its machine.');
+
+        return view('rental.correct', [
+            'job' => $job->load('machine', 'client'), 'counts' => MachineCorrection::counts($job), 'booked' => MachineCorrection::booked($job),
+            // Inactive ones too: the job may be long past.
+            'machines' => Machine::where('id', '!=', $job->machine_id)->orderBy('unit_id')->get(),
+        ]);
+    }
+
+    public function correct(Request $request, RentalJob $job)
+    {
+        abort_if($job->deleted_at || $job->status === 'cancelled', 404);
+        abort_unless(self::canCorrect($request->user(), $job), 403, 'Only the sales PIC of this job or an admin can correct its machine.');
+        $data = $request->validate([
+            'machine_id' => ['required', 'integer', Rule::notIn([$job->machine_id]), Machine::existsRule()],
+            'reason' => ['nullable', 'string', 'max:500'],
+        ], ['machine_id.required' => 'Choose the machine that was delivered.', 'machine_id.not_in' => 'That is already the machine of this job.']);
+        if ($other = MachineCorrection::booked($job)->get((int) $data['machine_id'])) {
+            throw ValidationException::withMessages(['machine_id' => 'This machine is already booked from '.$other->start_date->format('j M').' to '.$other->end_date->format('j M Y').' ('.($other->client->name ?? 'another job').', '.$other->number().'). Correct that job first.']);
+        }
+        $was = $job->machine->unit_id ?? '–';
+        $new = Machine::findOrFail($data['machine_id']);
+        MachineCorrection::apply($job, $new, trim((string) ($data['reason'] ?? '')) ?: null, $request->user()->name);
+
+        return redirect()->route('rental.show', $job)->with('status', 'Machine corrected from '.$was.' to '.$new->unit_id.'.');
+    }
 
     /** Machine swap after a breakdown: step 1 is the warning to acknowledge, step 2 picks the replacement. */
     public function swapForm(Request $request, RentalJob $job)

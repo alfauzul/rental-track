@@ -68,7 +68,8 @@
         <h2>Job</h2>
         <dl class="facts">
           <dt>Client</dt><dd>@if ($job->client)<a class="link-inline" href="{{ route('clients.show', $job->client) }}">{{ $job->client->name }}</a>@else – @endif</dd>
-          <dt>Machine</dt><dd>@if ($job->machine && Gate::allows('module', 'master'))<a class="link-inline" href="{{ route('fleet.show', $job->machine) }}">{{ $job->machine->label() }}</a>@else{{ $job->machine?->label() ?? '–' }}@endif<x-pma :machine="$job->machine" />@if ($job->machine?->pma_expiry) <span class="muted">(PMA {{ $job->machine->pmaState() === 'expired' ? 'expired' : 'expires' }} {{ $job->machine->pma_expiry->format('j M Y') }})</span>@endif</dd>
+          <dt>Machine</dt><dd>@if ($job->machine && Gate::allows('module', 'master'))<a class="link-inline" href="{{ route('fleet.show', $job->machine) }}">{{ $job->machine->label() }}</a>@else{{ $job->machine?->label() ?? '–' }}@endif<x-pma :machine="$job->machine" />@if ($job->machine?->pma_expiry) <span class="muted">(PMA {{ $job->machine->pmaState() === 'expired' ? 'expired' : 'expires' }} {{ $job->machine->pma_expiry->format('j M Y') }})</span>@endif
+            @if (Gate::allows('module', ['rental', 'edit']) && \App\Http\Controllers\RentalController::canCorrect(auth()->user(), $job))<br><a class="link small-link" style="margin-left:0" href="{{ route('rental.correct', $job) }}">Wrong machine? Correct it ›</a>@endif</dd>
           <dt>Rental period</dt><dd>{{ $job->start_date->format('j M Y') }} – {{ $job->end_date->format('j M Y') }} <span class="muted">({{ $job->start_date->diffInDays($job->end_date) + 1 }} days)</span></dd>
           @if ($money)<dt>Rate</dt><dd>{{ $job->rateText() }}</dd>@endif
           <dt>Transport</dt><dd>{{ RentalJob::TRANSPORT[$job->transport] ?? '–' }}@if ($money && (float) $job->transport_charge > 0) · RM {{ number_format((float) $job->transport_charge, 2) }}@endif</dd>

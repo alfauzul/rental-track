@@ -131,6 +131,8 @@ Route::middleware('auth')->group(function () {
         Route::post('/rental/{job}/dates', [RentalController::class, 'changeDates'])->name('rental.dates');
         Route::get('/rental/{job}/swap', [RentalController::class, 'swapForm'])->middleware('module:rental,edit')->name('rental.swap');
         Route::post('/rental/{job}/swap', [RentalController::class, 'swap'])->middleware('module:rental,edit')->name('rental.swap.store');
+        Route::get('/rental/{job}/machine', [RentalController::class, 'correctForm'])->middleware('module:rental,edit')->name('rental.correct');
+        Route::post('/rental/{job}/machine', [RentalController::class, 'correct'])->middleware('module:rental,edit')->name('rental.correct.store');
     });
 
     // MMHE jobs and their paperwork steps (sales and accounts both work on them) (update-74).

@@ -655,4 +655,73 @@ class RentalAndMovesTest extends TestCase
         $this->actingAs($this->person('sales', ['master' => 'none']))->get('/rental/'.$job->id)->assertOk()
             ->assertDontSee(route('fleet.show', $m), false)->assertSee($m->unit_id);
     }
+
+    /** zul 29 Dec (update-146): RJ-03374 had the wrong machine; ended, moved and invoiced, and all of it goes to the right one. */
+    public function test_wrong_machine_is_corrected_on_an_ended_and_invoiced_job(): void
+    {
+        $sales = $this->person('sales', ['accounts' => 'none']);
+        [$wrong, $right, $busy] = [$this->machine('WR'), $this->machine('RT'), $this->machine('BU')];
+        $depot = fn (string $n) => DB::table('depots')->insertGetId(['name' => $n.uniqid()]);
+        [$home, $yard] = [$depot('Home'), $depot('Yard')];
+        $name = fn (int $id) => DB::table('depots')->where('id', $id)->value('name');
+        $wrong->update(['ownership' => 'own_fleet', 'depot_id' => $yard]);
+        $right->update(['ownership' => 'own_fleet', 'depot_id' => $home]);
+        $before = Movement::create(['machine_id' => $wrong->id, 'kind' => 'demob', 'status' => 'done', 'planned_date' => today()->subDays(60), 'done_at' => now()->subDays(60), 'hourmeter' => 100, 'to_location' => $name($home)]);
+        $past = ['start_date' => today()->subDays(5)->toDateString(), 'end_date' => today()->subDays(3)->toDateString()];
+        $this->actingAs($sales)->post('/rental', $this->jobInput($wrong, $past + ['rental_type' => 'daily', 'rate' => '350']));
+        $job = RentalJob::latest('id')->first();
+        $this->actingAs($sales)->post('/rental', $this->jobInput($busy, $past));
+        $other = RentalJob::latest('id')->first();
+        $job->movements()->where('kind', 'mob')->first()->update(['status' => 'done', 'done_at' => now()->subDays(5), 'hourmeter' => 500]);
+        $job->movements()->where('kind', 'demob')->first()->update(['status' => 'done', 'done_at' => now()->subDays(2), 'hourmeter' => 510, 'to_location' => $name($yard)]);
+        $wrong->syncHourmeter();
+        $this->assertSame(510.0, (float) $wrong->fresh()->current_hourmeter);
+        $line = BillingLine::where('job_id', $job->id)->firstOrFail();
+        $line->update(['invoiced' => true, 'invoice_no' => 'TIV-WR', 'invoiced_amount' => 1050]);
+        $charge = BackCharge::create(['job_id' => $job->id, 'machine_unit_id' => $wrong->unit_id, 'amount' => 5, 'issued' => false, 'created_at' => now()]);
+        $call = DB::table('service_calls')->insertGetId(['job_id' => $job->id, 'machine_id' => $wrong->id, 'issue' => 'Leak', 'reported_at' => now()->subDays(4)]);
+        $report = fn (Machine $m, ?int $j) => DB::table('inspection_reports')->insertGetId(['report_no' => 'PM-C-'.uniqid(), 'machine_id' => $m->id, 'machine_type' => 'scissor_lift', 'job_id' => $j, 'report_date' => now()->subDays(4)]);
+        [$stays, $joins] = [$report($wrong, $job->id), $report($right, null)];
+
+        $url = "/rental/{$job->id}/machine";
+        $colleague = $this->person('sales');
+        $colleague->update(['name' => 'Someone else']);
+        $this->actingAs($colleague)->get($url)->assertForbidden();
+        $this->actingAs($colleague)->post($url, ['machine_id' => $right->id])->assertForbidden();
+        $this->actingAs($colleague)->get("/rental/{$job->id}")->assertDontSee('Wrong machine?');
+        $this->actingAs($this->person('logistics'))->get($url)->assertForbidden();
+
+        $this->actingAs($sales)->get("/rental/{$job->id}")->assertSee('Wrong machine?');
+        $this->actingAs($sales)->get("/rental/{$job->id}/edit")->assertOk()->assertSee('Wrong machine picked?')->assertDontSee('The machine changes only by a swap');
+        $this->actingAs($sales)->get($url)->assertOk()->assertSee($right->unit_id)->assertSee('(booked, '.$other->number().')')->assertDontSee('1 invoice');
+        $this->actingAs($this->person('admin'))->get($url)->assertOk()->assertSee('1 invoice');
+        foreach ([$busy->id, $wrong->id, 0, ''] as $bad) {
+            $this->actingAs($sales)->from($url)->post($url, ['machine_id' => $bad])->assertSessionHasErrors('machine_id');
+        }
+        $this->assertSame($wrong->id, $job->fresh()->machine_id);
+
+        $this->actingAs($sales)->post($url, ['machine_id' => $right->id, 'reason' => 'Told by the driver.'])->assertRedirect("/rental/{$job->id}");
+        $job->refresh();
+        $this->assertSame([$right->id, '350.00', $past['start_date'], $past['end_date']], [$job->machine_id, $job->rate, $job->start_date->toDateString(), $job->end_date->toDateString()]);
+        $this->assertSame([$right->id, $right->id], $job->movements()->pluck('machine_id')->all());
+        $this->assertSame($wrong->id, $before->fresh()->machine_id, 'other jobs untouched');
+        $line->refresh();
+        $this->assertSame([$right->unit_id, 'TIV-WR', '1050.00', null], [$line->machine_unit_id, $line->invoice_no, (string) $line->invoiced_amount, $line->flag_note]);
+        $this->assertSame($right->unit_id, $charge->fresh()->machine_unit_id);
+        $this->assertSame($right->id, (int) DB::table('service_calls')->where('id', $call)->value('machine_id'));
+        $link = fn (int $id) => (array) DB::table('inspection_reports')->where('id', $id)->first(['machine_id', 'job_id']);
+        $this->assertEquals(['machine_id' => $wrong->id, 'job_id' => null], $link($stays));
+        $this->assertEquals(['machine_id' => $right->id, 'job_id' => $job->id], $link($joins));
+        $this->assertSame([510.0, $yard], [(float) $right->fresh()->current_hourmeter, (int) $right->fresh()->depot_id]);
+        $this->assertSame([100.0, $home], [(float) $wrong->fresh()->current_hourmeter, (int) $wrong->fresh()->depot_id]);
+        $this->assertStringContainsString("Machine corrected from {$wrong->unit_id} to {$right->unit_id}", $job->remarksLog()->latest('id')->first()->body);
+        $this->actingAs($sales)->get("/rental/{$job->id}")->assertOk()->assertSee($right->unit_id);
+
+        // Billing's daily run makes nothing new.
+        Billing::sync($job->fresh(['machine', 'client']));
+        $this->assertSame(1, BillingLine::where('job_id', $job->id)->whereNull('deleted_at')->count());
+
+        $job->update(['status' => 'cancelled']);
+        $this->actingAs($sales)->get($url)->assertNotFound();
+    }
 }
