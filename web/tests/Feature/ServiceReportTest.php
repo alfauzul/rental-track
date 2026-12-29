@@ -399,6 +399,21 @@ class ServiceReportTest extends TestCase
         }
     }
 
+    /** Client and date on top, the client machine's model + serial no. under the type (zul 29 Dec). */
+    public function test_machine_fields_keep_their_order(): void
+    {
+        $svc = $this->person('service');
+        $order = ['name="customer"', 'name="report_date"', '>Machine type', '>Power option', 'name="client_model"', 'name="client_serial_no"', 'name="hourmeter"', 'name="inspection_type"', 'name="site_location"', 'name="category"'];
+        foreach (['pm', 'pdi', 'receiving', 'others'] as $kind) {
+            $this->actingAs($svc)->get("/service/reports/new?kind=$kind")->assertOk()->assertSeeInOrder(array_merge(['name="machine_id"', 'id="rep-client"'], $order), false);
+        }
+        $body = ['kind' => 'pm', 'report_date' => now()->format('Y-m-d\TH:i'), 'inspected_by_name' => 'Zaw', 'power_type' => 'DC', 'action' => 'draft'];
+        $this->actingAs($svc)->post('/service/reports', $body + ['client_machine' => '1', 'client_model' => 'Z-45', 'client_serial_no' => 'Z1', 'client_type' => 'boom_lift']);
+        $this->actingAs($svc)->get('/service/reports/'.InspectionReport::latest('id')->first()->id.'/edit')->assertOk()->assertSeeInOrder($order, false)->assertSee('>Boom Lift</strong>', false);
+        $this->actingAs($svc)->post('/service/reports', $body + ['machine_id' => $this->machine('scissor_lift')->id]);
+        $this->actingAs($svc)->get('/service/reports/'.InspectionReport::latest('id')->first()->id.'/edit')->assertOk()->assertDontSee('name="client_model"', false)->assertSee('>Scissor Lift</strong>', false);
+    }
+
     public function test_client_machine_report(): void
     {
         Storage::fake('local');

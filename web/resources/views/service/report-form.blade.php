@@ -26,7 +26,8 @@
 @extends('layouts.app', ['title' => $title])
 
 @section('content')
-  <style>#rep-customer[readonly] { background: var(--ground); color: var(--muted); cursor: not-allowed; }</style>
+  <style>#rep-customer[readonly] { background: var(--ground); color: var(--muted); cursor: not-allowed; }
+    #report-form .row-start { grid-column-start: 1; } #report-form .field [hidden] { display: none; }</style>
   <x-page-header :title="$title" :sub="$editing ? 'Draft · '.$names[$report->kind].' · saved '.($report->updated_at ?? $report->report_date)?->format('j M, g:i A') : 'The report no. (PM-B- / PM-S- / PM-AWP-) is given when you first save'"
     :back="$editing ? route('service.reports', ['kind' => $report->kind]) : route('service.new')">
     @if ($editing && Checklists::supports($report->machine_type))<a class="btn white" href="{{ route('service.reports.pdf', $report) }}" target="_blank" rel="noopener">Preview PDF</a>@endif
@@ -44,7 +45,7 @@
         <h2>Machine</h2>
         <div class="field-grid">
           @if ($editing && $report->client_machine)
-            <div class="field">Machine<strong class="static">Client's machine · {{ $typeNames[$report->machine_type] ?? $report->machine_type }}</strong></div>
+            <div class="field">Machine<strong class="static">Client's machine</strong></div>
           @elseif ($editing)
             <div class="field">Machine<strong class="static">{{ $report->machine?->label() ?? '–' }}</strong></div>
           @else
@@ -60,23 +61,27 @@
               <label class="tick client-tick"><input type="checkbox" name="client_machine" value="1" id="rep-client" @checked($client)> Client's machine</label>
             </div>
           @endif
-          @if (! $editing || $report->client_machine)
-            <label class="field client-only" @if (! $client) hidden @endif>Machine model<input name="client_model" value="{{ $v('client_model') }}" placeholder="e.g. Genie Z-45/25J" @disabled(! $client) required></label>
-            <label class="field client-only" @if (! $client) hidden @endif>Machine serial no.<input name="client_serial_no" value="{{ $v('client_serial_no') }}" @disabled(! $client) required></label>
-          @endif
-          @if (! $editing)
-            <div class="field client-only" @if (! $client) hidden @endif>Machine type
-              <div class="owner-toggle small" id="rep-ctype">@foreach ($typeNames as $k => $l)<label><input type="radio" name="client_type" value="{{ $k }}" @checked(old('client_type') === $k) @disabled(! $client)><span>{{ $l }}</span></label>@endforeach</div>
-            </div>
-          @endif
+          <label class="field">Client<input name="customer" value="{{ $client ? $v('customer') : $ownCustomer }}" id="rep-customer" @readonly(! $client)></label>
+          <label class="field">Date and time<input type="datetime-local" name="report_date" value="{{ $v('report_date') }}" required></label>
+          {{-- Same place for every field with or without Client's machine: Client and Date on top, then type + power,
+               then the client's model + serial no. under the type (zul 29 Dec). row-start = first field of its row. --}}
+          <div class="field row-start">Machine type
+            @if (! $editing)
+              <div class="owner-toggle small client-only" id="rep-ctype" @if (! $client) hidden @endif>@foreach ($typeNames as $k => $l)<label><input type="radio" name="client_type" value="{{ $k }}" @checked(old('client_type') === $k) @disabled(! $client)><span>{{ $l }}</span></label>@endforeach</div>
+            @endif
+            <strong class="static" id="rep-own-type" @if (! $editing && $client) hidden @endif>{{ $editing ? ($typeNames[$report->machine_type] ?? 'Other') : '–' }}</strong>
+          </div>
           <div class="field" id="rep-power-field" @if (! $editing) hidden @endif>Power option
             <div class="owner-toggle small" id="rep-power">
               @foreach (['DC', 'RT', 'AC'] as $p)<label data-power="{{ $p }}" @if ($editing && ! in_array($p, Checklists::POWER[$report->machine_type] ?? [], true)) hidden @endif><input type="radio" name="power_type" value="{{ $p }}" @checked($power === $p)><span title="{{ Checklists::POWER_LABELS[$p] }}">{{ $p }}</span></label>@endforeach
             </div>
             <small class="hint" id="rep-power-hint">The checklist follows it, e.g. no engine or fuel items on DC.</small>
           </div>
-          <label class="field">Date and time<input type="datetime-local" name="report_date" value="{{ $v('report_date') }}" required></label>
-          <label class="field">Hourmeter<input type="number" name="hourmeter" step="0.1" min="0" inputmode="decimal" value="{{ $v('hourmeter') }}" id="rep-hours"><small class="hint" id="rep-hours-hint">@if ($editing && $report->machine?->current_hourmeter)Last recorded: {{ $report->machine->current_hourmeter }} h @endif</small></label>
+          @if (! $editing || $report->client_machine)
+            <label class="field client-only row-start" @if (! $client) hidden @endif>Machine model<input name="client_model" value="{{ $v('client_model') }}" placeholder="e.g. Genie Z-45/25J" @disabled(! $client) required></label>
+            <label class="field client-only" @if (! $client) hidden @endif>Machine serial no.<input name="client_serial_no" value="{{ $v('client_serial_no') }}" @disabled(! $client) required></label>
+          @endif
+          <label class="field row-start">Hourmeter<input type="number" name="hourmeter" step="0.1" min="0" inputmode="decimal" value="{{ $v('hourmeter') }}" id="rep-hours"><small class="hint" id="rep-hours-hint">@if ($editing && $report->machine?->current_hourmeter)Last recorded: {{ $report->machine->current_hourmeter }} h @endif</small></label>
           @if ($report->kind === 'pm')
             <label class="field">PM interval
               <select name="inspection_type" required id="rep-interval"><option value="">Choose</option>
@@ -87,8 +92,7 @@
             <label class="field">Inspection type<input name="inspection_type" value="{{ $v('inspection_type', $report->kind === 'others' ? null : 'Daily / Every 8 Hours') }}" id="rep-interval" list="intervals" placeholder="Optional"></label>
             <datalist id="intervals">@foreach (array_merge(['Daily / Every 8 Hours', 'Monthly'], ServiceController::PM_TYPES) as $t)<option value="{{ $t }}">@endforeach</datalist>
           @endif
-          <label class="field">Client<input name="customer" value="{{ $client ? $v('customer') : $ownCustomer }}" id="rep-customer" @readonly(! $client)></label>
-          <label class="field">Site / location<input name="site_location" value="{{ $v('site_location') }}" id="rep-site"></label>
+          <label class="field row-start">Site / location<input name="site_location" value="{{ $v('site_location') }}" id="rep-site"></label>
           @if ($report->hasMoveField())
             <label class="field">MOB / DEMOB
               <select name="mob_demob"><option value="">–</option>@foreach (['Mob', 'Demob', 'Other'] as $o)<option @selected($v('mob_demob') === $o)>{{ $o }}</option>@endforeach</select>
@@ -286,6 +290,11 @@
           cust.readOnly = !isClient;
         }
         const type = machineType(), allowed = powers[type] || [];
+        if (sel) {
+          const own = document.getElementById('rep-own-type');
+          own.hidden = isClient;
+          own.textContent = sel.value ? (@json($typeNames)[type] || 'Other') : '–';
+        }
         document.getElementById('rep-power-field').hidden = !allowed.length;
         powerBox.querySelectorAll('label').forEach((l) => {
           const on = allowed.includes(l.dataset.power);
