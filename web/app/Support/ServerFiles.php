@@ -18,7 +18,7 @@ use Throwable;
  */
 class ServerFiles
 {
-    public const LABELS = ['leave' => 'Leave attachments', 'photo' => 'Selfies and profile photos', 'report' => 'Report PDFs', 'card' => 'Home cards'];
+    public const LABELS = ['leave' => 'Leave attachments', 'photo' => 'Selfies and profile photos', 'report' => 'Report PDFs', 'card' => 'Home cards', 'clock' => 'Attendance clock files'];
 
     /** What is not on Drive yet. @return array<string, list<int|string|array{string, string, int}>> kind => ids (photo: table, column, id) */
     public static function waiting(): array
@@ -36,6 +36,7 @@ class ServerFiles
             'report' => InspectionReport::where('status', 'completed')->whereNull('deleted_at')->whereNotNull('pdf_file')
                 ->where(fn ($q) => $q->whereNull('pdf_url')->orWhere('pdf_url', 'not like', 'https://drive.google.com/%'))->orderBy('id')->pluck('id')->all(),
             'card' => array_column(array_filter(HomeCards::all(), HomeCards::waits(...)), 'id'),
+            'clock' => DB::table('hr_clock_uploads')->where('file', 'like', 'local:%')->orderBy('id')->pluck('id')->all(),
         ]);
     }
 
@@ -47,6 +48,7 @@ class ServerFiles
             'photo' => HrFiles::photoToDrive(...$id),
             'report' => self::report(InspectionReport::findOrFail($id)),
             'card' => HomeCards::toDrive((string) $id),
+            'clock' => HrFiles::clockToDrive((int) $id),
         };
     }
 

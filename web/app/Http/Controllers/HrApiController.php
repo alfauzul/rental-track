@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Hr\AutoEntries;
+use App\Hr\ClockFile;
 use App\Hr\Hr;
 use App\Hr\HrFiles;
 use App\Models\Staff;
@@ -450,8 +451,10 @@ class HrApiController extends Controller
         $rows = Hr::rows('SELECT id,work_date,hours,status FROM hr_timesheets WHERE user_id=? AND work_date BETWEEN ? AND ? ORDER BY work_date DESC', [$this->uid, $s, $e]);
         $items = Hr::items(array_column($rows, 'id'));
 
+        $rec = ClockFile::days([$this->uid], $s, $e)[$this->uid] ?? [];
+
         return ['needed' => Hr::needsTimesheet($this->me),
-            'rows' => array_map(fn ($r) => $r + ['items' => array_merge($items[$r['id']] ?? [], Hr::offItems($this->uid, $r['work_date']))], $rows)];
+            'rows' => array_map(fn ($r) => $r + ['rec' => $rec[$r['work_date']] ?? null, 'items' => array_merge($items[$r['id']] ?? [], Hr::offItems($this->uid, $r['work_date']))], $rows)];
     }
 
     private function doWeek(): array
@@ -470,6 +473,7 @@ class HrApiController extends Controller
         }
         $needed = Hr::needsTimesheet($this->me);
         $held = $needed ? AutoEntries::held($this->uid, $mon, $end) : [];
+        $rec = ClockFile::days([$this->uid], $mon, $end)[$this->uid] ?? [];
         $days = [];
         for ($i = 0; $i < 7; $i++) {
             $d = self::plus($mon, $i);
@@ -484,11 +488,11 @@ class HrApiController extends Controller
                 'leave' => $leave ? ['type' => $leave['type'], 'status' => $leave['status']] : null, 'off' => $off, 'sched' => $w['days'][$i + 1] ?? null,
                 'calc' => ['hours' => $total, 'n' => $n, 'x15' => $x15, 'x2' => $x2],
                 'ts' => $r ? ['status' => $r['status'], 'decision_note' => $r['decision_note'], 'late' => ! empty($r['late_on']), 'items' => $its] : null,
-                'held' => $held[$d] ?? [], 'clock' => $clock[$d] ?? null, 'locked' => Hr::locked($d), 'future' => $d > $this->today];
+                'held' => $held[$d] ?? [], 'clock' => $clock[$d] ?? null, 'rec' => $rec[$d] ?? null, 'locked' => Hr::locked($d), 'future' => $d > $this->today];
         }
         $late = fn (string $from, string $to) => (int) Hr::value('SELECT COUNT(*) FROM hr_timesheets WHERE user_id=? AND late_on BETWEEN ? AND ?', [$this->uid, $from, $to]);
 
-        return ['start' => $mon, 'end' => $end, 'days' => $days, 'needed' => $needed, 'opts' => Hr::options(),
+        return ['start' => $mon, 'end' => $end, 'days' => $days, 'needed' => $needed, 'rec_to' => ClockFile::lastDate(), 'opts' => Hr::options(),
             'units' => DB::table('machines')->where('hidden', false)->where('ownership', 'own_fleet')->whereNull('deleted_at')->orderBy('unit_id')->pluck('unit_id')->unique()->values()->all(),
             'late' => ['month' => $late(date('Y-m-01'), date('Y-m-t')), 'year' => $late(date('Y-01-01'), date('Y-12-31'))]];
     }
@@ -733,8 +737,11 @@ class HrApiController extends Controller
         $items = Hr::items(array_column($sheets, 'id'));
         $hol = Hr::holidayMap();
         $times = [];
+        $dates = array_column($sheets, 'work_date');
+        $rec = $sheets ? ClockFile::days(array_column($sheets, 'user_id'), min($dates), max($dates)) : [];
         foreach ($sheets as &$r) {
             $d = $r['work_date'];
+            $r['rec'] = $rec[$r['user_id']][$d] ?? null;
             $w = $times[$r['work_type']] ??= Hr::workTime($r['work_type']);
             $r['items'] = array_merge($items[$r['id']] ?? [], Hr::offItems((int) $r['user_id'], $d));
             [$r['n'], $r['x15'], $r['x2']] = Hr::split($d, (float) $r['hours'], $w, $hol);
@@ -744,7 +751,7 @@ class HrApiController extends Controller
         }
         unset($r);
 
-        return ['mine' => Hr::approvals($this->me), 'ts' => self::photos($sheets), 'lv' => self::photos(self::attachments($leaves)),
+        return ['mine' => Hr::approvals($this->me), 'rec_to' => ClockFile::lastDate(), 'ts' => self::photos($sheets), 'lv' => self::photos(self::attachments($leaves)),
             'to' => self::photos($list('hr_timeoffs', 'x.id,x.off_date,x.start_time,x.end_time,x.hours,x.remarks', 'x.off_date'))];
     }
 
@@ -811,6 +818,7 @@ class HrApiController extends Controller
         [$s, $e] = self::monthRange(sprintf('%04d-%02d', $y, $m));
         $ps = date('Y-m-01', strtotime("$s -1 month"));
         $items = Hr::items(array_column($c['rows'], 'id'));
+        $rec = ClockFile::days([$t], $s, $e)[$t] ?? [];
         $medical = "type IN ('medical','hospitalization')";
         $other = "type NOT IN ('annual','medical','hospitalization')";
         $upTo = min($this->today, "$y-12-31");
@@ -819,7 +827,7 @@ class HrApiController extends Controller
         $convIn = fn (string $ym) => array_values(array_filter($conv, fn ($c) => str_starts_with($c['date'], $ym)));
 
         return Hr::balance($t, $y) + [
-            'rows' => array_map(fn ($r) => $r + ['items' => $items[$r['id']] ?? []], $c['rows']), 't' => $c['t'],
+            'rows' => array_map(fn ($r) => $r + ['rec' => $rec[$r['work_date']] ?? null, 'items' => $items[$r['id']] ?? []], $c['rows']), 't' => $c['t'],
             'lv' => $this->ownAttachments($t, Hr::rows('SELECT id,type,start_date,end_date,days,status,remarks,attachment FROM hr_leaves WHERE user_id=? AND start_date<=? AND end_date>=? ORDER BY start_date', [$t, $e, $s])),
             'to' => Hr::rows('SELECT id,off_date,start_time,end_time,hours,status,remarks FROM hr_timeoffs WHERE user_id=? AND off_date BETWEEN ? AND ? ORDER BY off_date', [$t, $s, $e]),
             'conv' => $convIn(substr($s, 0, 7)), 'conv_prev' => count($convIn($prev)), 'locked' => Hr::locked($s),

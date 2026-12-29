@@ -257,6 +257,7 @@ class ExcelExport
                     i.owner_name AS `Owner`, i.machine_id AS `Machine`, i.hours AS `Hours`, i.description AS `Description`, t.hours AS `Day total`, t.notes AS `Day notes`, a.name AS `Decided by`
                     FROM hr_timesheets t JOIN staff s ON s.id = t.user_id LEFT JOIN hr_timesheet_items i ON i.ts_id = t.id LEFT JOIN staff a ON a.id = t.approver_id ORDER BY t.work_date DESC, s.name, i.id',
                 'Attendance' => 'SELECT s.name AS `Name`, a.in_at AS `Clock in`, a.out_at AS `Clock out` FROM hr_attendance a JOIN staff s ON s.id = a.user_id ORDER BY a.in_at DESC, a.id DESC',
+                'Attendance clock' => 'SELECT s.name AS `Name`, c.work_date AS `Date`, c.in_time AS `Clock in`, c.out_time AS `Clock out` FROM hr_clock_days c JOIN staff s ON s.id = c.user_id ORDER BY c.work_date DESC, s.name',
                 'Holidays' => 'SELECT hdate AS `Date`, name AS `Holiday` FROM hr_holidays ORDER BY hdate DESC',
             ],
         ];

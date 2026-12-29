@@ -94,8 +94,20 @@ class Access
      */
     public static function canReopenReports(Staff $staff): bool
     {
-        return $staff->isAdmin() || ($staff->role === 'service' && self::allows($staff, 'service', 'edit')
-            && DB::table('hr_profiles')->where('staff_id', $staff->id)->value('role') === 'supervisor');
+        return $staff->isAdmin() || self::isServiceSupervisor($staff);
+    }
+
+    /** Admins and Service Supervisors upload the file of the attendance clock (zul 29 Dec, update-152). */
+    public static function canUploadClock(Staff $staff): bool
+    {
+        return $staff->isAdmin() || self::isServiceSupervisor($staff);
+    }
+
+    /** Service Supervisor = role Service with Edit on Service, and Supervisor as HR role (update-144). */
+    public static function isServiceSupervisor(Staff $staff): bool
+    {
+        return $staff->role === 'service' && self::allows($staff, 'service', 'edit')
+            && DB::table('hr_profiles')->where('staff_id', $staff->id)->value('role') === 'supervisor';
     }
 
     /** True when the page's own guards ("module:" and "can:") let this person in. Buttons, icons and links ask this, so they never lead to a closed page (update-126). */

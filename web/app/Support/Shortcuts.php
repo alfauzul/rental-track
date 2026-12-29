@@ -53,6 +53,7 @@ class Shortcuts
             'hr_timeoff' => ['Time Off', 'hourglass', 'hr.timeoff'],
             'hr_timesheet' => ['Timesheet', 'clock', 'hr.timesheet'],
             'hr_attendance' => ['Attendance', 'pin', 'hr.attendance'],
+            'clock_file' => ['Upload attendance', 'down', 'clock-file'],
         ],
         'Master data' => [
             'fleet' => ['Fleet', 'fleet', 'fleet'],

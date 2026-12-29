@@ -91,6 +91,14 @@ const LV_COLS=[['Leave','c-a'],['Date','c-b'],['Days','wide num'],['Remarks','wi
 const lvRow=(r,btn='')=>({cells:[`<strong>${TYPES[r.type]}</strong>${narrow(notes(r))}`,span(r.start_date,r.end_date)+narrow(plural(+r.days,'day')),n1(r.days),notes(r)||'–',stCell(r.status,btn),btn]});
 const TO_COLS=[['Date','c-a'],['Time','c-b'],['Hours','wide num'],['Remarks','wide remarks'],['Status','status'],['','wide acts-cell']];
 const toRow=(r,btn='')=>({cells:[`<strong class="nowrap">${DS(r.off_date)}</strong>${narrow(notes(r))}`,`<span class="nowrap">${T(r.start_time)}</span> <span class="nowrap">– ${T(r.end_time)}</span>${narrow(n1(r.hours)+' h')}`,n1(r.hours),notes(r)||'–',stCell(r.status,btn),btn]});
+/* The office attendance clock (update-152): rec = {in, out, min}, or null when it has nothing for the day. */
+const NOREC='No attendance record',dur=m=>`${Math.floor(m/60)} h${m%60?` ${m%60} min`:""}`;
+const recTimes=r=>r?`${r.in?T(r.in):'No clock in'} &ndash; ${r.out?T(r.out):'no clock out'}${r.min===null?'':` &middot; ${dur(r.min)}`}`:NOREC;
+function recBox(r,claimed,date,upTo){
+  const s=(l,v)=>`<div class="stat"><small>${l}</small><b>${v}</b></div>`,none='<span class="norec">No record</span>';
+  return `<div class="rec-box"><h3>Attendance clock</h3>${r?`<div class="grid rec-stats">${s('Clock in',r.in?T(r.in):none)}${s('Clock out',r.out?T(r.out):none)}${s('Duration',r.min===null?'&ndash;':dur(r.min))}${s('Timesheet claim',n1(claimed)+' h')}</div><small>Duration is from clock in to clock out, breaks included.</small>`
+    :`<p class="norec">${NOREC}</p>${upTo&&date>upTo?`<small>Attendance is uploaded up to ${D(upTo)}.</small>`:''}`}</div>`;
+}
 const ymSel=()=>`<label>Year<select data-chg="sy">${[0,1,2].map(i=>{const y=+todayIso().slice(0,4)-i;return `<option ${y===st.sy?'selected':''}>${y}</option>`}).join('')}</select></label>
   <label>Month<select data-chg="sm">${MN.map((n,i)=>`<option value="${i+1}" ${i+1===st.sm?'selected':''}>${n}</option>`).join('')}</select></label>`;
 const hrsOf=(s,e,b)=>{if(!s||!e)return 0;const[a1,a2]=s.split(':').map(Number),[b1,b2]=e.split(':').map(Number);return Math.max(0,((b1*60+b2)-(a1*60+a2)-(+b||0))/60)};
@@ -229,10 +237,11 @@ PAGES.ts=()=>DAY?weekPage():listPage();
 AFTER.ts=()=>{if(DAY)tsPaint()};
 async function listPage(){
   const d=await api(`sheets&y=${st.sy}&m=${st.sm}`),acts=r=>esc([...new Set(r.items.map(i=>i.activity))].join(', '))||'No activities';
-  const cols=[['Date'],['Activities','wide remarks'],['Hours','wide num'],['Status','status']];
+  const cols=[['Date'],['Activities','wide remarks'],['Clock in','wide nowrap'],['Clock out','wide nowrap'],['Duration','wide nowrap'],['Hours','wide num'],['Status','status']],
+    rec=r=>r.rec?[r.rec.in?T(r.rec.in):'–',r.rec.out?T(r.rec.out):'–',r.rec.min===null?'–':dur(r.rec.min)]:[`<span class="norec">${NOREC}</span>`,'–','–'];
   return `${d.needed?'':'<p class="banner" role="note" style="margin-bottom:12px">You do not need to submit timesheets. Days you sent before are kept here to look at.</p>'}
   <div class="tl-top"><div class="hr-filters">${ymSel()}</div>${d.needed?`<button class="btn pri" data-act="go" data-p="ts" data-d="${todayIso()}">+ Add new</button>`:''}</div>
-  ${jobs(cols,d.rows.map(r=>({attr:`class="ts-row" data-act="go" data-p="ts" data-d="${r.work_date}"`,cells:[`<button type="button" class="rowbtn">${DS(r.work_date)}</button>${narrow(`${n1(r.hours)} h, ${acts(r)}`)}`,acts(r),n1(r.hours),tag(r.status)]})),`No timesheets in ${MN[st.sm-1]} ${st.sy}.`)}`;
+  ${jobs(cols,d.rows.map(r=>({attr:`class="ts-row" data-act="go" data-p="ts" data-d="${r.work_date}"`,cells:[`<button type="button" class="rowbtn">${DS(r.work_date)}</button>${narrow(`${n1(r.hours)} h, ${acts(r)}`)}${narrow(recTimes(r.rec))}`,acts(r),...rec(r),n1(r.hours),tag(r.status)]})),`No timesheets in ${MN[st.sm-1]} ${st.sy}.`)}`;
 }
 async function weekPage(){
   const w=await api('week&start='+monday(st.tsd));st.w=w;st.week=w.start;
@@ -266,7 +275,7 @@ function dayPanel(d){
   if(d.holiday)tags.push(['info',d.holiday]);else if(!d.workday)tags.push(['plain','Day off']);
   if(d.leave)tags.push([lv?'approved':'pending',`${TYPES[d.leave.type]||'Leave'}${lv?'':' (pending)'}`]);
   d.off.forEach(o=>tags.push(['info',`Time off ${n1(o.hours)} h`]));
-  if(d.clock)tags.push(['info',`Clocked ${T(d.clock.in)} to ${T(d.clock.out)}`]);
+  if(d.clock)tags.push(['info',`App selfie clock ${T(d.clock.in)} to ${T(d.clock.out)}`]);
   if(t&&t.late)tags.push(['bad','Late creation']);
   if(d.locked)tags.push(['plain','Month locked']);if(d.future)tags.push(['plain','Not yet']);
   const stat=(l,v)=>`<div class="stat"><small>${l}</small><b>${n1(v)}</b></div>`;
@@ -290,6 +299,7 @@ function dayPanel(d){
   return `<section class="card dpanel" aria-label="${DS(d.date)}"><div class="dph"><div><h2>${D(d.date)}</h2><small>${pd(d.date).toLocaleDateString('en-GB',{weekday:'long'})}</small></div>${t?tag(s):''}</div>
     ${tags.length?`<div class="tags" style="display:flex;gap:6px;flex-wrap:wrap;margin:8px 0">${tags.map(x=>`<span class="tag ${x[0]}">${esc(x[1])}</span>`).join('')}</div>`:''}
     <div class="grid g4 stats">${stat('Total hours',c.hours)}${stat('Normal',c.n)}${stat('1.5x',c.x15)}${stat('2.0x',c.x2)}</div>
+    ${!d.future&&(needed||d.rec)?recBox(d.rec,c.hours,d.date,st.w.rec_to):''}
     ${note}${acts.length?`<div class="acts" style="margin:12px 0">${acts.join('')}</div>`:''}
     <div class="alist">${items.map(card).join('')||`<p class="empty">${canEdit?(lateOk?'No activities yet. Tap "Add activity" to start.':'No timesheet for this day yet.'):d.future?'This day has not happened yet.':'Nothing recorded for this day.'}</p>`}</div></section>`;
 }
@@ -318,11 +328,11 @@ function itemModal(it){
 
 /* ---------- Attendance ---------- */
 PAGES.att=async()=>{
-  const d=await api('att_status'),dur=(a,b)=>hms(Math.max(0,(new Date(b.replace(' ','T'))-new Date(a.replace(' ','T')))/1000));
-  const line=r=>`<div class="rec"><div class="rb"><span class="rt">${D(r.in_at)}</span><small>In ${T(r.in_at.slice(11))} &middot; ${r.out_at?`Out ${T(r.out_at.slice(11))} &middot; ${dur(r.in_at,r.out_at)}`:'Still clocked in'}</small></div>
+  const d=await api('att_status'),len=(a,b)=>hms(Math.max(0,(new Date(b.replace(' ','T'))-new Date(a.replace(' ','T')))/1000));
+  const line=r=>`<div class="rec"><div class="rb"><span class="rt">${D(r.in_at)}</span><small>In ${T(r.in_at.slice(11))} &middot; ${r.out_at?`Out ${T(r.out_at.slice(11))} &middot; ${len(r.in_at,r.out_at)}`:'Still clocked in'}</small></div>
     <img src="${esc(r.in_photo)}" loading="lazy" alt="Clock-in selfie" width="36" height="36">${r.out_photo?`<img src="${esc(r.out_photo)}" loading="lazy" alt="Clock-out selfie" width="36" height="36">`:''}</div>`;
   const g={};d.team.forEach(r=>(g[r.name]??=[]).push(r));
-  return `<div class="card" style="display:flex;gap:16px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:200px"><b>${d.open?`Clocked in since ${T(d.open.in_at.slice(11))}`:'Not clocked in'}</b><br><small>${d.last?'Last clock-out '+DT(d.last):'No previous clock-out'}</small></div>
+  return `${URLS.clk?'<div class="ph" style="margin-bottom:12px"><button class="btn" data-act="go" data-p="clk">Upload attendance clock file</button></div>':''}<div class="card" style="display:flex;gap:16px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:200px"><b>${d.open?`Clocked in since ${T(d.open.in_at.slice(11))}`:'Not clocked in'}</b><br><small>${d.last?'Last clock-out '+DT(d.last):'No previous clock-out'}</small></div>
     <button class="btn pri" data-act="clock" data-dir="${d.open?'out':'in'}">${d.open?'Clock out':'Clock in'}</button></div>
   <div class="sec"><h2>This month</h2>${d.mine.map(line).join('')||'<p class="empty">No clock-ins this month.</p>'}</div>
   ${me.role!=='staff'?`<div class="sec"><h2>Your team this month</h2>${Object.keys(g).map(n=>`<details style="padding:10px 0;border-bottom:1px solid var(--ln)"><summary>${pn(n,g[n][0].photo,'sm')} <small>${plural(g[n].length,'record')}</small></summary>${g[n].map(line).join('')}</details>`).join('')||'<p class="empty">No team records this month.</p>'}</div>`:''}`;
@@ -369,7 +379,7 @@ function apDetail(it){
   let h;
   if(it.type==='ts')h=`<h1>Timesheet</h1></div><div class="dcard"><div class="dtop">${pn(r.name,r.photo,'md')}<div><h2>${pd(r.work_date).toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long',year:'numeric'})}</h2>${r.holiday?`<small>${esc(r.holiday)}</small>`:''}</div></div>
     ${r.short?`<p class="banner bad">Fewer hours than the normal ${n1(r.normal)} h for this day.</p>`:''}
-    <div class="grid g4 stats">${stat('Total hours',r.hours)}${stat('Normal',r.n)}${stat('1.5x',r.x15)}${stat('2.0x',r.x2)}</div><div class="alist">${r.items.map(x=>actCard(x,'','Auto-added from service work, not reviewed by the staff member yet')).join('')}</div>${acts}</div>`;
+    <div class="grid g4 stats">${stat('Total hours',r.hours)}${stat('Normal',r.n)}${stat('1.5x',r.x15)}${stat('2.0x',r.x2)}</div>${recBox(r.rec,r.hours,r.work_date,st.ap.rec_to)}<div class="alist">${r.items.map(x=>actCard(x,'','Auto-added from service work, not reviewed by the staff member yet')).join('')}</div>${acts}</div>`;
   else if(it.type==='lv'){const over=r.balance!==null&&r.days>r.balance;h=`<h1>Leave</h1></div><div class="dcard"><div class="dtop">${pn(r.name,r.photo,'md')}<div><h2>${TYPES[r.type]}</h2></div></div>
     ${kv('Dates',`${D(r.start_date)}${r.end_date!==r.start_date?' to '+D(r.end_date):''}`)}${kv('Days',`<b>${plural(+r.days,'day')}</b>`)}${r.remarks?kv('Remarks',esc(r.remarks)):''}
     ${r.balance!==null?kv('Balance now',`<span class="${over?'warn':''}">${n1(r.balance)} days${over?'. This is more than their balance.':''}</span>`):''}${r.away.length?kv('Teammates also away',esc(r.away.join(', '))):''}${r.attachment?kv('Attachment',`<a href="${esc(r.attachment)}" target="_blank" rel="noopener">View attachment</a>`):''}${acts}</div>`}
@@ -402,9 +412,9 @@ function readOnly(html){
 const SUB={};
 /* The three lists of Monthly summary, each with its own All / Approved only switch. Leave made from time off comes from approved time off, so it counts as approved. */
 const SUM_LISTS={
-  ts:['Timesheet days',d=>jobs([['Date','nowrap'],['Activities'],['Hours','num'],['Normal','wide num'],['1.5x','wide num'],['2.0x','wide num'],['Status','status'],['','wide acts-cell']],picked('ts',d.rows).map(r=>{
+  ts:['Timesheet days',d=>jobs([['Date','nowrap'],['Activities'],['Attendance clock','wide'],['Hours','num'],['Normal','wide num'],['1.5x','wide num'],['2.0x','wide num'],['Status','status'],['','wide acts-cell']],picked('ts',d.rows).map(r=>{
     const bt=d.locked?'':`<button class="btn sm" data-act="admts" data-d="${r.work_date}">Edit</button>`;
-    return {attr:d.locked?'':`data-act="admts" data-d="${r.work_date}"`,cells:[`<strong>${DS(r.work_date)}</strong>`,`${esc(r.items.map(i=>i.activity).join(', ')||'No activities')}${r.notes?`<small>${esc(r.notes)}</small>`:''}`,n1(r.hours),n1(r.n),n1(r.x15),n1(r.x2),stCell(r.status,bt),bt]}}),
+    return {attr:d.locked?'':`data-act="admts" data-d="${r.work_date}"`,cells:[`<strong>${DS(r.work_date)}</strong>`,`${esc(r.items.map(i=>i.activity).join(', ')||'No activities')}${r.notes?`<small>${esc(r.notes)}</small>`:''}${narrow(recTimes(r.rec))}`,recTimes(r.rec),n1(r.hours),n1(r.n),n1(r.x15),n1(r.x2),stCell(r.status,bt),bt]}}),
     d.rows.length?'No approved timesheet days this month.':+(st.users.find(u=>u.id==st.suid)||{}).needs_timesheet?'No timesheet days this month.':'This person does not submit timesheets.')],
   lv:['Leave',d=>{const all=[...d.lv,...d.conv.map(convLeave)].sort((a,b)=>a.start_date<b.start_date?-1:a.start_date>b.start_date?1:0);
     return jobs(LV_COLS,picked('lv',all).map(r=>lvRow(r,r.status==='converted'?'':reqBtn('lv',r,d))),all.length?'No approved leave this month.':'No leave this month.')}],

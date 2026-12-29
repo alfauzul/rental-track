@@ -19,7 +19,8 @@ use RuntimeException;
  */
 class HrFiles
 {
-    private const MIME = ['pdf' => 'application/pdf', 'jpg' => 'image/jpeg', 'jpeg' => 'image/jpeg', 'png' => 'image/png'];
+    private const MIME = ['pdf' => 'application/pdf', 'jpg' => 'image/jpeg', 'jpeg' => 'image/jpeg', 'png' => 'image/png',
+        'xlsx' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'];
 
     /** Checks a photo taken in the browser (data:image/jpeg;base64,...) and saves it; returns its reference. */
     public static function saveJpeg(string $data, string $kind, int $maxBytes = 600000): string
@@ -57,6 +58,12 @@ class HrFiles
         return self::saveLocal('files/'.Str::lower(Str::random(32)).'.'.$ext, $f->get());
     }
 
+    /** Keeps the Excel file of the attendance clock (already read by ClockFile) on the server; clockToDrive() then moves it to Drive. */
+    public static function saveClockFile(UploadedFile $f): string
+    {
+        return self::saveLocal('clock/'.now()->format('Ymd-His').'-'.Str::lower(Str::random(8)).'.xlsx', $f->get());
+    }
+
     private static function saveLocal(string $path, string $bytes): string
     {
         File::ensureDirectoryExists(dirname(storage_path("app/hr/$path")));
@@ -76,6 +83,16 @@ class HrFiles
         $ext = strtolower(pathinfo($leave->attachment, PATHINFO_EXTENSION));
         self::toDrive('hr_leaves', 'attachment', 'id', $id, $leave->attachment, "$leave->name $leave->start_date (leave $id).$ext",
             fn () => GoogleDrive::path(['HR', 'Leave attachments']), ":$ext");
+    }
+
+    /** Moves an uploaded attendance clock file from the server to Drive. */
+    public static function clockToDrive(int $id): void
+    {
+        $up = DB::table('hr_clock_uploads')->find($id);
+        if ($up && str_starts_with((string) $up->file, 'local:')) {
+            self::toDrive('hr_clock_uploads', 'file', 'id', $id, $up->file, "Attendance clock $up->from_date to $up->to_date (upload $id).xlsx",
+                fn () => GoogleDrive::path(['HR', 'Attendance clock']));
+        }
     }
 
     /** Moves a selfie or profile photo that Drive did not take at the time. */
@@ -103,10 +120,11 @@ class HrFiles
         }
     }
 
-    /** Is this Drive file a leave attachment? Those open only through HrController::attachment. */
+    /** Is this Drive file private: a leave attachment (opens only through HrController::attachment) or an attendance clock file (everyone's times)? */
     public static function isAttachment(string $driveId): bool
     {
-        return DB::table('hr_leaves')->where('attachment', 'like', 'gd:'.addcslashes($driveId, '%_\\').'%')->exists();
+        return DB::table('hr_leaves')->where('attachment', 'like', 'gd:'.addcslashes($driveId, '%_\\').'%')->exists()
+            || DB::table('hr_clock_uploads')->where('file', "gd:$driveId")->exists();
     }
 
     private static function driveFolder(): string

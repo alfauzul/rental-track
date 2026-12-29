@@ -267,6 +267,12 @@ Route::middleware('auth')->group(function () {
     });
     Route::match(['get', 'post'], '/hr/api/{action}', [\App\Http\Controllers\HrApiController::class, 'handle'])->name('hr.api');
 
+    // The office attendance clock (update-152): its Excel report, uploaded by admins and Service Supervisors. Not under /hr, so admins outside HR can open it.
+    Route::controller(\App\Http\Controllers\ClockFileController::class)->middleware('can:upload-clock')->group(function () {
+        Route::get('/attendance-clock', 'index')->name('clock-file');
+        Route::post('/attendance-clock', 'store')->middleware('throttle:20,1')->name('clock-file.store');
+    });
+
     Route::get('/soon', fn () => app(HomeController::class)->soon())->name('soon');
 
     // Settings (update-82): each person sees the sections they may open, see Settings::pages().
