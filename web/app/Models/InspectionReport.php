@@ -42,6 +42,18 @@ class InspectionReport extends Model
         return $this->kind === 'others';
     }
 
+    /** AWPs have no hour meter: the field is off, and not needed to complete (zul 29 Dec, update-142). */
+    public function hasHourmeter(): bool
+    {
+        return $this->machine_type !== 'awp';
+    }
+
+    /** Claimable / Non-Claimable a new report starts with (zul 29 Dec, update-142). */
+    public static function defaultCategory(bool $clientMachine): string
+    {
+        return $clientMachine ? 'Claimable' : 'Non-Claimable';
+    }
+
     protected function casts(): array
     {
         return ['report_date' => 'datetime', 'completed_at' => 'datetime', 'updated_at' => 'datetime', 'checked_by_date' => 'date', 'pma_expiry' => 'date',
@@ -115,6 +127,14 @@ class InspectionReport extends Model
         return $this->client_machine || ! $this->machine
             ? \App\Support\GoogleDrive::clientReportFolder($this->report_no)
             : \App\Support\GoogleDrive::reportFolder($this->machine->unit_id, $this->report_no);
+    }
+
+    /** The Drive folder that holds driveFolder(). */
+    public function driveParent(): string
+    {
+        return $this->client_machine || ! $this->machine
+            ? \App\Support\GoogleDrive::clientFolder()
+            : \App\Support\GoogleDrive::machineFolder($this->machine->unit_id);
     }
 
     /** File name part after the report no.: unit ID, or the client's model. */

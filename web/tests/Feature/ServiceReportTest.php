@@ -444,6 +444,76 @@ class ServiceReportTest extends TestCase
         $this->assertNull(Checklists::guessPower('awp', null));
     }
 
+    /** A saved draft put on the wrong machine or tick is corrected on the draft itself (zul 29 Dec, update-142). */
+    public function test_draft_machine_can_be_corrected(): void
+    {
+        Storage::fake('local');
+        $this->driveOn();
+        $svc = $this->person('service');
+        $body = ['kind' => 'receiving', 'report_date' => now()->format('Y-m-d\TH:i'), 'inspected_by_name' => 'Zaw', 'action' => 'draft', 'hourmeter' => '700.5'];
+        $client = $body + ['client_machine' => '1', 'client_model' => 'Z45dc', 'client_serial_no' => 'S1', 'client_type' => 'boom_lift', 'power_type' => 'DC', 'customer' => 'ABC'];
+        $ans = $this->allPass('boom_lift', 'receiving', null, 'DC');
+        $this->actingAs($svc)->post('/service/reports', $client + ['ans' => $ans]);
+        $r = InspectionReport::latest('id')->first();
+        $no = $r->report_no;
+        \App\Models\Photo::create(['report_id' => $r->id, 'slot' => 'A1', 'drive_file_id' => 'P1']);
+        $this->actingAs($svc)->get("/service/reports/{$r->id}/edit")->assertOk()->assertSee('name="machine_id"', false)->assertSee('id="rep-client" checked', false);
+        $r->update(['completed_at' => now()->subDay()]); // completed once, then reopened, as zul's
+
+        // Unticked without a machine: refused, nothing changes.
+        $this->actingAs($svc)->put("/service/reports/{$r->id}", $body + ['machine_id' => ''])->assertSessionHasErrors('machine_id');
+        // Same type: number, answers and photos stay.
+        $m = $this->machine('boom_lift');
+        $m->update(['boom_type' => 'DC']);
+        $this->actingAs($svc)->put("/service/reports/{$r->id}", $body + ['machine_id' => $m->id, 'ans' => $ans])->assertSessionHasNoErrors();
+        $r = InspectionReport::find($r->id);
+        $this->assertSame([$no, false, $m->id, 'boom_lift', 'Own fleet', null, null, 'DC'], array_values($r->only('report_no', 'client_machine', 'machine_id', 'machine_type', 'customer', 'client_model', 'client_serial_no', 'power_type')));
+        $this->assertCount(count($ans), $r->answers()['pre_operational'] + $r->answers()['function_test']);
+        $this->assertSame('A1', $r->photos()->first()->slot);
+        $this->assertSame(700.5, $m->fresh()->current_hourmeter);
+        Http::assertSent(fn ($q) => $q->method() === 'PATCH' && str_contains($q->url(), 'addParents=') || $q->method() === 'PATCH' && $q['name'] === $no);
+
+        // Another type: next number of that type, photos kept as additional ones.
+        $s = $this->machine('scissor_lift');
+        $this->actingAs($svc)->put("/service/reports/{$r->id}", $body + ['machine_id' => $s->id])->assertSessionHasNoErrors()->assertSessionHas('status', fn ($t) => str_starts_with($t, $no.' is now PM-S-'));
+        $r = InspectionReport::find($r->id);
+        $this->assertStringStartsWith('PM-S-', $r->report_no);
+        $this->assertSame([], $r->answers());
+        $this->assertSame(['additional', 'Tire condition - Forward right'], array_values($r->photos()->first()->only('slot', 'title')));
+        // Back to a client's machine; a page opened before the update sends no machine fields and keeps it.
+        $this->actingAs($svc)->put("/service/reports/{$r->id}", array_merge($client, ['client_type' => 'scissor_lift']))->assertSessionHasNoErrors();
+        $r = InspectionReport::find($r->id);
+        $this->assertSame([true, null, 'ABC', 'Z45dc'], array_values($r->only('client_machine', 'machine_id', 'customer', 'client_model')));
+        $this->actingAs($svc)->put("/service/reports/{$r->id}", $body + ['client_model' => 'Z2', 'client_serial_no' => 'S1', 'power_type' => 'DC'])->assertSessionHasNoErrors();
+        $this->assertSame([true, 'Z2'], array_values(InspectionReport::find($r->id)->only('client_machine', 'client_model')));
+    }
+
+    /** AWPs have no hour meter (zul 29 Dec, update-142). */
+    public function test_awp_completes_without_hourmeter(): void
+    {
+        Storage::fake('local');
+        $svc = $this->person('service');
+        $body = fn ($type) => ['kind' => 'receiving', 'machine_id' => $this->machine($type)->id, 'report_date' => now()->format('Y-m-d\TH:i'), 'inspected_by_name' => 'Zaw', 'action' => 'complete'];
+        $this->actingAs($svc)->post('/service/reports', $body('scissor_lift'))->assertSessionHas('error', fn ($e) => str_contains($e, 'hourmeter'));
+        $this->actingAs($svc)->post('/service/reports', $body('awp') + ['hourmeter' => '12'])->assertSessionHas('error', fn ($e) => ! str_contains($e, 'hourmeter'));
+        $r = InspectionReport::latest('id')->first();
+        $this->assertNull($r->hourmeter);
+        $this->actingAs($svc)->get("/service/reports/{$r->id}")->assertSee('Not applicable');
+    }
+
+    /** New reports start as Non-Claimable; a saved one keeps its category, also an empty one. */
+    public function test_category_buttons(): void
+    {
+        $svc = $this->person('service');
+        $picked = fn ($page) => preg_match_all('/name="category" value="([\w-]+)" checked/', $page->getContent(), $x) ? $x[1] : [];
+        $this->assertSame(['Non-Claimable'], $picked($this->actingAs($svc)->get('/service/reports/new?kind=pm')));
+        $this->actingAs($svc)->post('/service/reports', ['kind' => 'pm', 'machine_id' => $this->machine('boom_lift')->id, 'report_date' => now()->format('Y-m-d\TH:i'), 'inspected_by_name' => 'Zaw', 'action' => 'draft']);
+        $r = InspectionReport::latest('id')->first();
+        $this->assertSame([], $picked($this->actingAs($svc)->get("/service/reports/{$r->id}/edit")));
+        $r->update(['category' => 'Claimable']);
+        $this->assertSame(['Claimable'], $picked($this->actingAs($svc)->get("/service/reports/{$r->id}/edit")));
+    }
+
     public function test_client_machine_report(): void
     {
         Storage::fake('local');

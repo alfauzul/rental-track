@@ -39,7 +39,7 @@
           <dt>Date</dt><dd>{{ $report->report_date?->format('j M Y, g:i A') ?? '–' }}</dd>
           <dt>Machine</dt><dd>@if ($report->client_machine)Client's machine · {{ $report->client_model }}<small class="muted"> · S/N {{ $report->client_serial_no ?: '–' }}</small>@elseif ($report->machine)<a class="link" @href('fleet.show', $report->machine)>{{ $report->machine->label() }}</a>@else – @endif</dd>
           @if ($report->combinedPdi)<dt>PDI</dt><dd><a class="link" href="{{ route('service.reports.show', $report->combinedPdi) }}">{{ $report->combinedPdi->report_no }}</a><small class="muted"> · combined with this PM</small></dd>@endif
-          <dt>Hourmeter</dt><dd>{{ $report->hourmeter !== null ? number_format($report->hourmeter, 1).' h' : '–' }}</dd>
+          <dt>Hourmeter</dt><dd>{{ $report->hourmeter !== null ? number_format($report->hourmeter, 1).' h' : ($report->hasHourmeter() ? '–' : 'Not applicable') }}</dd>
           <dt>Client</dt><dd>{{ $report->customer ?: '–' }}</dd>
           <dt>Site</dt><dd>{{ $report->site_location ?: '–' }}</dd>
           @if ($report->job)<dt>Rental job</dt><dd><a class="link" @href('rental.show', $report->job)>{{ $report->job->number() }}</a></dd>@endif

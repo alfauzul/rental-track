@@ -281,7 +281,20 @@ class GoogleDrive
     /** Rental Track / Client machines / <report no.> for reports on a client's own machine (update-46). */
     public static function clientReportFolder(string $reportNo): string
     {
-        return self::folder($reportNo, self::folder('Client machines', self::rootFolder()));
+        return self::folder($reportNo, self::clientFolder());
+    }
+
+    /** Rental Track / Client machines. */
+    public static function clientFolder(): string
+    {
+        return self::folder('Client machines', self::rootFolder());
+    }
+
+    /** Moves a file or folder into another folder, under a new name. */
+    public static function moveTo(string $id, string $name, string $from, string $to): void
+    {
+        $parents = $from === $to ? '' : '?'.http_build_query(['addParents' => $to, 'removeParents' => $from]);
+        self::api()->patch(self::API.'/files/'.rawurlencode($id).$parents, ['name' => $name])->throw();
     }
 
     /** Rental Track / Vehicles / <plate no.> for vehicle photos (update-59). */

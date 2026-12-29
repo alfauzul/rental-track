@@ -80,7 +80,7 @@ class PmPdiTest extends TestCase
             $pdi = $pm->combinedPdi;
             $this->assertNull(Readiness::of($m->id), 'the PDI is no longer outstanding');
             $this->assertSame(['pdi', 'completed', 'Saiful', 'Dent on cover', $power], array_values($pdi->only('kind', 'status', 'inspected_by_name', 'damage_notes', 'power_type')));
-            $this->assertEquals([$pm->report_date, 1500.5, $pm->general_checks], [$pdi->report_date, $pdi->hourmeter, $pdi->general_checks]);
+            $this->assertEquals([$pm->report_date, $type === 'awp' ? null : 1500.5, $pm->general_checks], [$pdi->report_date, $pdi->hourmeter, $pdi->general_checks]);
             $this->assertSame("This PDI was combined with PM {$pm->report_no} (Annual service).\nOil topped up", $pdi->remarks);
             $this->assertNotSame($pm->report_no, $pdi->report_no);
 
@@ -189,5 +189,27 @@ class PmPdiTest extends TestCase
         $this->actingAs($admin)->post("/service/reports/{$old->id}/reopen");
         $this->actingAs($svc)->put("/service/reports/{$old->id}", $this->form('boom_lift', 'RT'));
         $this->assertSame(['completed', null], [$old->fresh()->status, $old->fresh()->combinedPdi]);
+    }
+
+    /** The PM was on the wrong machine: its PDI goes, and the right machine gets one (update-142). */
+    public function test_pdi_follows_a_corrected_machine(): void
+    {
+        $svc = $this->person('service');
+        [$a, $b] = [$this->machine(), $this->machine()];
+        foreach ([$a, $b] as $m) {
+            $this->move($m, 'demob', now()->subDays(2));
+            InspectionReport::forceCreate(['report_no' => 'T-'.uniqid(), 'machine_id' => $m->id, 'machine_type' => 'boom_lift', 'kind' => 'receiving', 'status' => 'completed', 'report_date' => now()->subDay()]);
+        }
+        $pm = $this->pm($svc, $a);
+        $first = $pm->combinedPdi;
+        $this->assertNotNull($first);
+        $this->actingAs($this->person('admin'))->post("/service/reports/{$pm->id}/reopen")->assertRedirect();
+        $this->actingAs($svc)->put("/service/reports/{$pm->id}", $this->form('boom_lift', 'RT', ['machine_id' => $b->id]))->assertSessionHasNoErrors();
+        $pm = InspectionReport::find($pm->id);
+        $this->assertSame(['completed', $b->id], array_values($pm->only('status', 'machine_id')));
+        $this->assertNotNull($first->fresh()->deleted_at);
+        $this->assertSame($b->id, $pm->combinedPdi->machine_id);
+        $this->assertSame('pdi', Readiness::of($a->id)->stage);
+        $this->assertNull(Readiness::of($b->id));
     }
 }

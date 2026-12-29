@@ -81,7 +81,7 @@
   <td>
     <table class="info">
       <tr><td class="k">DATE</td><td class="colon">:</td><td>{{ $r->report_date?->format('j M Y') }}</td></tr>
-      <tr><td class="k">HOUR METER</td><td class="colon">:</td><td>{{ $r->hourmeter !== null ? number_format($r->hourmeter, 2) : '' }}</td></tr>
+      <tr><td class="k">HOUR METER</td><td class="colon">:</td><td>{{ $r->hourmeter !== null ? number_format($r->hourmeter, 2) : ($r->hasHourmeter() ? '' : 'N/A') }}</td></tr>
       <tr><td class="k">CUSTOMER</td><td class="colon">:</td><td>{{ $r->customer }}</td></tr>
       <tr><td class="k">SITE LOCATION</td><td class="colon">:</td><td>{{ $r->site_location }}</td></tr>
       <tr><td class="k">INSPECTION TYPE</td><td class="colon">:</td><td>{{ $r->inspection_type }}</td></tr>

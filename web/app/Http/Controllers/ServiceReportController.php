@@ -70,6 +70,13 @@ class ServiceReportController extends Controller
         // Own fleet only: cross rent machines are not serviced by us (zul 19 Dec). A draft keeps its machine.
         $machines = Machine::withTrashed()->where(fn ($q) => $q->where(fn ($o) => $o->where('ownership', 'own_fleet')->whereNull('deleted_at'))->when($report->machine_id, fn ($w) => $w->orWhere('id', $report->machine_id)))
             ->orderBy('unit_id')->get(['id', 'unit_id', 'model', 'serial_no', 'machine_type', 'boom_type', 'current_hourmeter', 'hidden']);
+        $guess = $machines->mapWithKeys(fn ($m) => [$m->id => Checklists::guessPower($m->machine_type, $m->model, $m->boom_type)])->filter()->all();
+        if ($report->exists && $machine) {
+            // The machine it is saved with: the report's own type and power option.
+            $machines->firstWhere('id', $machine->id)?->setAttribute('machine_type', $report->machine_type);
+            $known = Checklists::guessPower($report->machine_type, $machine->model, $machine->boom_type);
+            $guess[$machine->id] = $known === null ? '' : $this->ownPower($report, $machine, null);
+        }
 
         return view('service.report-form', [
             'report' => $report,
@@ -77,7 +84,7 @@ class ServiceReportController extends Controller
             // Own machines: power option from Fleet, else from the model; it is only open to pick when neither gives one (zul 29 Dec).
             'power' => $report->exists ? ($machine ? $this->ownPower($report, $machine, $report->power()) : $report->power()) : null,
             'ownMachine' => $machine,
-            'guess' => $machines->mapWithKeys(fn ($m) => [$m->id => Checklists::guessPower($m->machine_type, $m->model, $m->boom_type)])->filter()->all(),
+            'guess' => $guess,
             'team' => Staff::serviceTeam($report->helpers ?? []),
             'jobs' => $this->currentJobs(),
             'type' => $report->exists ? $report->machine_type : ($machine->machine_type ?? null),
@@ -130,22 +137,87 @@ class ServiceReportController extends Controller
         }
         abort_if($report->combined_pm_id, 403); // follows its PM (PmPdi)
         $data = $this->validated($request, $report);
-        DB::transaction(fn () => $this->fill($report, $data, $request, $report->machine));
+        $was = $report->report_no;
+        $files = $report->photos()->exists() || GoogleDrive::idFrom($report->pdf_url);
+        $oldFolder = $files && GoogleDrive::connected() && $this->machineChanges($report, $data) ? rescue(fn () => [$report->driveFolder(), $report->driveParent()]) : null;
+        $changed = DB::transaction(function () use ($report, $data, $request) {
+            $changed = $this->changeMachine($report, $data);
+            $this->fill($report, $data, $request, $report->machine);
+
+            return $changed;
+        });
+        if ($changed) {
+            if ($oldFolder) {
+                // The photos open from anywhere on Drive, so a problem here is only logged.
+                rescue(fn () => GoogleDrive::moveTo($oldFolder[0], $report->report_no, $oldFolder[1], $report->driveParent()));
+            }
+            if ($was !== $report->report_no) {
+                $request->session()->now('renumbered', $was.' is now '.$report->report_no.', because the machine type changed.');
+            }
+        }
 
         return $this->after($request, $report);
+    }
+
+    /** [client's machine?, machine id, type] the form asks for; a form without these fields leaves them as saved. */
+    private function machineAsked(InspectionReport $report, array $data): array
+    {
+        if (! empty($data['client_machine'])) {
+            return [true, null, $data['client_type']];
+        }
+        if (empty($data['machine_id']) || (int) $data['machine_id'] === $report->machine_id) {
+            return [$report->client_machine, $report->machine_id, $report->machine_type];
+        }
+        $type = Machine::find($data['machine_id'])?->machine_type;
+
+        return [false, (int) $data['machine_id'], Checklists::supports($type) ? $type : 'other'];
+    }
+
+    private function machineChanges(InspectionReport $report, array $data): bool
+    {
+        return $this->machineAsked($report, $data) !== [(bool) $report->client_machine, $report->machine_id, $report->machine_type];
+    }
+
+    /**
+     * A draft put on the wrong machine, or wrongly on / off "Client's machine", is corrected here (zul 29 Dec, update-142).
+     * It then counts as a new report for the machine. Another machine type also means another number (PM-B / PM-S / PM-AWP)
+     * and another list of photos: the ones already added become additional photos, named after what they showed.
+     */
+    private function changeMachine(InspectionReport $report, array $data): bool
+    {
+        if (! $this->machineChanges($report, $data)) {
+            return false;
+        }
+        [$client, $machineId, $type] = $this->machineAsked($report, $data);
+        $old = $report->machine;
+        PmPdi::deleted($report); // a PDI made from it was for the other machine; completing makes the right one
+        $set = ['client_machine' => $client, 'machine_id' => $machineId, 'machine_type' => $type, 'power_type' => null, 'boom_type' => null,
+            'completed_at' => null, 'pdf_file' => null, 'pdf_url' => null];
+        if ($type !== $report->machine_type) {
+            $set['report_no'] = InspectionReport::nextNumber($type);
+            foreach ($report->photos()->where('slot', '!=', 'additional')->get() as $p) {
+                [$group, $label] = Checklists::PHOTOS[$report->machine_type][$p->slot] ?? ['', 'Photo'];
+                $p->update(['slot' => 'additional', 'title' => $p->title ?: trim($group === 'Others' ? $label : $group.' - '.$label, ' -')]);
+            }
+        }
+        $report->update($set);
+        $report->load('machine');
+        $old?->syncHourmeter();
+
+        return true;
     }
 
     /** Draft saved -> back to the form; Complete -> checks everything is filled, makes the PDF. */
     private function after(Request $request, InspectionReport $report)
     {
         if ($request->input('action') !== 'complete') {
-            return redirect()->route('service.reports.edit', $report)->with('status', $report->report_no.' saved as a draft. You can come back to it any time.')
+            return redirect()->route('service.reports.edit', $report)->with('status', trim(session('renumbered').' '.$report->report_no.' saved as a draft. You can come back to it any time.'))
                 ->with('to_photos', $request->input('action') === 'photos');
         }
         $missing = $this->missing($report->fresh());
         if ($missing) {
             return redirect()->route('service.reports.edit', $report)
-                ->with('error', 'Saved as a draft. To complete it, fill in: '.implode('; ', $missing).'.');
+                ->with('error', trim(session('renumbered').' Saved as a draft. To complete it, fill in: '.implode('; ', $missing).'.'));
         }
         // Reports from before update-77 (Glide, or completed earlier and reopened) are not added to timesheets afterwards.
         $first = $report->glide_row_id === null && $report->completed_at === null;
@@ -160,7 +232,7 @@ class ServiceReportController extends Controller
             $report->report_no.collect([$report->customer, $report->site_location])->filter()->map(fn ($v) => ' · '.$v)->implode('').($pdi ? ' · PDI '.$pdi->report_no.' made with it' : ''),
             route('service.reports.show', $report), $request->user(), 'report-'.$report->id);
 
-        return redirect()->route('service.reports.show', $report)->with('completed', $report->report_no)->with('completed_pdi', $pdi?->only('id', 'report_no'))->with('completed_note', $pdiNote)->with('status', $sheets ?: null)->with('error', $note);
+        return redirect()->route('service.reports.show', $report)->with('completed', $report->report_no)->with('completed_pdi', $pdi?->only('id', 'report_no'))->with('completed_note', $pdiNote)->with('status', trim(session('renumbered').' '.$sheets) ?: null)->with('error', $note);
     }
 
     private function validated(Request $request, ?InspectionReport $report): array
@@ -198,10 +270,13 @@ class ServiceReportController extends Controller
             'inspected_signature' => ['nullable', 'string', 'max:400000'],
             'checked_signature' => ['nullable', 'string', 'max:400000'],
         ];
-        $client = $report ? $report->client_machine : $request->boolean('client_machine');
-        if (! $report) {
+        // A saved draft can be corrected too (update-142); a page opened before that sends neither field, and keeps the machine.
+        $asked = ! $report || $request->hasAny(['client_machine', 'machine_id']);
+        $client = $asked ? $request->boolean('client_machine') : $report->client_machine;
+        if ($asked) {
+            $same = $report?->machine_id && $request->integer('machine_id') === $report->machine_id; // may be cross rent or deleted by now
             $rules['client_machine'] = ['nullable', 'boolean'];
-            $rules['machine_id'] = $client ? ['nullable'] : ['required', 'integer', Machine::existsRule()->where('ownership', 'own_fleet')];
+            $rules['machine_id'] = $client ? ['nullable'] : ['required', 'integer', ...($same ? [] : [Machine::existsRule()->where('ownership', 'own_fleet')])];
             $rules['client_type'] = $client ? ['required', Rule::in(array_keys(Checklists::POWER))] : ['nullable'];
         }
         if ($client) {
@@ -212,7 +287,7 @@ class ServiceReportController extends Controller
         $data = $request->validate($rules, ['machine_id.required' => 'Choose the machine, or tick Client\'s machine.', 'machine_id.exists' => 'Choose one of our own fleet machines. Cross rent machines have no PM reports.',
             'client_model.required' => 'Type the client\'s machine model.', 'client_serial_no.required' => 'Type the machine serial no.',
             'client_type.required' => 'Pick the machine type.', 'power_type.required' => 'Pick the power option.']);
-        $type = $report ? $report->machine_type : ($client ? $data['client_type'] : Machine::find($data['machine_id'])?->machine_type);
+        $type = $report ? $this->machineAsked($report, $data)[2] : ($client ? $data['client_type'] : Machine::find($data['machine_id'])?->machine_type);
         if (filled($data['power_type'] ?? null) && ! Checklists::power($type, $data['power_type'])) {
             throw \Illuminate\Validation\ValidationException::withMessages(['power_type' => 'That power option is not used on this machine type.']);
         }
@@ -235,7 +310,7 @@ class ServiceReportController extends Controller
             $data['power_type'] = $this->ownPower($report, $machine, $data['power_type'] ?? null);
         }
         $report->update([
-            'kind' => $data['kind'], 'report_date' => $data['report_date'], 'hourmeter' => $data['hourmeter'] ?? null,
+            'kind' => $data['kind'], 'report_date' => $data['report_date'], 'hourmeter' => $report->hasHourmeter() ? ($data['hourmeter'] ?? null) : null,
             'job_id' => $machine ? $this->jobFor($machine->id, $data['report_date']) : null,
             'inspection_type' => $data['inspection_type'] ?? null, 'customer' => $report->client_machine ? ($data['customer'] ?? null) : $report->ownCustomer($machine), 'site_location' => $data['site_location'] ?? null,
             'power_type' => $data['power_type'] ?? null,
@@ -311,7 +386,7 @@ class ServiceReportController extends Controller
         if ($report->kind === 'pm' && blank($report->inspection_type)) {
             $m[] = 'PM interval';
         }
-        if ($report->hourmeter === null) {
+        if ($report->hasHourmeter() && $report->hourmeter === null) {
             $m[] = 'hourmeter';
         }
         if (! $report->power()) {

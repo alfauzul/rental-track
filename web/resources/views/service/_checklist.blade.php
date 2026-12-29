@@ -9,9 +9,7 @@
   $maxBatt = Checklists::MAX_BATTERIES[$type];
   // The form holds one copy per machine type and power option, all with the same field names. Only the copy in use may
   // be ticked: the browser keeps one tick per name, so a tick in a hidden copy would clear the visible one.
-  // A new report has no copy in use yet, except when it comes back with an error.
-  $formType = $client ? old('client_type') : $machines->firstWhere('id', (int) old('machine_id'))?->machine_type;
-  $tick = $editing ? ! $off : $type === $formType && $power === old('power_type');
+  $tick = ! $off;
 @endphp
 <fieldset class="checklist" data-type="{{ $type }}" @disabled($off ?? false)>
   @foreach ($sections as $section => $items)
@@ -74,8 +72,8 @@
 @once
   <script>
     // Another power option of the same machine type: take over the answers for the items both lists have.
-    document.addEventListener('change', (e) => {
-      if (e.target.name !== 'power_type') return;
+    // Called on a change of machine too.
+    function carryAnswers() {
       const to = document.querySelector('.cl-wrap:not([hidden])');
       if (!to) return;
       const radios = [...to.querySelectorAll('input[type=radio]')];
@@ -85,6 +83,7 @@
         if (same) { same.checked = true; last = same; }
       });
       last?.dispatchEvent(new Event('change', { bubbles: true })); // counts
-    });
+    }
+    document.addEventListener('change', (e) => { if (e.target.name === 'power_type' || e.target.name === 'client_type') carryAnswers(); });
   </script>
 @endonce
