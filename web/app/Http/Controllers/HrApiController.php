@@ -489,7 +489,7 @@ class HrApiController extends Controller
         $late = fn (string $from, string $to) => (int) Hr::value('SELECT COUNT(*) FROM hr_timesheets WHERE user_id=? AND late_on BETWEEN ? AND ?', [$this->uid, $from, $to]);
 
         return ['start' => $mon, 'end' => $end, 'days' => $days, 'needed' => $needed, 'opts' => Hr::options(),
-            'units' => DB::table('machines')->where('hidden', false)->whereNull('deleted_at')->orderBy('unit_id')->pluck('unit_id')->unique()->values()->all(),
+            'units' => DB::table('machines')->where('hidden', false)->where('ownership', 'own_fleet')->whereNull('deleted_at')->orderBy('unit_id')->pluck('unit_id')->unique()->values()->all(),
             'late' => ['month' => $late(date('Y-m-01'), date('Y-m-t')), 'year' => $late(date('Y-01-01'), date('Y-12-31'))]];
     }
 
