@@ -285,10 +285,10 @@
 .hr .awayrow { display: flex; gap: 26px; flex-wrap: wrap; }
 .hr .away { display: grid; justify-items: center; gap: 3px; text-align: center; min-width: 90px; }
 .hr .atype { text-transform: uppercase; font-size: 10.5px; font-weight: 650; letter-spacing: .04em; color: var(--brand-ink); margin-top: 6px; }
-.hr .ok-dot { font-size: 13px; color: var(--muted); }
-.hr .ok-dot::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #34c27a; margin-right: 6px; }
-.hr .ok-dot.wait { color: var(--wt); font-weight: 600; }
-.hr .ok-dot.wait::before { background: var(--wt); }
+/* Who's away: green circle = approved, orange = pending approval (update-157). */
+.hr .away .ring { display: block; padding: 3px; border: 3px solid #22a861; border-radius: 50%; line-height: 0; }
+.hr .away .ring.wait { border-color: #f08c00; }
+.hr .away .ring .pav { line-height: 1; }
 @media (max-width:820px) {
   .hr .sumtop { grid-template-columns: 1fr; gap: 18px; }
 }

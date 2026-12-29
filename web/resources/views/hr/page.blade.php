@@ -2,7 +2,7 @@
 @extends('layouts.app', ['title' => $title])
 
 @push('head')
-  <link rel="stylesheet" href="{{ asset('css/hr.css') }}?v=156">
+  <link rel="stylesheet" href="{{ asset('css/hr.css') }}?v=157">
 @endpush
 
 @section('content')
@@ -19,5 +19,5 @@
         'ap' => route('hr.approvals'), 'adm' => route('hr.admin')] + (\App\Support\Access::opens(auth()->user(), 'clock-file') ? ['clk' => route('clock-file')] : [])) }}" @if ($access) data-access="{{ json_encode($access) }}" @endif><p class="empty">Loading…</p></div>
     <div class="hr hr-toast" id="toast" role="status" aria-live="polite"></div>
   </div>
-  <script src="{{ asset('js/hr.js') }}?v=156" defer></script>
+  <script src="{{ asset('js/hr.js') }}?v=157" defer></script>
 @endsection
