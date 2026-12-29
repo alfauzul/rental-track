@@ -106,7 +106,7 @@ CREATE TABLE machines (
   model            VARCHAR(255),                      -- e.g. Z-45/25J DC
   serial_no        VARCHAR(255),
   machine_type     ENUM('boom_lift','scissor_lift','awp','other') NOT NULL DEFAULT 'other',
-  boom_type        VARCHAR(255),                      -- IC / DC
+  boom_type        VARCHAR(255),                      -- Power option: DC / RT, or DC / AC for AWP (update-137; was IC / DC)
   category         VARCHAR(60),                       -- e.g. ScissorElectric19: picked from the list or typed new in Fleet (update-67)
   ownership        ENUM('own_fleet','cross_rent') NOT NULL DEFAULT 'own_fleet',
   depot_id         BIGINT UNSIGNED,

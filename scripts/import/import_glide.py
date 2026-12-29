@@ -498,7 +498,7 @@ class Importer:
                     report_no=no, machine_id=self.machine_id(None, r.get("Equipment ID")), machine_type=mtype,
                     kind=report_kind(r.get("Job Type")), inspection_type=s(r.get("Inspection Type")), report_date=when,
                     hourmeter=num(r.get("Hour Meter")), customer=s(r.get("Customer")), site_location=s(r.get("Site Location")),
-                    boom_type=s(r.get("Boom Type")), category=s(r.get("Category")), mob_demob=s(r.get("Mob/Demob")),
+                    boom_type={"IC": "RT"}.get(s(r.get("Boom Type")), s(r.get("Boom Type"))), category=s(r.get("Category")), mob_demob=s(r.get("Mob/Demob")),
                     general_checks=json.dumps(g, ensure_ascii=False) if g else None, remarks=s(r.get("Remarks")),
                     inspected_by_email=s(r.get("Inspected By: (email)")), inspected_by_name=s(r.get("User's Name")),
                     inspected_signature_url=s(r.get("Inspected By : (sign)")), checked_by_name=s(r.get("Checked By: (name)")),

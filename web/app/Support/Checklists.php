@@ -288,16 +288,17 @@ class Checklists
         return in_array($power, self::POWER[$type] ?? [], true) ? $power : null;
     }
 
-    /** Best guess of an own machine's power option from its boom type or model (the form lets the inspector change it). */
+    /** Best guess of an own machine's power option from the one set in Fleet (boom_type), else its model (the form lets the inspector change it). */
     public static function guessPower(?string $type, ?string $model, ?string $boomType = null): ?string
     {
         $m = strtoupper((string) $model);
         $b = strtoupper(trim((string) $boomType));
+        if ($set = self::power($type, $b === 'IC' ? 'RT' : $b)) {
+            return $set;
+        }
 
         return match ($type) {
             'boom_lift' => match (true) {
-                $b === 'DC' => 'DC',
-                $b === 'IC' || $b === 'RT' => 'RT',
                 $m === '' => null,
                 (bool) preg_match('/\bDC\b|E-?DRIVE|\bE\d{3}|\d+EJ\b|\/\d+N\b/', $m) => 'DC', // Z-45/25J DC, E450AJ, AB16EJ, Z-30/20N
                 default => 'RT',

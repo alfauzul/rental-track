@@ -206,7 +206,7 @@ class ExcelExport
                     FROM back_charges b WHERE b.deleted_at IS NULL ORDER BY b.id DESC',
             ],
             'Fleet and contacts' => [
-                'Machines' => 'SELECT m.unit_id AS `Machine`, m.model AS `Model`, m.serial_no AS `Serial no.`, m.machine_type AS `~Type`, m.boom_type AS `Boom type`, m.category AS `Category`, m.ownership AS `~Ownership`,
+                'Machines' => 'SELECT m.unit_id AS `Machine`, m.model AS `Model`, m.serial_no AS `Serial no.`, m.machine_type AS `~Type`, m.boom_type AS `Power option`, m.category AS `Category`, m.ownership AS `~Ownership`,
                     m.hidden AS `!Hidden`, m.deleted_at AS `Deleted`, m.in_fleet AS `!In fleet`, d.name AS `Depot`, m.engine_model AS `Engine`, m.manufacture_year AS `Year made`, m.own_date AS `Owned since`, m.current_hourmeter AS `Hourmeter`,
                     m.pma_no AS `PMA no.`, m.pma_expiry AS `PMA expiry`, m.pma_renewal_status AS `PMA renewal`, m.mmhe_epass_expiry AS `MMHE e-Pass expiry`,
                     s.last_pm_report AS `Last PM report`, s.last_pm_date AS `Last PM`, s.next_pm_due AS `Next PM due`, s.hours_since_pm AS `Hours since PM`,

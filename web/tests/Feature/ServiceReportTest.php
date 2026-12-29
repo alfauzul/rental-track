@@ -455,7 +455,7 @@ class ServiceReportTest extends TestCase
         $this->actingAs($svc)->post('/service/reports', ['kind' => 'receiving', 'client_machine' => '1', 'client_model' => 'Z-45/25J', 'client_serial_no' => 'Z1',
             'client_type' => 'boom_lift', 'power_type' => 'RT', 'report_date' => now()->format('Y-m-d\TH:i'), 'inspected_by_name' => 'Zaw', 'action' => 'draft']);
         $d = InspectionReport::latest('id')->first();
-        $this->assertSame('IC', $d->boom_type);
+        $this->assertSame('RT', $d->boom_type);
         $this->actingAs($svc)->get("/service/reports/{$d->id}/edit")->assertOk()->assertSee("Client's machine")->assertSee('value="Z1"', false);
         $this->actingAs($svc)->post("/service/reports/{$d->id}/photos", ['slot' => 'A1', 'photo' => UploadedFile::fake()->image('t.jpg', 50, 40)], ['Accept' => 'application/json'])->assertOk();
         Cache::forget('drive_access_token');

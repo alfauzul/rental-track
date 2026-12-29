@@ -179,6 +179,12 @@ class FleetController extends Controller
         return redirect()->route('fleet.show', $machine)->with('status', $machine->unit_id.' is back in the fleet.');
     }
 
+    /** Power options to pick from on the machine form, the same as on the service reports. */
+    public static function powers(?string $type): array
+    {
+        return ['awp' => ['DC', 'AC']][$type] ?? ['DC', 'RT'];
+    }
+
     private function validated(Request $request, ?Machine $machine): array
     {
         $deletedId = Machine::onlyTrashed()->where('unit_id', trim((string) $request->input('unit_id')))->exists();
@@ -189,7 +195,7 @@ class FleetController extends Controller
             'model' => ['nullable', 'string', 'max:255'],
             'serial_no' => ['nullable', 'string', 'max:255'],
             'machine_type' => ['required', Rule::in(array_keys(self::TYPES))],
-            'boom_type' => ['nullable', 'string', 'max:255'],
+            'boom_type' => ['nullable', Rule::in(self::powers($request->input('machine_type')))],
             'ownership' => ['required', Rule::in(array_keys(self::OWNERSHIP))],
             'depot_id' => ['nullable', 'integer', Rule::exists('depots', 'id')],
             'engine_model' => ['nullable', 'string', 'max:255'],
@@ -209,7 +215,7 @@ class FleetController extends Controller
             ...collect(self::DOCS)->keys()->mapWithKeys(fn ($f) => [$f.'_file' => ['nullable', 'file', 'max:51200',
                 'mimes:pdf,jpg,jpeg,png,doc,docx,xls,xlsx']])->all(),
             'active' => ['required', 'boolean'],
-        ], ['unit_id.unique' => $deletedId ? 'A deleted machine has this ID. Restore it from Fleet > Deleted.' : 'Another machine already has this ID.', 'mmhe_epass_expiry.required_if_accepted' => 'Pick the MMHE e-Pass expiry date.',
+        ], ['boom_type.in' => 'Pick a power option that fits this machine type.', 'unit_id.unique' => $deletedId ? 'A deleted machine has this ID. Restore it from Fleet > Deleted.' : 'Another machine already has this ID.', 'mmhe_epass_expiry.required_if_accepted' => 'Pick the MMHE e-Pass expiry date.',
             'category_new.required' => 'Type a name for the new category, or pick one from the list.', 'category_new.not_in' => 'Pick another name for the category.', '*.url' => 'This must be a web link (https://...).',
             '*_file.max' => 'The file is too big (50 MB at most).', '*_file.mimes' => 'Upload a PDF, picture, Word or Excel file.']);
         foreach (array_keys(self::DOCS) as $f) {

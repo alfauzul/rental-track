@@ -30,7 +30,24 @@
             });
           </script>
         </div>
-        <label class="field">Boom type<input name="boom_type" value="{{ $v('boom_type') }}" placeholder="IC / DC"></label>
+        {{-- DC / RT, or DC / AC for an AWP, as on the service reports (zul 29 Dec). Kept in machines.boom_type. --}}
+        @php $powers = FleetController::powers($v('machine_type')); @endphp
+        <div class="field">Power option
+          <style>#power { align-self: flex-start; } #power label { height: 44px; } #power label[hidden] { display: none; }</style>
+          <div class="owner-toggle" id="power" role="radiogroup" aria-label="Power option">
+            @foreach (['DC', 'RT', 'AC'] as $p)<label data-power="{{ $p }}" @if (! in_array($p, $powers, true)) hidden @endif><input type="radio" name="boom_type" value="{{ $p }}" @checked($v('boom_type') === $p)><span title="{{ \App\Support\Checklists::POWER_LABELS[$p] }}">{{ $p }}</span></label>@endforeach
+          </div>
+          @if ($err('boom_type'))<small class="err">{{ $err('boom_type') }}</small>@endif
+          <script>
+            document.querySelector('select[name="machine_type"]').addEventListener('change', (e) => {
+              const allowed = @json(collect(FleetController::TYPES)->map(fn ($l, $t) => FleetController::powers($t)))[e.target.value];
+              document.querySelectorAll('#power label').forEach((l) => {
+                l.hidden = !allowed.includes(l.dataset.power);
+                if (l.hidden) l.querySelector('input').checked = false;
+              });
+            });
+          </script>
+        </div>
         <label class="field">Engine model<input name="engine_model" value="{{ $v('engine_model') }}"></label>
         <label class="field">Year made<input type="number" name="manufacture_year" value="{{ $v('manufacture_year') }}" min="1980" max="{{ date('Y') + 1 }}">@if ($err('manufacture_year'))<small class="err">{{ $err('manufacture_year') }}</small>@endif</label>
         <label class="field">Ownership<select name="ownership" id="ownership">@foreach (FleetController::OWNERSHIP as $k => $l)<option value="{{ $k }}" @selected($v('ownership') === $k)>{{ $l }}</option>@endforeach</select></label>

@@ -53,7 +53,7 @@
 <table style="margin-bottom:6pt"><tr>
   <td style="width:50%">
     @if ($boom && ! $r->power_type)
-      <table class="box" style="width:85%"><tr><td style="padding:3pt 6pt">BOOM TYPE &nbsp;:&nbsp; {!! $box($r->boom_type === 'IC') !!} IC &nbsp;&nbsp;&nbsp;&nbsp; {!! $box($r->boom_type === 'DC') !!} DC</td></tr></table>
+      <table class="box" style="width:85%"><tr><td style="padding:3pt 6pt">BOOM TYPE &nbsp;:&nbsp; {!! $box($r->power() === 'DC') !!} DC &nbsp;&nbsp;&nbsp;&nbsp; {!! $box($r->power() === 'RT') !!} RT</td></tr></table>
     @elseif (isset(Checklists::POWER[$type]) && ! ($glide && ! $power))
       {{-- update-46: power option for every type (boom / scissor: DC or RT, AWP: AC or DC). --}}
       <table class="box" style="width:85%"><tr><td style="padding:3pt 6pt">{{ $boom ? 'BOOM TYPE' : 'POWER' }} &nbsp;:&nbsp; @foreach (Checklists::POWER[$type] as $p){!! $box($power === $p) !!} {{ $p }} &nbsp;&nbsp;&nbsp;&nbsp; @endforeach</td></tr></table>

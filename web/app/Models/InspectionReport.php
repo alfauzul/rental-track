@@ -47,12 +47,12 @@ class InspectionReport extends Model
             'hourmeter' => 'float', 'general_checks' => 'array', 'client_machine' => 'boolean'];
     }
 
-    /** DC / RT / AC (update-46); older boom reports only have the boom type (IC = RT). null = not known: every item shows. */
+    /** DC / RT / AC (update-46); older boom reports only have the boom type (DC / RT; IC until update-137). null = not known: every item shows. */
     public function power(): ?string
     {
         $p = \App\Support\Checklists::power($this->machine_type, $this->power_type);
         if ($p === null && $this->machine_type === 'boom_lift') {
-            $p = ['IC' => 'RT', 'DC' => 'DC'][strtoupper((string) $this->boom_type)] ?? null;
+            $p = ['RT' => 'RT', 'IC' => 'RT', 'DC' => 'DC'][strtoupper((string) $this->boom_type)] ?? null;
         }
 
         return $p;

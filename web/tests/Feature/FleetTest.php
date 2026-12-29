@@ -24,6 +24,29 @@ class FleetTest extends TestCase
         return Staff::forceCreate(['name' => 'T '.$role, 'email' => $role.uniqid().'@equip-inc.com', 'role' => $role, 'active' => true, 'must_change_password' => false]);
     }
 
+    public function test_power_option_is_picked_and_used_on_service_reports(): void
+    {
+        $admin = $this->person('admin');
+        $form = fn ($type, $power) => ['unit_id' => 'FP-'.$type, 'model' => 'GS-1930', 'machine_type' => $type, 'boom_type' => $power, 'ownership' => 'own_fleet', 'active' => '1'];
+        $this->actingAs($admin)->get('/fleet/new')->assertOk()->assertSee('Power option')->assertDontSee('Boom type');
+
+        $this->post('/fleet', $form('scissor_lift', 'IC'))->assertSessionHasErrors('boom_type');
+        $this->post('/fleet', $form('awp', 'RT'))->assertSessionHasErrors('boom_type');
+        $this->post('/fleet', $form('awp', 'AC'))->assertSessionHasNoErrors();
+        $this->post('/fleet', $form('scissor_lift', 'RT'))->assertSessionHasNoErrors();
+        $m = Machine::where('unit_id', 'FP-scissor_lift')->firstOrFail();
+        $this->assertSame('RT', $m->boom_type);
+        $this->get("/fleet/{$m->id}/edit")->assertOk()->assertSee('value="RT" checked', false);
+        $this->get("/fleet/{$m->id}")->assertOk()->assertSee('Power option');
+
+        // The one set in Fleet wins over the guess from the model; an old boom report with IC still counts as RT.
+        $this->assertSame('RT', \App\Support\Checklists::guessPower('scissor_lift', 'GS-1930', 'RT'));
+        $this->assertSame('DC', \App\Support\Checklists::guessPower('scissor_lift', 'GS-1930'));
+        foreach (['IC', 'RT'] as $old) {
+            $this->assertSame('RT', (new InspectionReport(['machine_type' => 'boom_lift', 'boom_type' => $old]))->power());
+        }
+    }
+
     public function test_fleet_list_details_add_and_edit(): void
     {
         $admin = $this->person('admin');
@@ -78,7 +101,7 @@ class FleetTest extends TestCase
             $pm = $report('pm', $type, $day(30), 210.5);
             $text = $page();
             $this->assertStringContainsString("Last PM {$date(30)} · {$last} · 210.5 hrs ({$pm->report_no})", $text);
-            $this->assertStringContainsString('Next PM due '.$day(30)->addMonths(3)->format('j M Y')." · {$next} Latest", $text);
+            $this->assertStringContainsString('Next PM due '.$day(30)->addMonthsNoOverflow(3)->format('j M Y')." · {$next} Latest", $text);
             $this->assertStringContainsString("Latest hourmeter 210.5 hrs (last recorded on {$date(30)})", $text);
             $pm->update(['deleted_at' => now()]);
         }

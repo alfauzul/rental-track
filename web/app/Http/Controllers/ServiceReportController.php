@@ -220,8 +220,8 @@ class ServiceReportController extends Controller
             'job_id' => $machine ? $this->jobFor($machine->id, $data['report_date']) : null,
             'inspection_type' => $data['inspection_type'] ?? null, 'customer' => $report->client_machine ? ($data['customer'] ?? null) : $report->ownCustomer($machine), 'site_location' => $data['site_location'] ?? null,
             'power_type' => $data['power_type'] ?? null,
-            // The PDF's boom type box (IC / DC) follows the power option.
-            'boom_type' => $report->machine_type === 'boom_lift' ? (['RT' => 'IC', 'DC' => 'DC'][$data['power_type'] ?? ''] ?? $machine?->boom_type) : null,
+            // The PDF's boom type box (DC / RT) follows the power option.
+            'boom_type' => $report->machine_type === 'boom_lift' ? (($data['power_type'] ?? null) ?: $machine?->boom_type) : null,
             'client_model' => $report->client_machine ? ($data['client_model'] ?? $report->client_model) : null,
             'client_serial_no' => $report->client_machine ? ($data['client_serial_no'] ?? $report->client_serial_no) : null,
             'mob_demob' => $report->hasMoveField() ? ($data['mob_demob'] ?? null) : $report->mob_demob, 'category' => $data['category'] ?? null, 'general_checks' => $checks ?: null,

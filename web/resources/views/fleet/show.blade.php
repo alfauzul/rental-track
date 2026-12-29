@@ -67,7 +67,8 @@
           <dt>Unit</dt><dd>{{ $machine->unit_id }}</dd>
           <dt>Model</dt><dd>{{ $machine->model ?? '–' }}</dd>
           <dt>Serial no.</dt><dd>{{ $machine->serial_no ?? '–' }}</dd>
-          <dt>Type</dt><dd>{{ FleetController::TYPES[$machine->machine_type] ?? '–' }}@if ($machine->boom_type) · {{ $machine->boom_type }}@endif</dd>
+          <dt>Type</dt><dd>{{ FleetController::TYPES[$machine->machine_type] ?? '–' }}</dd>
+          <dt>Power option</dt><dd>{{ $machine->boom_type ?: '–' }}</dd>
           <dt>Category</dt><dd>{{ $machine->category ?? '–' }}</dd>
           <dt>Engine</dt><dd>{{ $machine->engine_model ?? '–' }}</dd>
           <dt>Year made</dt><dd>{{ $machine->manufacture_year ?? '–' }}</dd>
