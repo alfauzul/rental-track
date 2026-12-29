@@ -124,6 +124,8 @@
             <div>
               <small>Transporter</small>
               <span>{{ $m->transporterText() ?? 'Not added yet' }}</span>
+              @if ($m->kind === 'mob' && $m->from_location)<span>Collected from {{ $m->from_location }}</span>
+              @elseif ($m->kind === 'demob' && $m->status === 'planned' && $m->to_location)<span>Deliver to {{ $m->to_location }}</span>@endif
             </div>
             @can('module', ['move', 'edit'])<a class="btn ghost small" href="{{ route('moves.transport', $m) }}">{{ $m->hasTransporter() ? 'Edit' : '+ Transporter' }}</a>@endcan
           </div>

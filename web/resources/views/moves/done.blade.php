@@ -13,7 +13,7 @@
         <label class="field">Hourmeter (h)<input type="number" name="hourmeter" step="0.1" min="0" inputmode="decimal" value="{{ old('hourmeter') }}" required></label>
         @if ($depots)
           <label class="field">Machine goes to
-            <select name="depot" required><option value="">Choose the depot</option>@foreach ($depots as $id => $name)<option value="{{ $id }}" @selected(old('depot') === (string) $id)>{{ $name }}</option>@endforeach</select>
+            <select name="depot" required><option value="">Choose the depot</option>@foreach ($depots as $id => $name)<option value="{{ $id }}" @selected((string) old('depot', $planned) === (string) $id)>{{ $name }}</option>@endforeach</select>
           </label>
         @endif
       </div>

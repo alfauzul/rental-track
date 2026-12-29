@@ -6,6 +6,7 @@ use App\Models\Machine;
 use App\Models\Movement;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 /**
  * Our depots, and where each of our own machines is (zul 28 Dec, update-116). Cross rent machines have no depot. Marking a DEMOB done says which depot the machine
@@ -48,6 +49,37 @@ class Depots
     public static function asked(Movement $move): bool
     {
         return $move->kind === 'demob' && $move->machine?->ownership === 'own_fleet';
+    }
+
+    /** Where a MOB starts and a DEMOB ends, next to the site at the other end (update-145). Null for a location transfer. */
+    public static function column(Movement $move): ?string
+    {
+        return ['mob' => 'from_location', 'demob' => 'to_location'][$move->kind] ?? null;
+    }
+
+    /** The depot in our list a saved place stands for, or null. Glide wrote some as "Area > Depot". */
+    public static function idOf(?string $place): ?int
+    {
+        $name = mb_strtolower(trim(Str::afterLast((string) $place, ' > ')));
+
+        return self::names()->map(fn ($n) => mb_strtolower($n))->search($name) ?: null;
+    }
+
+    /**
+     * What "Collected from" / "Deliver to" starts with: the saved place, else for a planned MOB of our own machine the
+     * depot it stands in now. Nothing while it is still out on site, as it is not in its last depot then.
+     */
+    public static function place(Movement $move): ?string
+    {
+        $saved = $move->{self::column($move)};
+        $machine = $move->machine;
+        if ($saved || $move->kind !== 'mob' || $move->status !== 'planned' || $machine?->ownership !== 'own_fleet' || ! $machine->depot_id) {
+            return $saved;
+        }
+        $last = Movement::live()->where('machine_id', $machine->id)->where('status', 'done')->whereIn('kind', ['mob', 'demob'])
+            ->orderByRaw('COALESCE(done_at, planned_date) DESC, id DESC')->value('kind');
+
+        return $last === 'mob' ? null : self::names()->get($machine->depot_id);
     }
 
     /** Puts the machine of a DEMOB just marked done in that depot, unless a later DEMOB already says where it is. */

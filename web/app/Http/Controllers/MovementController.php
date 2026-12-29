@@ -12,6 +12,7 @@ use App\Support\Depots;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 /** MOB and DEMOB: what is going out or coming back, and marking it done with the hourmeter. */
 class MovementController extends Controller
@@ -47,7 +48,7 @@ class MovementController extends Controller
         abort_if($movement->deleted_at, 404);
         $movement->load('job.client', 'machine', 'driver', 'vehicle');
 
-        return view('moves.done', ['m' => $movement, 'depots' => Depots::asked($movement) ? Depots::names() : null]);
+        return view('moves.done', ['m' => $movement, 'depots' => Depots::asked($movement) ? Depots::names() : null, 'planned' => Depots::idOf($movement->to_location)]);
     }
 
     /** Marking done asks when it happened, the hourmeter and, for a DEMOB of our own machine, the depot the machine goes to; the transporter has its own page. */
@@ -100,6 +101,9 @@ class MovementController extends Controller
 
         return view('moves.transport', [
             'm' => $movement,
+            // Our own machines: pick a depot. Cross rent machines have no depot: type the place.
+            'depots' => $movement->machine?->ownership === 'own_fleet' ? Depots::names() : null,
+            'place' => Depots::column($movement) ? Depots::place($movement) : null,
             'drivers' => Driver::whereNull('deleted_at')->orderBy('name')->get(),
             'vehicles' => Vehicle::whereNull('deleted_at')->orderBy('plate_no')->get(),
         ]);
@@ -108,6 +112,8 @@ class MovementController extends Controller
     /**
      * Save the transporter: who moves it (us or the client), and for a delivery the driver and
      * vehicle. Each is picked from the Driver / Vehicle lists, or typed in when it isn't there.
+     * Also where a MOB is collected from, or a DEMOB is delivered to (update-145). On a DEMOB already
+     * done, another depot moves the machine there, as Mark done does.
      */
     public function transportUpdate(Request $request, Movement $movement)
     {
@@ -116,7 +122,18 @@ class MovementController extends Controller
             'transport' => ['required', Rule::in(array_keys(RentalJob::TRANSPORT))],
             'driver' => ['nullable', 'string', 'max:255'],
             'vehicle' => ['nullable', 'string', 'max:255'],
+            'place' => ['nullable', 'string', 'max:255'],
         ]);
+        $column = Depots::column($movement);
+        $was = $column ? $movement->{$column} : null;
+        $place = trim((string) ($data['place'] ?? '')) ?: null;
+        $own = $movement->machine?->ownership === 'own_fleet';
+        if ($own && $place && $place !== $was && ! Depots::names()->contains($place)) {
+            throw ValidationException::withMessages(['place' => 'That depot was removed. Pick another one.']);
+        }
+        // A form opened before this update has no such field, and a done DEMOB of ours always has a depot: both keep what is saved.
+        $keep = ! $request->has('place') || (! $place && $movement->status === 'done' && Depots::asked($movement));
+        $places = $column && ! $keep && $place !== $was ? [$column => $place] : [];
         $driver = trim((string) ($data['driver'] ?? ''));
         $vehicle = trim((string) ($data['vehicle'] ?? ''));
         $knownDriver = $driver === '' ? null : Driver::whereNull('deleted_at')->whereRaw('LOWER(TRIM(name)) = ?', [mb_strtolower($driver)])->first();
@@ -129,7 +146,10 @@ class MovementController extends Controller
             'driver_name' => $knownDriver ? null : ($driver ?: null),
             'vehicle_id' => $knownVehicle?->id,
             'vehicle_no' => $knownVehicle ? null : ($vehicle ?: null),
-        ]);
+        ] + $places);
+        if ($places && $movement->status === 'done' && Depots::asked($movement)) {
+            Depots::arrived($movement, Depots::idOf($place));
+        }
 
         $label = Movement::KINDS[$movement->kind] ?? 'Move';
 

@@ -79,14 +79,29 @@ class RentalJob extends Model
         return $this->hasOne(RentalJob::class, 'replaced_job_id')->whereNull('deleted_at');
     }
 
-    /** Link to the site on Google Maps: the saved link, else the coordinates, else a search for the address. */
-    public function mapUrl(): ?string
+    /** The site's exact place on Google Maps: the saved link or the coordinates. Null when neither is known. */
+    public function siteLink(): ?string
     {
         if ($this->site_map_url) {
             return $this->site_map_url;
         }
-        if ($this->site_lat && $this->site_lng) {
-            return 'https://www.google.com/maps/search/?api=1&query='.$this->site_lat.','.$this->site_lng;
+
+        return $this->site_lat && $this->site_lng ? 'https://www.google.com/maps/search/?api=1&query='.$this->site_lat.','.$this->site_lng : null;
+    }
+
+    /** The site in one line for a transport message: name and link; the address stands in when there is no link. */
+    public function siteText(): string
+    {
+        $oneLine = fn (?string $s) => trim(preg_replace('/\s+/u', ' ', (string) $s));
+
+        return implode(', ', array_unique(array_filter([$oneLine($this->site_name), $this->siteLink() ?? $oneLine($this->site_address)])));
+    }
+
+    /** Link to the site on Google Maps: the saved link, else the coordinates, else a search for the address. */
+    public function mapUrl(): ?string
+    {
+        if ($exact = $this->siteLink()) {
+            return $exact;
         }
         $where = trim(($this->site_address ?: $this->site_name) ?? '');
 
