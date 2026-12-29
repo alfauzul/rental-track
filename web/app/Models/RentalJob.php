@@ -26,6 +26,7 @@ class RentalJob extends Model
         return [
             'start_date' => 'date', 'end_date' => 'date', 'mob_date' => 'date', 'demob_date' => 'date',
             'rate' => 'decimal:2', 'transport_charge' => 'decimal:2', 'site_updated_at' => 'datetime', 'mmhe' => 'boolean',
+            'deleted_at' => 'datetime', 'deleted_with' => 'array',
         ];
     }
 
@@ -219,9 +220,10 @@ class RentalJob extends Model
         return 'RM '.number_format((float) $this->rate, 2).' / '.(self::PER[$this->rental_type] ?? $this->rental_type);
     }
 
+    /** A record that was kept when its job was deleted says so wherever it shows the job number (update-149). */
     public function number(): string
     {
-        return 'RJ-'.str_pad((string) $this->id, 5, '0', STR_PAD_LEFT);
+        return 'RJ-'.str_pad((string) $this->id, 5, '0', STR_PAD_LEFT).($this->deleted_at ? ' (deleted)' : '');
     }
 
     /** "5 Jan" this year, "5 Jan 2027" otherwise. */

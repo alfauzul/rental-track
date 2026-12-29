@@ -209,6 +209,7 @@ CREATE TABLE rental_jobs (
   glide_row_id     VARCHAR(64) UNIQUE,
   deleted_at       DATETIME,
   deleted_by       VARCHAR(255),
+  deleted_with     MEDIUMTEXT,              -- JSON: what was deleted together with the job, for Restore (update-149)
   KEY (machine_id, start_date),
   KEY (client_id),
   FOREIGN KEY (machine_id) REFERENCES machines (id),

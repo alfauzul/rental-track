@@ -303,15 +303,15 @@ class RentalAndMovesTest extends TestCase
         $this->actingAs($admin)->put("/rental/{$job->id}", $input);
         $this->assertSame('Someone Else', $job->fresh()->sales_pic);
 
-        // Upcoming: only its sales PIC can delete it; its planned moves go too.
+        // Upcoming: its sales PIC can delete it; its planned moves go too. An admin can delete any job (DeleteRentalJobTest).
         $this->actingAs($this->person('view_only'))->delete("/rental/{$job->id}")->assertForbidden();
-        $this->actingAs($admin)->get("/rental/{$job->id}/edit")->assertDontSee('Delete job');
-        $this->actingAs($admin)->delete("/rental/{$job->id}")->assertSessionHas('error');
+        $this->actingAs($admin)->get("/rental/{$job->id}/edit")->assertSee('Delete job');
+        $this->actingAs($sales)->delete("/rental/{$job->id}")->assertSessionHas('error');
         $job->fresh()->update(['sales_pic' => $sales->name]);
         $this->actingAs($sales)->delete("/rental/{$job->id}")->assertRedirect('/rental?tab=upcoming');
         $this->assertNotNull($job->fresh()->deleted_at);
         $this->assertSame(0, Movement::live()->where('job_id', $job->id)->count());
-        $this->actingAs($sales)->get("/rental/{$job->id}")->assertNotFound();
+        $this->actingAs($sales)->get("/rental/{$job->id}")->assertOk()->assertSee('This job was deleted on')->assertDontSee('Edit job');
 
         // A job on rent can't be deleted.
         $this->actingAs($sales)->post('/rental', $this->jobInput($m, ['start_date' => today()->toDateString(), 'end_date' => today()->addDays(3)->toDateString()]));

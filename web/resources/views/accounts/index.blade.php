@@ -36,7 +36,7 @@
         <a class="btn ghost small" href="{{ route('accounts', array_filter(['jobs' => $keep['jobs']])) }}">Show all</a></p>
     @endif
     @if ($flagCount && ! $flagged && ! $job)
-      <a class="notice flag-banner" href="{{ route('accounts', ['flagged' => 1, 'jobs' => 'all']) }}"><strong>{{ $flagCount }} {{ Str::plural('invoice', $flagCount) }} to check</strong> after a machine swap or an end date change. Click to see {{ $flagCount === 1 ? 'it' : 'them' }} ›</a>
+      <a class="notice flag-banner" href="{{ route('accounts', ['flagged' => 1, 'jobs' => 'all']) }}"><strong>{{ $flagCount }} {{ Str::plural('invoice', $flagCount) }} to check</strong> after a machine swap, an end date change or a deleted rental job. Click to see {{ $flagCount === 1 ? 'it' : 'them' }} ›</a>
     @endif
 
     <div class="acc-card">
@@ -76,7 +76,7 @@
                   <span class="narrow-chips">
                     <span @class(['chip', 'only-narrow', 'orange' => $late || $stage === 'payment_overdue', 'green' => $stage === 'payment_received'])>{{ $l->machine_unit_id }} · {{ $when }}</span>
                     @if ($l->credit_for_id)<a class="chip" href="{{ route('credit-notes.show', $l->id) }}">Credit note {{ $l->cn_issued ? $l->cn_no : 'to issue' }}</a>@endif
-                    @if ($l->needsAttention())<span class="chip red">{{ str_contains((string) $l->flag_note, 'swapped') ? 'Machine swapped' : 'End date changed' }} · check</span>@endif
+                    @if ($l->needsAttention())<span class="chip red">{{ match (true) { str_contains((string) $l->flag_note, 'swapped') => 'Machine swapped', str_contains((string) $l->flag_note, 'was deleted by') => 'Rental job deleted', default => 'End date changed' } }} · check</span>@endif
                     @if (! $l->invoiced && $l->invoice_no)<span class="chip">Not issued · {{ $l->invoice_no }}</span>@endif
                     @if ($l->cn_issued && ! $l->credit_for_id)<a class="chip grey" href="{{ route('credit-notes.show', $l->id) }}">CN RM {{ number_format((float) $l->cn_amount, 2) }}</a>@endif
                   </span>

@@ -91,7 +91,7 @@ class MachineCorrection
      * The old machine never made this trip, so when this job's DEMOB put it in its depot it goes back to the one of its
      * DEMOB before that. Null = leave it: a later DEMOB or Set depots has said otherwise, or the depot before is not known.
      */
-    private static function depotBefore(RentalJob $job, Machine $old): ?int
+    public static function depotBefore(RentalJob $job, Machine $old): ?int
     {
         $done = fn () => Movement::live()->where('machine_id', $old->id)->where('kind', 'demob')->where('status', 'done')->orderByRaw('COALESCE(done_at, planned_date) DESC, id DESC');
         $last = $done()->first();

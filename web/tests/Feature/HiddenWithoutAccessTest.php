@@ -68,12 +68,18 @@ class HiddenWithoutAccessTest extends TestCase
             'inspection_type' => 'quarterly', 'report_date' => now()]);
         $done = $rep('completed');
         $draft = $rep('draft');
+        $dead = $job(['start_date' => today()->subDays(90), 'end_date' => today()->subDays(80), 'deleted_at' => now(), 'deleted_with' => ['moves' => [], 'list' => [['accounts', 'Invoice X']]]]);
+        foreach (['invoice_lines', 'back_charges', 'service_calls', 'service_tasks', 'inspection_reports'] as $t) { // kept when the job was deleted
+            $row = (array) DB::table($t)->where('job_id', $j->id)->orderByDesc('id')->first();
+            unset($row['id']);
+            DB::table($t)->insert(['job_id' => $dead->id] + (isset($row['report_no']) ? ['report_no' => 'PM-X'.$tag] : []) + $row);
+        }
         $q = '?q='.$tag;
 
         return ['/', '/services', '/favourites', '/menu', '/profile', '/my-team', '/notifications', '/notifications/settings', "/search$q", '/settings',
             "/fleet$q", "/fleet/{$m->id}", "/fleet/{$free->id}", "/fleet/{$m->id}/edit", "/fleet/{$gone->id}", "/fleet$q&tab=deleted", '/fleet/mmhe-epass', '/fleet/depots', '/fleet/new',
             "/clients$q", "/clients/{$c->id}", "/clients/{$c->id}/edit", "/drivers$q", "/drivers/{$d->id}", "/vehicles$q", "/vehicles/{$v->id}",
-            "/rental$q", "/rental$q&tab=all", "/rental/{$j->id}", "/rental/{$next->id}", "/rental/{$old->id}", "/rental/{$j->id}/edit", "/rental/{$j->id}/swap", '/rental/new', '/rental/new?skip=1', "/schedule$q",
+            "/rental$q", "/rental$q&tab=all", "/rental/{$j->id}", "/rental/{$next->id}", "/rental/{$old->id}", "/rental/{$j->id}/edit", "/rental/{$j->id}/swap", "/rental/{$j->id}/delete", "/rental/{$dead->id}", "/rental$q&tab=deleted", '/rental/new', '/rental/new?skip=1', "/schedule$q",
             "/mmhe$q", "/mmhe/{$j->id}", '/mob', '/demob', '/mob?tab=done', '/demob?tab=done',
             "/back-charges$q", "/back-charges/{$b->id}", "/back-charges/{$b->id}/edit", "/back-charges/new?job={$j->number()}",
             "/accounts$q&jobs=all", "/accounts/{$open}", "/accounts/{$issued}", "/accounts/{$issued}/edit", "/accounts/new?job={$j->number()}", "/accounts/{$issued}/payments/new",
@@ -123,10 +129,12 @@ class HiddenWithoutAccessTest extends TestCase
             $people["only $m edit"] = [$m => 'edit'];
             $people["all but $m"] = array_diff_key(array_fill_keys(self::MODULES, 'edit'), [$m => 1]);
         }
+        // Admins have pages of their own, such as deleting a rental job (update-149), also with levels taken away.
+        $people += ['admin' => $people['edit all'], 'admin, only rental edit' => ['rental' => 'edit']];
         $bad = [];
         $opened = [];
         foreach ($people as $name => $levels) {
-            $who = $this->person($levels);
+            $who = $this->person($levels, str_starts_with($name, 'admin') ? 'admin' : 'view_only');
             $this->actingAs($who);
             foreach ($pages as $p) {
                 $res = $this->get($p);

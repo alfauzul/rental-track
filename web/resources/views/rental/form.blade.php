@@ -148,7 +148,10 @@
       <label class="field">Notes<textarea name="remarks" rows="2">{{ old('remarks', Money::text($job->remarks)) }}</textarea>@error('remarks')<small class="err">{{ $message }}</small>@enderror</label>
 
       <div class="form-actions">
-        @if ($job->exists && ! \App\Http\Controllers\RentalController::deleteBlocker($job, auth()->user()))
+        {{-- An admin can delete any job and first sees its records in Accounts and Service (update-149). --}}
+        @if ($job->exists && auth()->user()->isAdmin())
+          <a class="btn ghost danger" href="{{ route('rental.delete', $job) }}" style="margin-right:auto">Delete job</a>
+        @elseif ($job->exists && ! \App\Http\Controllers\RentalController::deleteBlocker($job, auth()->user()))
           <button class="btn ghost danger" type="submit" form="delete-job" style="margin-right:auto">Delete job</button>
         @endif
         <a class="btn ghost" href="{{ $job->exists ? route('rental.show', $job) : route('rental') }}">Cancel</a>
@@ -156,7 +159,7 @@
       </div>
     </form>
 
-    @if ($job->exists && ! \App\Http\Controllers\RentalController::deleteBlocker($job, auth()->user()))
+    @if ($job->exists && ! auth()->user()->isAdmin() && ! \App\Http\Controllers\RentalController::deleteBlocker($job, auth()->user()))
       <form id="delete-job" method="post" action="{{ route('rental.destroy', $job) }}" onsubmit="return confirm('Delete {{ $job->number() }} ({{ $job->machine->unit_id ?? '' }})? Its planned MOB/DEMOB and billing lines are removed too.')">@csrf @method('DELETE')</form>
     @endif
     @if ($job->exists && ($canDates ?? false))

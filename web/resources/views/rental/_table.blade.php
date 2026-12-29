@@ -40,6 +40,9 @@
               $job->backBeforeEnd() ? ['orange', 'Back before end date'] : null,
               $phase === 'ended' && ! $late && ($showEnded ?? false) ? ['grey', 'Ended'] : null,
           ]);
+          if ($job->deleted_at) { // Rental > Deleted (update-149)
+              [$chips, $serviceDue] = [[['grey', str_replace(' ', "\u{A0}", 'Deleted '.\App\Models\RentalJob::day($job->deleted_at))]], false];
+          }
         @endphp
         <tr @rowhref('rental.show', $job) @class(['due' => $serviceDue, 'flagged' => $late])>
           <td class="nowrap"><a @href('rental.show', $job)><strong>{{ $job->machine->unit_id ?? '–' }}</strong></a><x-pma :machine="$job->machine" /><small>{{ $job->machine->model ?? '' }}</small></td>

@@ -18,6 +18,7 @@ use App\Models\RentalJob;
 use App\Models\Staff;
 use App\Support\Access;
 use App\Support\Availability;
+use App\Support\JobDeletion;
 use App\Support\MachineCorrection;
 use App\Support\Money;
 use Carbon\CarbonImmutable;
@@ -47,14 +48,16 @@ class RentalController extends Controller
 
     public function index(Request $request)
     {
-        $tab = array_key_exists($request->query('tab'), self::TABS) ? $request->query('tab') : 'on_rent';
+        // Deleted jobs are for admins, who can restore them (update-149).
+        $tabs = self::TABS + ($request->user()->isAdmin() && JobDeletion::ready() ? ['deleted' => 'Deleted'] : []);
+        $tab = array_key_exists($request->query('tab'), $tabs) ? $request->query('tab') : 'on_rent';
         $q = trim((string) $request->query('q'));
         $today = today()->toDateString();
         // Ended without a DEMOB done: stay in On rent, highlighted and on top, so sales update the end date (zul 25 Dec).
         $late = RentalJob::awaitingDemobIds();
         $out = RentalJob::onRentNow()->pluck('id');
 
-        $jobs = RentalJob::live()->with(['machine.serviceDue', 'client', 'movements'])
+        $jobs = ($tab === 'deleted' ? RentalJob::whereNotNull('deleted_at')->whereNotNull('deleted_with') : RentalJob::live())->with(['machine.serviceDue', 'client', 'movements'])
             ->when($tab === 'on_rent', fn ($w) => $w->whereIn('id', $out))
             ->when($tab === 'upcoming', fn ($w) => $w->where('status', 'confirmed')->where('start_date', '>', $today))
             // Started and no longer out: past the end date, or the DEMOB is done before it (update-147).
@@ -69,6 +72,7 @@ class RentalController extends Controller
                     ->orWhere('id', ltrim(preg_replace('/\D/', '', $q), '0') ?: 0));
             })
             ->tap(fn ($w) => $this->applySort($w, $request, Money::can() ? self::SORT : \Illuminate\Support\Arr::except(self::SORT, 'rate'), fn ($d) => $d
+                ->when($tab === 'deleted', fn ($o) => $o->orderByDesc('rental_jobs.deleted_at'))
                 ->when($tab === 'on_rent', fn ($o) => $o->orderByRaw('rental_jobs.end_date < ? DESC', [$today]))
                 ->orderByDesc('rental_jobs.created_at')->orderByDesc('rental_jobs.id'), 'rental_jobs.id'))
             ->paginate(30)->withQueryString();
@@ -77,16 +81,23 @@ class RentalController extends Controller
             'on_rent' => $out->count(),
             'upcoming' => RentalJob::live()->where('status', 'confirmed')->where('start_date', '>', $today)->count(),
             'tentative' => RentalJob::live()->where('status', 'tentative')->count(),
-        ];
+        ] + (isset($tabs['deleted']) ? ['deleted' => RentalJob::whereNotNull('deleted_at')->whereNotNull('deleted_with')->count()] : []);
 
         $lateCount = $late->count();
 
-        return view('rental.index', compact('jobs', 'tab', 'q', 'counts', 'lateCount'));
+        return view('rental.index', compact('jobs', 'tab', 'tabs', 'q', 'counts', 'lateCount'));
     }
 
     public function show(Request $request, RentalJob $job)
     {
-        abort_if($job->deleted_at, 404);
+        if ($job->deleted_at) {
+            // Records kept in Accounts and Service still link here.
+            $me = $request->user();
+
+            return view('rental.deleted', ['job' => $job->load('machine', 'client'), 'left' => collect(JobDeletion::trail($job, $me, 'view'))->flatMap(fn ($rows) => $rows),
+                'gone' => collect($job->deleted_with['list'] ?? [])->filter(fn ($r) => Access::allows($me, JobDeletion::GROUPS[$r[0]]))->pluck(1),
+                'canRestore' => $me->isAdmin() && $job->deleted_with !== null && Access::opens($me, 'rental.restore')]);
+        }
         $job->load(['machine.serviceDue', 'client', 'movements.driver', 'movements.vehicle', 'remarksLog', 'replacedJob.machine', 'replacement.machine']);
         $lines = Access::allows($request->user(), 'accounts') ? $job->invoiceLines()->get() : null;
         $charges = Access::allows($request->user(), 'back_charge')
@@ -195,7 +206,7 @@ class RentalController extends Controller
     }
 
     /**
-     * Only the job's sales PIC can delete it (zul, 17 Dec), and only before it starts (upcoming,
+     * Without being an admin, only the job's sales PIC can delete it (zul, 17 Dec), and only before it starts (upcoming,
      * tentative or cancelled) with nothing done on it yet: no MOB done and no invoice recorded.
      * Its planned MOB/DEMOB and billing lines go with it.
      */
@@ -221,25 +232,59 @@ class RentalController extends Controller
         return null;
     }
 
+    /** Admins: what the job left in Accounts and Service, to tick what goes with it (zul 29 Dec, update-149). */
+    public function deleteForm(Request $request, RentalJob $job)
+    {
+        abort_if($job->deleted_at, 404);
+        abort_unless($request->user()->isAdmin(), 403, 'Only an admin can delete this job.');
+        if (! JobDeletion::ready()) {
+            return redirect()->route('rental.edit', $job)->with('error', 'Please run update-149-delete-rental-job.sql in phpMyAdmin first.');
+        }
+
+        return view('rental.delete', ['job' => $job->load('machine', 'client', 'movements', 'replacement'), 'trail' => JobDeletion::trail($job, $request->user(), 'edit'),
+            'closed' => JobDeletion::closed($job, $request->user()), 'out' => RentalJob::onRentNow()->whereKey($job->id)->exists()]);
+    }
+
     public function destroy(Request $request, RentalJob $job)
     {
         abort_if($job->deleted_at, 404);
-        if ($why = self::deleteBlocker($job, $request->user())) {
+        $me = $request->user();
+        if (! $me->isAdmin() && ($why = self::deleteBlocker($job, $me))) {
             return back()->with('error', $why);
         }
-        $by = $request->user()->name;
-        DB::transaction(function () use ($job, $by) {
-            Movement::live()->where('job_id', $job->id)->update(['deleted_at' => now()]);
-            DB::table('invoice_lines')->where('job_id', $job->id)->whereNull('deleted_at')->update(['deleted_at' => now(), 'deleted_by' => $by]);
-            JobRemark::create(['job_id' => $job->id, 'author' => $by, 'created_at' => now(), 'body' => 'Job deleted.']);
-            $job->update(['deleted_at' => now(), 'updated_by' => $by]);
-        });
+        if ($me->isAdmin() && ! JobDeletion::ready()) {
+            return redirect()->route('rental.edit', $job)->with('error', 'Please run update-149-delete-rental-job.sql in phpMyAdmin first.');
+        }
+        $data = $request->validate(['records' => ['nullable', 'array'], 'records.*' => ['string', 'max:40']]);
+        [$number, $unit, $by] = [$job->number(), $job->machine->unit_id ?? '–', $me->name];
+        $waiting = self::toInvoice($job);
+        $done = JobDeletion::delete($job, $me, $me->isAdmin() ? $data['records'] ?? [] : []);
 
-        Notify::send('rental_deleted', 'Rental job '.$job->number().' deleted by '.$by,
-            ($job->machine->unit_id ?? '–').' for '.($job->client->name ?? '–').' · '.RentalJob::day($job->start_date).' to '.RentalJob::day($job->end_date),
-            route('rental'), $request->user());
+        Notify::send('rental_deleted', 'Rental job '.$number.' deleted by '.$by,
+            $unit.' for '.($job->client->name ?? '–').' · '.RentalJob::day($job->start_date).' to '.RentalJob::day($job->end_date),
+            route('rental.show', $job), $me);
+        if ($n = max($waiting, count($done['accounts']))) {
+            $titles = $done['accounts'];
+            Notify::send('accounts_deleted', $n.' accounts '.($n === 1 ? 'record' : 'records').' for '.$unit.' deleted with rental job '.$number.' by '.$by,
+                implode(' · ', array_filter([$job->client->name ?? null, implode(', ', array_slice($titles, 0, 5)).(count($titles) > 5 ? ' and '.(count($titles) - 5).' more' : '')])), route('rental.show', $job), $me);
+        }
 
-        return redirect()->route('rental', ['tab' => 'upcoming'])->with('status', $job->number().' ('.($job->machine->unit_id ?? '–').') deleted.');
+        return redirect()->route('rental', $me->isAdmin() ? ['tab' => 'deleted'] : ['tab' => 'upcoming'])
+            ->with('status', $number.' ('.$unit.') deleted'.($me->isAdmin() && $done['count'] ? ' with '.$done['count'].' '.($done['count'] === 1 ? 'record' : 'records') : '').'.'.($me->isAdmin() ? ' You can restore it from here.' : ''));
+    }
+
+    /** Back as it was, with the records deleted together with it. */
+    public function restore(Request $request, RentalJob $job)
+    {
+        abort_unless($job->deleted_at && $job->deleted_with !== null, 404);
+        abort_unless($request->user()->isAdmin(), 403, 'Only an admin can restore a job.');
+        try {
+            JobDeletion::restore($job, $request->user());
+        } catch (ValidationException $e) {
+            return redirect()->route('rental.show', $job)->with('error', $e->getMessage());
+        }
+
+        return redirect()->route('rental.show', $job)->with('status', $job->fresh()->number().' is back, with the records that were deleted with it.');
     }
 
     /** The job's sales PIC (by name or email) or an admin may change its start and end dates. */
