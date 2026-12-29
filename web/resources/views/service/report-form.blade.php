@@ -29,6 +29,7 @@
 
 @section('content')
   <style>#rep-customer[readonly] { background: var(--ground); color: var(--muted); cursor: not-allowed; }
+    #report-form .panel.form { max-width: none; } /* as wide as the checklist (zul 29 Dec) */
     #report-form .row-start { grid-column-start: 1; } #report-form .row-all { grid-column-end: -1; } #report-form .field [hidden] { display: none; }
     /* From tablet up: search box level with the first row's boxes, dropdown level with the second row's, tick below (zul 29 Dec). */
     @media (min-width: 421px) {
