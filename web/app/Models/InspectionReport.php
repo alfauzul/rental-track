@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Facades\DB;
 
 /** PM / PDI / Receiving / other inspection report (Service App), PM-B-/PM-S- numbered. */
@@ -225,9 +226,37 @@ class InspectionReport extends Model
         return $this->belongsTo(RentalJob::class, 'job_id');
     }
 
+    /** A PDI made from a PM shows the PM's photos (App\Support\PmPdi). */
     public function photos(): HasMany
     {
-        return $this->hasMany(Photo::class, 'report_id')->orderBy('slot');
+        return $this->hasMany(Photo::class, 'report_id', 'photo_report_id')->orderBy('slot');
+    }
+
+    public function getPhotoReportIdAttribute(): ?int
+    {
+        return $this->combined_pm_id ?? $this->id;
+    }
+
+    /** The PM this PDI was made from (update-141). */
+    public function combinedPm(): BelongsTo
+    {
+        return $this->belongsTo(self::class, 'combined_pm_id');
+    }
+
+    /** The PDI made from this PM (update-141). */
+    public function combinedPdi(): HasOne
+    {
+        return $this->hasOne(self::class, 'combined_pm_id')->whereNull('deleted_at');
+    }
+
+    /** The next report no. of a machine type (PM-B-0001...). Call it in a transaction. */
+    public static function nextNumber(?string $type): string
+    {
+        $prefix = \App\Support\Checklists::PREFIX[$type] ?? 'PM-O-';
+        $last = self::where('report_no', 'like', $prefix.'%')->lockForUpdate()
+            ->selectRaw('max(cast(substring(report_no, ?) as unsigned)) n', [strlen($prefix) + 1])->value('n');
+
+        return $prefix.str_pad((string) ((int) $last + 1), 4, '0', STR_PAD_LEFT);
     }
 
     public function parts()

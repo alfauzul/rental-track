@@ -13,6 +13,7 @@ use App\Support\Access;
 use App\Support\Checklists;
 use App\Support\GoogleDrive;
 use App\Support\Notify;
+use App\Support\PmPdi;
 use App\Support\ReportPdf;
 use App\Support\ServerFiles;
 use Illuminate\Http\Request;
@@ -41,7 +42,7 @@ class ServiceReportController extends Controller
     public function show(InspectionReport $report)
     {
         abort_if($report->deleted_at, 404);
-        $report->load('machine', 'job.client', 'photos');
+        $report->load('machine', 'job.client', 'photos', 'combinedPm', 'combinedPdi');
 
         $answers = $report->answers();
 
@@ -54,6 +55,10 @@ class ServiceReportController extends Controller
         abort_if($report->deleted_at, 404);
         if (! $report->isDraft()) {
             return redirect()->route('service.reports.show', $report)->with('status', $report->report_no.' is completed. An admin can reopen it.');
+        }
+
+        if ($report->combinedPm) {
+            return redirect()->route('service.reports.edit', $report->combinedPm)->with('status', $report->report_no.' is made from this PM. Correct it here: the PDI follows when you complete the PM.');
         }
 
         return $this->form($report);
@@ -103,11 +108,8 @@ class ServiceReportController extends Controller
         $type = $client ? $data['client_type'] : $machine->machine_type;
 
         $report = DB::transaction(function () use ($data, $machine, $type, $client, $request) {
-            $prefix = Checklists::PREFIX[$type] ?? 'PM-O-';
-            $last = InspectionReport::where('report_no', 'like', $prefix.'%')->lockForUpdate()
-                ->selectRaw('max(cast(substring(report_no, ?) as unsigned)) n', [strlen($prefix) + 1])->value('n');
             $report = InspectionReport::create([
-                'report_no' => $prefix.str_pad((string) ((int) $last + 1), 4, '0', STR_PAD_LEFT),
+                'report_no' => InspectionReport::nextNumber($type),
                 'machine_id' => $machine?->id, 'client_machine' => $client, 'machine_type' => Checklists::supports($type) ? $type : 'other',
                 'kind' => $data['kind'], 'status' => 'draft', 'report_date' => $data['report_date'], 'inspected_by_email' => $request->user()->email,
             ]);
@@ -126,6 +128,7 @@ class ServiceReportController extends Controller
             // Sent again after it was completed (e.g. Complete pressed twice, or Back then Complete): just show it.
             return redirect()->route('service.reports.show', $report)->with('completed', $report->report_no);
         }
+        abort_if($report->combined_pm_id, 403); // follows its PM (PmPdi)
         $data = $this->validated($request, $report);
         DB::transaction(fn () => $this->fill($report, $data, $request, $report->machine));
 
@@ -145,17 +148,19 @@ class ServiceReportController extends Controller
                 ->with('error', 'Saved as a draft. To complete it, fill in: '.implode('; ', $missing).'.');
         }
         // Reports from before update-77 (Glide, or completed earlier and reopened) are not added to timesheets afterwards.
-        $timesheet = ($report->glide_row_id === null && $report->completed_at === null) || AutoEntries::known('report', $report->id);
+        $first = $report->glide_row_id === null && $report->completed_at === null;
+        $timesheet = $first || AutoEntries::known('report', $report->id);
         $report->update(['status' => 'completed', 'completed_at' => now(), 'updated_at' => now()]);
         $note = $this->makePdf($report);
         $report->load('machine');
         $sheets = $timesheet ? AutoEntries::report($report) : '';
+        ['pdi' => $pdi, 'note' => $pdiNote] = PmPdi::completed($report, $first); // the PM also counts as the PDI (zul 29 Dec)
         // "EB12-45D Quarterly service is completed by Ali" (zul 20 Dec); the person who completed it gets the popup instead.
         Notify::send('report_completed', $report->machineName().' '.$report->workName().' is completed by '.($report->inspected_by_name ?: $request->user()->name),
-            $report->report_no.collect([$report->customer, $report->site_location])->filter()->map(fn ($v) => ' · '.$v)->implode(''),
+            $report->report_no.collect([$report->customer, $report->site_location])->filter()->map(fn ($v) => ' · '.$v)->implode('').($pdi ? ' · PDI '.$pdi->report_no.' made with it' : ''),
             route('service.reports.show', $report), $request->user(), 'report-'.$report->id);
 
-        return redirect()->route('service.reports.show', $report)->with('completed', $report->report_no)->with('status', $sheets ?: null)->with('error', $note);
+        return redirect()->route('service.reports.show', $report)->with('completed', $report->report_no)->with('completed_pdi', $pdi?->only('id', 'report_no'))->with('completed_note', $pdiNote)->with('status', $sheets ?: null)->with('error', $note);
     }
 
     private function validated(Request $request, ?InspectionReport $report): array
@@ -391,8 +396,9 @@ class ServiceReportController extends Controller
     public function reopen(Request $request, InspectionReport $report)
     {
         abort_unless($request->user()->isAdmin(), 403);
-        abort_if($report->deleted_at || $report->isDraft() || ! Checklists::supports($report->machine_type), 404);
+        abort_if($report->deleted_at || $report->isDraft() || $report->combined_pm_id || ! Checklists::supports($report->machine_type), 404);
         $report->update(['status' => 'draft', 'updated_at' => now()]);
+        PmPdi::reopened($report);
 
         return redirect()->route('service.reports.edit', $report)->with('status', $report->report_no.' is a draft again.');
     }
@@ -400,8 +406,9 @@ class ServiceReportController extends Controller
     /** Drafts only, by whoever can edit service: removes the report and its photos. */
     public function destroy(InspectionReport $report)
     {
-        abort_unless($report->isDraft() && ! $report->deleted_at, 403);
+        abort_unless($report->isDraft() && ! $report->deleted_at && ! $report->combined_pm_id, 403);
         $report->update(['deleted_at' => now()]);
+        PmPdi::deleted($report);
         $report->machine?->syncHourmeter();
 
         return redirect()->route('service.reports', ['kind' => $report->kind, 'status' => 'draft'])->with('status', $report->report_no.' (draft) deleted.');
@@ -411,7 +418,7 @@ class ServiceReportController extends Controller
 
     public function uploadPhoto(Request $request, InspectionReport $report)
     {
-        abort_unless($report->isDraft() && ! $report->deleted_at, 403);
+        abort_unless($report->isDraft() && ! $report->deleted_at && ! $report->combined_pm_id, 403);
         $data = $this->validatePhoto($request, [
             'slot' => ['required', Rule::in(array_merge(array_keys(Checklists::PHOTOS[$report->machine_type] ?? []), ['additional']))],
             'title' => ['nullable', 'string', 'max:255'],

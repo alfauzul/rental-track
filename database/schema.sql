@@ -489,7 +489,9 @@ CREATE TABLE inspection_reports (
   updated_at      DATETIME,
   glide_row_id    VARCHAR(64),
   deleted_at      DATETIME,
+  combined_pm_id  BIGINT UNSIGNED,          -- a PDI made from this PM (update-141)
   KEY (machine_id, report_date),
+  KEY (combined_pm_id),
   FOREIGN KEY (machine_id) REFERENCES machines (id),
   FOREIGN KEY (job_id) REFERENCES rental_jobs (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

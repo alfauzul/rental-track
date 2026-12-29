@@ -4,10 +4,10 @@
 @section('content')
   <x-page-header :title="($report->report_no ?? 'Report').' · '.$report->unitLabel()" :sub="(InspectionReport::KINDS[$report->kind] ?? $report->kind).($report->inspection_type ? ' · '.$report->inspection_type : '')" :back="route('service.reports', ['kind' => $report->kind])">
     @if ($report->isDraft())
-      @can('module', ['service', 'edit'])<a href="{{ route('service.reports.edit', $report) }}" class="btn white">Resume draft</a>@endcan
+      @can('module', ['service', 'edit'])<a href="{{ route('service.reports.edit', $report) }}" class="btn white">{{ $report->combinedPm ? 'Resume PM' : 'Resume draft' }}</a>@endcan
     @elseif ($report->pdfLink())<a href="{{ $report->pdfLink() }}" class="btn white" target="_blank" rel="noopener">Open PDF</a>@endif
-    @if (! $report->isDraft() && auth()->user()->isAdmin() && Checklists::supports($report->machine_type))
-      <form method="post" action="{{ route('service.reports.reopen', $report) }}" class="inline" onsubmit="return confirm('Reopen {{ $report->report_no }} as a draft? The PDF is made again when it is completed.')">@csrf<button class="btn white ghostish" type="submit">Reopen</button></form>
+    @if (! $report->isDraft() && ! $report->combined_pm_id && auth()->user()->isAdmin() && Checklists::supports($report->machine_type))
+      <form method="post" action="{{ route('service.reports.reopen', $report) }}" class="inline" onsubmit="return confirm('Reopen {{ $report->report_no }} as a draft? {{ $report->combinedPdi ? 'Its PDI '.$report->combinedPdi->report_no.' does not count until you complete it again. ' : '' }}The PDF is made again when it is completed.')">@csrf<button class="btn white ghostish" type="submit">Reopen</button></form>
     @endif
   </x-page-header>
   <div class="section lift">
@@ -19,6 +19,8 @@
         <h2 id="done-title">Report completed</h2>
         <p style="margin:0"><strong>{{ $report->machineName() }}</strong> {{ $report->workName() }} is completed by {{ $report->inspected_by_name ?: auth()->user()->name }}.</p>
         <p class="muted" style="margin:0">{{ $report->report_no }} · the PDF is ready and the team has been notified.</p>
+        @if ($p = session('completed_pdi'))<p style="margin:0"><a class="link" href="{{ route('service.reports.show', $p['id']) }}"><strong>PDI {{ $p['report_no'] }}</strong></a> was made from this PM.</p>@endif
+        @if (session('completed_note'))<p style="margin:0">{{ session('completed_note') }}</p>@endif
         <div class="done-actions">
           @if ($report->pdf_url)<a href="{{ $report->pdfLink() }}" class="btn ghost" target="_blank" rel="noopener">Open PDF</a>@endif
           <button class="btn" type="button" onclick="this.closest('dialog').close()">OK</button>
@@ -26,13 +28,17 @@
       </dialog>
       <script>document.getElementById('done-pop').showModal();</script>
     @endif
-    @if ($report->isDraft())<p class="notice warn">Draft: not completed yet{{ $report->updated_at ? ' (last saved '.$report->updated_at->format('j M, g:i A').')' : '' }}.</p>@endif
+    @if ($report->combinedPm)
+      <p @class(['notice', 'warn' => $report->isDraft()])>This PDI was combined with PM <a class="link" href="{{ route('service.reports.show', $report->combinedPm) }}"><strong>{{ $report->combinedPm->report_no }}</strong></a>.
+        {{ $report->isDraft() ? 'That PM was reopened, so this PDI does not count until the PM is completed again.' : 'To correct it, an admin reopens the PM and the PDI follows.' }}</p>
+    @elseif ($report->isDraft())<p class="notice warn">Draft: not completed yet{{ $report->updated_at ? ' (last saved '.$report->updated_at->format('j M, g:i A').')' : '' }}.</p>@endif
     <div class="grid-2">
       <div class="panel">
         <h2>Report</h2>
         <dl class="facts">
           <dt>Date</dt><dd>{{ $report->report_date?->format('j M Y, g:i A') ?? '–' }}</dd>
           <dt>Machine</dt><dd>@if ($report->client_machine)Client's machine · {{ $report->client_model }}<small class="muted"> · S/N {{ $report->client_serial_no ?: '–' }}</small>@elseif ($report->machine)<a class="link" @href('fleet.show', $report->machine)>{{ $report->machine->label() }}</a>@else – @endif</dd>
+          @if ($report->combinedPdi)<dt>PDI</dt><dd><a class="link" href="{{ route('service.reports.show', $report->combinedPdi) }}">{{ $report->combinedPdi->report_no }}</a><small class="muted"> · combined with this PM</small></dd>@endif
           <dt>Hourmeter</dt><dd>{{ $report->hourmeter !== null ? number_format($report->hourmeter, 1).' h' : '–' }}</dd>
           <dt>Client</dt><dd>{{ $report->customer ?: '–' }}</dd>
           <dt>Site</dt><dd>{{ $report->site_location ?: '–' }}</dd>

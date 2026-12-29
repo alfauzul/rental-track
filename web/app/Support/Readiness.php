@@ -92,6 +92,16 @@ class Readiness
         return $out;
     }
 
+    /** Was the machine out on site at that time: its last done movement by then is a MOB. */
+    public static function onSite(int $machineId, \DateTimeInterface $at): bool
+    {
+        $last = fn (string $kind) => DB::table('movements')->where('machine_id', $machineId)->whereNull('deleted_at')
+            ->where('kind', $kind)->where('status', 'done')->where('done_at', '<=', $at)->max('done_at');
+        $mob = $last('mob');
+
+        return $mob !== null && $mob > (string) $last('demob');
+    }
+
     /** One machine: its stage, or null when it is rental ready (or out on site, or not ours). */
     public static function of(int $machineId): ?object
     {
