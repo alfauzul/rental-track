@@ -40,7 +40,9 @@ class ClockFileTest extends TestCase
 
     protected function tearDown(): void
     {
-        File::deleteDirectory(storage_path());
+        if (str_starts_with(storage_path(), sys_get_temp_dir())) { // never the app's own storage, when setUp stopped early
+            File::deleteDirectory(storage_path());
+        }
         Settings::flush();
         parent::tearDown();
     }
@@ -125,6 +127,17 @@ class ClockFileTest extends TestCase
         $this->assertSame(540, $this->day($this->worker, '2026-12-07')['rec']['min']);
         $this->assertSame(510, $this->day($this->worker, '2026-12-08')['rec']['min']);
         $this->assertNull($this->day($this->worker, '2026-12-09')['rec']);
+    }
+
+    public function test_no_day_is_kept_twice(): void
+    {
+        $n = 'Wan Clock Bin Worker';
+        $rows = [[$n, '07/12/2026', '08:30:00', '17:30:00'], [$n, '07/12/2026', '08:30:00', '17:30:00'], ['WAN CLOCK BIN WORKER', '08/12/2026', '08:40:00', null], [$n, '08/12/2026', '08:30:00', '17:00:00']];
+        $this->upload($this->admin, $this->xlsx($rows))->assertSessionHasNoErrors();
+        $this->upload($this->admin, $this->xlsx($rows))->assertSessionHasNoErrors(); // the same file again
+        $this->upload($this->boss, $this->xlsx([[$n, '08/12/2026', '08:30:00', '17:00:00'], [$n, '09/12/2026', '08:30:00', '17:00:00']]))->assertSessionHasNoErrors(); // dates overlap
+        $this->assertSame(['2026-12-07', '2026-12-08', '2026-12-09'], DB::table('hr_clock_days')->where('user_id', $this->worker->id)->orderBy('work_date')->pluck('work_date')->all());
+        $this->assertSame(['in' => '08:30', 'out' => '17:00', 'min' => 510], $this->day($this->worker, '2026-12-08')['rec']);
     }
 
     public function test_wrong_files_are_refused_and_save_nothing(): void
