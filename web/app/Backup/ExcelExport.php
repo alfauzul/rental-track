@@ -256,6 +256,8 @@ class ExcelExport
                 'Timesheets' => 'SELECT s.name AS `Name`, t.work_date AS `Date`, t.status AS `~Status`, i.activity AS `Activity`, i.loc AS `~Location`, i.issue_no AS `Issue no.`, i.site AS `Site`, i.site_detail AS `Site detail`,
                     i.owner_name AS `Owner`, i.machine_id AS `Machine`, i.hours AS `Hours`, i.description AS `Description`, t.hours AS `Day total`, t.notes AS `Day notes`, a.name AS `Decided by`
                     FROM hr_timesheets t JOIN staff s ON s.id = t.user_id LEFT JOIN hr_timesheet_items i ON i.ts_id = t.id LEFT JOIN staff a ON a.id = t.approver_id ORDER BY t.work_date DESC, s.name, i.id',
+                'Timesheet reject comments' => 'SELECT s.name AS `Name`, r.work_date AS `Date`, r.note AS `Comment`, r.rejected_by AS `Rejected by`, r.rejected_at AS `Rejected`, r.closed_at AS `Closed`
+                    FROM hr_timesheet_rejects r JOIN staff s ON s.id = r.user_id ORDER BY r.work_date DESC, s.name, r.id',
                 'Attendance' => 'SELECT s.name AS `Name`, a.in_at AS `Clock in`, a.out_at AS `Clock out` FROM hr_attendance a JOIN staff s ON s.id = a.user_id ORDER BY a.in_at DESC, a.id DESC',
                 'Attendance clock' => 'SELECT s.name AS `Name`, c.work_date AS `Date`, c.in_time AS `Clock in`, c.out_time AS `Clock out` FROM hr_clock_days c JOIN staff s ON s.id = c.user_id ORDER BY c.work_date DESC, s.name',
                 'Holidays' => 'SELECT hdate AS `Date`, name AS `Holiday` FROM hr_holidays ORDER BY hdate DESC',

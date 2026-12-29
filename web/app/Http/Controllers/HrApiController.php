@@ -474,6 +474,7 @@ class HrApiController extends Controller
         $needed = Hr::needsTimesheet($this->me);
         $held = $needed ? AutoEntries::held($this->uid, $mon, $end) : [];
         $rec = ClockFile::days([$this->uid], $mon, $end)[$this->uid] ?? [];
+        $rejects = Hr::rejects([$this->uid], $mon, $end)[$this->uid] ?? [];
         $days = [];
         for ($i = 0; $i < 7; $i++) {
             $d = self::plus($mon, $i);
@@ -488,7 +489,7 @@ class HrApiController extends Controller
                 'leave' => $leave ? ['type' => $leave['type'], 'status' => $leave['status']] : null, 'off' => $off, 'sched' => $w['days'][$i + 1] ?? null,
                 'calc' => ['hours' => $total, 'n' => $n, 'x15' => $x15, 'x2' => $x2],
                 'ts' => $r ? ['status' => $r['status'], 'decision_note' => $r['decision_note'], 'late' => ! empty($r['late_on']), 'items' => $its] : null,
-                'held' => $held[$d] ?? [], 'clock' => $clock[$d] ?? null, 'rec' => $rec[$d] ?? null, 'locked' => Hr::locked($d), 'future' => $d > $this->today];
+                'rejects' => $rejects[$d] ?? [], 'held' => $held[$d] ?? [], 'clock' => $clock[$d] ?? null, 'rec' => $rec[$d] ?? null, 'locked' => Hr::locked($d), 'future' => $d > $this->today];
         }
         $late = fn (string $from, string $to) => (int) Hr::value('SELECT COUNT(*) FROM hr_timesheets WHERE user_id=? AND late_on BETWEEN ? AND ?', [$this->uid, $from, $to]);
 
@@ -739,9 +740,11 @@ class HrApiController extends Controller
         $times = [];
         $dates = array_column($sheets, 'work_date');
         $rec = $sheets ? ClockFile::days(array_column($sheets, 'user_id'), min($dates), max($dates)) : [];
+        $rejects = $sheets ? Hr::rejects(array_column($sheets, 'user_id'), min($dates), max($dates)) : [];
         foreach ($sheets as &$r) {
             $d = $r['work_date'];
             $r['rec'] = $rec[$r['user_id']][$d] ?? null;
+            $r['rejects'] = $rejects[$r['user_id']][$d] ?? [];
             $w = $times[$r['work_type']] ??= Hr::workTime($r['work_type']);
             $r['items'] = array_merge($items[$r['id']] ?? [], Hr::offItems((int) $r['user_id'], $d));
             [$r['n'], $r['x15'], $r['x2']] = Hr::split($d, (float) $r['hours'], $w, $hol);
@@ -773,8 +776,15 @@ class HrApiController extends Controller
         if ($k === 'ts' && Hr::locked($r[$date])) {
             Hr::fail('That month is locked. Ask HR.', 423);
         }
-        $done = DB::table(self::TABLES[$k])->where('id', $id)->where('status', 'pending')
-            ->update(['status' => $dec, 'approver_id' => $this->uid, 'decision_note' => $note, 'decided_at' => now()]);
+        $done = DB::transaction(function () use ($k, $id, $dec, $note, $r, $date) {
+            $done = DB::table(self::TABLES[$k])->where('id', $id)->where('status', 'pending')
+                ->update(['status' => $dec, 'approver_id' => $this->uid, 'decision_note' => $note, 'decided_at' => now()]);
+            if ($done && $k === 'ts') {
+                $dec === 'approved' ? Hr::closeRejects((int) $r['user_id'], $r[$date]) : Hr::keepReject((int) $r['user_id'], $r[$date], $this->me['name'], $note);
+            }
+
+            return $done;
+        });
         if (! $done) {
             Hr::fail('This was already decided or changed. Reload the list.', 409);
         }
@@ -819,6 +829,7 @@ class HrApiController extends Controller
         $ps = date('Y-m-01', strtotime("$s -1 month"));
         $items = Hr::items(array_column($c['rows'], 'id'));
         $rec = ClockFile::days([$t], $s, $e)[$t] ?? [];
+        $rejects = Hr::rejects([$t], $s, $e)[$t] ?? [];
         $medical = "type IN ('medical','hospitalization')";
         $other = "type NOT IN ('annual','medical','hospitalization')";
         $upTo = min($this->today, "$y-12-31");
@@ -827,7 +838,7 @@ class HrApiController extends Controller
         $convIn = fn (string $ym) => array_values(array_filter($conv, fn ($c) => str_starts_with($c['date'], $ym)));
 
         return Hr::balance($t, $y) + [
-            'rows' => array_map(fn ($r) => $r + ['rec' => $rec[$r['work_date']] ?? null, 'items' => $items[$r['id']] ?? []], $c['rows']), 't' => $c['t'],
+            'rows' => array_map(fn ($r) => $r + ['rec' => $rec[$r['work_date']] ?? null, 'rejects' => $rejects[$r['work_date']] ?? [], 'items' => $items[$r['id']] ?? []], $c['rows']), 't' => $c['t'],
             'lv' => $this->ownAttachments($t, Hr::rows('SELECT id,type,start_date,end_date,days,status,remarks,attachment FROM hr_leaves WHERE user_id=? AND start_date<=? AND end_date>=? ORDER BY start_date', [$t, $e, $s])),
             'to' => Hr::rows('SELECT id,off_date,start_time,end_time,hours,status,remarks FROM hr_timeoffs WHERE user_id=? AND off_date BETWEEN ? AND ? ORDER BY off_date', [$t, $s, $e]),
             'conv' => $convIn(substr($s, 0, 7)), 'conv_prev' => count($convIn($prev)), 'locked' => Hr::locked($s),
@@ -898,6 +909,7 @@ class HrApiController extends Controller
         }
         if ($this->request->boolean('delete')) {
             DB::table('hr_timesheets')->where('user_id', $t)->where('work_date', $d)->delete();
+            Hr::closeRejects($t, $d);
             Hr::audit($this->uid, 'timesheet_deleted', 'timesheet', $t, "$who $d");
 
             return ['ok' => true];
@@ -918,6 +930,9 @@ class HrApiController extends Controller
             }
             Hr::recalc($id);
             DB::table('hr_timesheets')->where('id', $id)->update(['status' => $status, 'decision_note' => 'Edited by HR'] + $this->decided($status));
+            if ($status === 'approved') {
+                Hr::closeRejects($t, $d);
+            }
             $hours = Hr::num((float) DB::table('hr_timesheets')->where('id', $id)->value('hours'));
             Hr::audit($this->uid, 'timesheet_edited', 'timesheet', $t, "$who $d now {$hours}h, $status".($row ? ", added {$row['activity']} {$row['hours']}h" : ''));
         });

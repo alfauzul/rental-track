@@ -443,3 +443,12 @@
 .hr .rec-stats .stat b { font-size: 17px; }
 .hr .norec { color: var(--muted); font-weight: 500; }
 @media (max-width: 560px) { .hr .rec-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* Reject comments, kept until the day is approved (update-153) */
+.hr .rej-box { background: var(--bds); border-radius: 10px; padding: 10px 12px; margin: 10px 0; color: var(--ink); }
+.hr .rej-box h3 { font-size: 14px; margin: 0 0 6px; color: var(--bd); }
+.hr .rej-box ul { list-style: none; margin: 0; padding: 0; }
+.hr .rej-box li + li { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+.hr .rej-box p { margin: 0; font-weight: 600; overflow-wrap: anywhere; white-space: pre-line; }
+.hr .rej-box small, .rej-box .rh { color: var(--muted); font-size: 13px; font-weight: 500; }
+.hr .rej-box .rh { margin-top: 8px; }
+.hr .tsli .again { color: var(--bd); font-weight: 600; white-space: normal; }

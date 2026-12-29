@@ -96,7 +96,7 @@ const NOREC='No attendance record',dur=m=>`${Math.floor(m/60)} h${m%60?` ${m%60}
 const recTimes=r=>r?`${r.in?T(r.in):'No clock in'} &ndash; ${r.out?T(r.out):'no clock out'}${r.min===null?'':` &middot; ${dur(r.min)}`}`:NOREC;
 function recBox(r,claimed,date,upTo){
   const s=(l,v)=>`<div class="stat"><small>${l}</small><b>${v}</b></div>`,none='<span class="norec">No record</span>';
-  return `<div class="rec-box"><h3>Attendance clock</h3>${r?`<div class="grid rec-stats">${s('Clock in',r.in?T(r.in):none)}${s('Clock out',r.out?T(r.out):none)}${s('Duration',r.min===null?'&ndash;':dur(r.min))}${s('Timesheet claim',n1(claimed)+' h')}</div><small>Duration is from clock in to clock out, breaks included.</small>`
+  return `<div class="rec-box"><h3>Attendance clock</h3>${r?`<div class="grid rec-stats">${s('Clock in',r.in?T(r.in):none)}${s('Clock out',r.out?T(r.out):none)}${s('Duration',r.min===null?'&ndash;':dur(r.min))}${s('Timesheet claim',n1(claimed)+' h')}</div><small>Duration is from clock in to clock out${r.brk?', minus 1 hour break':''}.</small>`
     :`<p class="norec">${NOREC}</p>${upTo&&date>upTo?`<small>Attendance is uploaded up to ${D(upTo)}.</small>`:''}`}</div>`;
 }
 const ymSel=()=>`<label>Year<select data-chg="sy">${[0,1,2].map(i=>{const y=+todayIso().slice(0,4)-i;return `<option ${y===st.sy?'selected':''}>${y}</option>`}).join('')}</select></label>
@@ -267,6 +267,10 @@ function actCard(it,acts='',review=REVIEW){
     <div class="am">${[it.location?LOC[it.location]:'',it.site+(it.site_detail?': '+it.site_detail:''),it.owner,it.machine_id?'Machine '+it.machine_id:'',it.issue_no?'Issue '+it.issue_no:''].filter(Boolean).map(x=>`<span>${esc(x)}</span>`).join('')}</div>
     <p class="ad">${esc(it.description)}</p>${acts}</div>`;
 }
+/* Reject comments stay on the day until it is approved, for the staff member and for the supervisor. */
+function rejBox(list,help){
+  return list&&list.length?`<div class="rej-box" role="note"><h3>${list.length>1?'Reject comments':'Reject comment'}</h3><ul>${list.map(r=>`<li><p>${esc(r.note)}</p><small>${esc(r.by)}, ${D(r.at.slice(0,10))}, ${T(r.at.slice(11,16))}</small></li>`).join('')}</ul><p class="rh">${help}</p></div>`:'';
+}
 function dayPanel(d){
   const t=d.ts,s=t?t.status:'',lv=d.leave&&d.leave.status==='approved',real=t?t.items:[],offIt=d.off.map(o=>({id:0,sys:true,activity:'Time Off',hours:o.hours,description:`Time off ${T(o.start_time)} to ${T(o.end_time)}${o.status==='pending'?' (pending approval)':''}. Added automatically.`})),items=[...real,...offIt],c=d.calc||{hours:0,n:0,x15:0,x2:0};
   const late=!t&&((new Date(todayIso())-new Date(d.date))/864e5>3),lateOk=!late||!!st.late[d.date];
@@ -284,8 +288,9 @@ function dayPanel(d){
   else if(canEdit&&late&&!lateOk)note+='<p class="banner warn" role="note">This day is more than 3 days ago. To create a timesheet for it, choose <b>Late creation</b>. It will be counted as a late timesheet.</p>';
   if(s==='draft')note+=`<p class="banner">Not sent yet.${needed?' Send this day when you have added everything.':''}</p>`;
   else if(s==='pending')note+='<p class="banner">Sent to your supervisor. Waiting for approval.</p>';
-  else if(s==='rejected')note+=`<p class="banner bad">Rejected${t.decision_note?': '+esc(t.decision_note):''}.${needed?' Fix it and send the day again.':''}</p>`;
+  else if(s==='rejected')note+=`<p class="banner bad">Rejected${t.decision_note&&!d.rejects.some(r=>r.note===t.decision_note)?': '+esc(t.decision_note):''}.${needed?' Fix it and send the day again.':''}</p>`;
   else if(s==='approved')note+='<p class="banner ok">Approved.</p>';
+  if(s!=='approved')note+=rejBox(d.rejects,s==='pending'?'Your supervisor sees these comments when checking this day again.':'Please correct these before you send the day. The comments stay here until the day is approved.');
   if(d.held.length){
     const how=canEdit?(lateOk?'':'Choose Late creation first, then add them.'):d.future?'You can add them when the day comes.':d.locked?'This month is locked. Ask HR.':d.leave?'You have leave on this day.':s==='pending'?'This day was already sent. Choose Recall to edit and they are added.':'This day is already approved. Ask HR to change it.';
     note+=`<div class="banner warn" role="note">From your service work, not on this timesheet yet:<ul>${d.held.map(h=>`<li>${esc(h)}</li>`).join('')}</ul>${how}<div class="acts">${canEdit&&lateOk?'<button class="btn sm pri" data-act="heldadd">Add to this day</button>':''}<button class="btn sm" data-act="helddrop">Not needed</button></div></div>`;
@@ -359,6 +364,7 @@ PAGES.ap=async()=>{
   const fdate=s=>pd(s).toLocaleDateString('en-US',{month:'long',day:'numeric',year:'numeric'});
   const row=i=>{const r=i.r;let dt,m,mark='',lab;
     if(i.type==='ts'){dt=fdate(r.work_date);m=`<span class="hl">Total Hour(s) : </span>${n1(r.hours)}`;lab=`${DS(r.work_date)}, ${n1(r.hours)} hours`;
+      if(r.rejects.length){dt+='<small class="again">Rejected before</small>';lab+=', rejected before'}
       if(r.short)mark=`<i class="lowmark" role="img" aria-label="Fewer hours than the normal ${n1(r.normal)} h" title="Fewer hours than the normal ${n1(r.normal)} h">!</i>`}
     else if(i.type==='lv'){dt=r.end_date!==r.start_date?`${D(r.start_date)} to ${D(r.end_date)}`:D(r.start_date);m=`${TYPES[r.type].replace(' leave','')} : ${plural(+r.days,'day')}`;lab=`${dt}, ${plural(+r.days,'day')}`;
       if(lv(r))mark=`<i class="lowmark" role="img" aria-label="More than their balance" title="More than their balance">!</i>`}
@@ -378,6 +384,7 @@ function apDetail(it){
   const acts=`<div class="acts"><button type="button" class="btn pri" data-act="decide1" data-dec="approved" data-k="${it.type}" data-id="${r.id}">Approve</button><button type="button" class="btn" data-act="decide1" data-dec="rejected" data-k="${it.type}" data-id="${r.id}">Reject</button></div>`;
   let h;
   if(it.type==='ts')h=`<h1>Timesheet</h1></div><div class="dcard"><div class="dtop">${pn(r.name,r.photo,'md')}<div><h2>${pd(r.work_date).toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long',year:'numeric'})}</h2>${r.holiday?`<small>${esc(r.holiday)}</small>`:''}</div></div>
+    ${rejBox(r.rejects,'This day was rejected before and sent again. Check that it was corrected before you approve. The comments stay until you approve.')}
     ${r.short?`<p class="banner bad">Fewer hours than the normal ${n1(r.normal)} h for this day.</p>`:''}
     <div class="grid g4 stats">${stat('Total hours',r.hours)}${stat('Normal',r.n)}${stat('1.5x',r.x15)}${stat('2.0x',r.x2)}</div>${recBox(r.rec,r.hours,r.work_date,st.ap.rec_to)}<div class="alist">${r.items.map(x=>actCard(x,'','Auto-added from service work, not reviewed by the staff member yet')).join('')}</div>${acts}</div>`;
   else if(it.type==='lv'){const over=r.balance!==null&&r.days>r.balance;h=`<h1>Leave</h1></div><div class="dcard"><div class="dtop">${pn(r.name,r.photo,'md')}<div><h2>${TYPES[r.type]}</h2></div></div>
@@ -677,7 +684,7 @@ const A={
     const r=st.sumd.rows.find(x=>x.work_date===b.d);
     const stat=`<label>Status<select name="status">${['approved','pending','rejected'].map(s=>`<option value="${s}" ${r.status===s?'selected':''}>${STAT[s]}</option>`).join('')}</select></label>`;
     const list=`<div class="alist">${r.items.map(it=>`<div class="act ${it.review?'review':''}">${it.review?'<p class="rv">Auto-added, not reviewed yet</p>':''}<div class="ah"><b>${esc(it.activity)}</b><span class="num ahrs">${n1(it.hours)} h</span></div><div class="am">${[it.site+(it.site_detail?': '+it.site_detail:''),it.owner,it.machine_id?'Machine '+it.machine_id:''].filter(Boolean).map(x=>`<span>${esc(x)}</span>`).join('')}</div><p class="ad">${esc(it.description)}</p></div>`).join('')}</div><small>To change the activities, set the status to Rejected so the staff member can fix and resend, or delete the day.</small>`;
-    const m=modal('Edit timesheet day',`${fld('Date','work_date','date',`required value="${b.d}" readonly`)}${list}${stat}
+    const m=modal('Edit timesheet day',`${fld('Date','work_date','date',`required value="${b.d}" readonly`)}${list}${r.status==='approved'?'':rejBox(r.rejects,'These comments stay until the day is approved.')}${stat}
       <button type="button" class="btn bad" id="del">Delete this day</button><small>This change is saved in the change log.</small>`,
       async(f,close)=>{await api('admin_ts_set',{...Object.fromEntries(new FormData(f)),user_id:st.suid});close();toast('Saved.');render()});
     $('#del',m.f).onclick=async()=>{if(!confirm('Delete this timesheet day?'))return;try{await api('admin_ts_set',{user_id:st.suid,work_date:b.d,delete:1});m.close();toast('Deleted.');render()}catch(x){$('.err',m.f).textContent=x.message}};

@@ -782,6 +782,19 @@ CREATE TABLE hr_timesheet_items (
   FOREIGN KEY (ts_id) REFERENCES hr_timesheets (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Supervisors' reject comments, shown until the day is approved (closed_at). By person and day: a timesheet left without activities is deleted (update-153).
+CREATE TABLE hr_timesheet_rejects (
+  id          INT AUTO_INCREMENT PRIMARY KEY,
+  user_id     BIGINT UNSIGNED NOT NULL,
+  work_date   DATE NOT NULL,
+  note        VARCHAR(255) NOT NULL,
+  rejected_by VARCHAR(255) NOT NULL,
+  rejected_at DATETIME NOT NULL,
+  closed_at   DATETIME,
+  KEY (user_id, work_date),
+  FOREIGN KEY (user_id) REFERENCES staff (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- One row per person and piece of service work put on a timesheet, so nothing is added twice (update-77).
 CREATE TABLE hr_auto_entries (
   id         INT AUTO_INCREMENT PRIMARY KEY,

@@ -77,7 +77,7 @@ class Team
         if ($staff->is($by)) {
             return 'You cannot remove yourself.';
         }
-        foreach (['hr_attendance', 'hr_clock_days', 'hr_leaves', 'hr_timeoffs', 'hr_timesheets', 'hr_leave_years'] as $t) {
+        foreach (['hr_attendance', 'hr_clock_days', 'hr_leaves', 'hr_timeoffs', 'hr_timesheets', 'hr_timesheet_rejects', 'hr_leave_years'] as $t) {
             if (DB::table($t)->where('user_id', $staff->id)->exists()) {
                 return $staff->name.' has HR records (leave, timesheet or attendance), so the account is kept. Untick Active instead.';
             }

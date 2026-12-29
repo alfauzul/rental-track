@@ -487,6 +487,33 @@ class Hr
             + (SELECT COALESCE(SUM(o.hours),0) FROM hr_timeoffs o WHERE o.user_id=t.user_id AND o.off_date=t.work_date AND o.status IN ('pending','approved')) WHERE t.id=?", [$ts]);
     }
 
+    // ---- Reject comments on timesheets (update-153) ------------------------------------------------
+    // Kept per person and day, not on the timesheet: removing the last activity deletes the timesheet, and the comments must outlive that.
+
+    /** The reject comments still open, oldest first. @return array<int, array<string, list<array{by: string, at: string, note: string}>>> person > day > comments */
+    public static function rejects(array $people, string $from, string $to): array
+    {
+        $out = [];
+        foreach (DB::table('hr_timesheet_rejects')->whereIn('user_id', $people)->whereBetween('work_date', [$from, $to])->whereNull('closed_at')->orderBy('id')->get() as $r) {
+            $out[(int) $r->user_id][$r->work_date][] = ['by' => $r->rejected_by, 'at' => $r->rejected_at, 'note' => $r->note];
+        }
+
+        return $out;
+    }
+
+    public static function keepReject(int $id, string $d, string $by, string $note): void
+    {
+        if ($note !== '') {
+            DB::table('hr_timesheet_rejects')->insert(['user_id' => $id, 'work_date' => $d, 'note' => $note, 'rejected_by' => $by, 'rejected_at' => now()]);
+        }
+    }
+
+    /** The day was approved (or deleted by HR): its comments no longer show. */
+    public static function closeRejects(int $id, string $d): void
+    {
+        DB::table('hr_timesheet_rejects')->where('user_id', $id)->where('work_date', $d)->whereNull('closed_at')->update(['closed_at' => now()]);
+    }
+
     /** After time off changed: bring that day's timesheet total up to date, unless it is already approved. */
     public static function syncDay(int $id, string $d): void
     {
