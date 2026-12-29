@@ -301,6 +301,60 @@ class HrTest extends TestCase
         $this->send($this->hr, 'admin_ts_set', ['user_id' => $this->worker->id, 'work_date' => $d, 'status' => 'rejected'])->assertStatus(423);
     }
 
+    /** zul 29 Dec (update-153): the supervisor's reject comments stay until the day is approved. */
+    public function test_reject_comments_stay_until_approval(): void
+    {
+        $d = $this->workday();
+        $notes = function (Staff $as) use ($d): array {
+            $day = collect($this->read($as, 'week', ['start' => $d])->assertOk()->json('days'))->firstWhere('date', $d);
+
+            return array_column($day['rejects'], 'note');
+        };
+        $sheet = fn () => DB::table('hr_timesheets')->where('user_id', $this->worker->id)->where('work_date', $d);
+        $decide = fn (string $dec, string $note = '') => $this->send($this->boss, 'decide', ['kind' => 'ts', 'id' => $sheet()->value('id'), 'decision' => $dec, 'note' => $note])->assertOk();
+        $submit = fn () => $this->send($this->worker, 'ts_submit', ['date' => $d])->assertOk();
+
+        $this->send($this->worker, 'ts_item_save', $this->activity($d, 8))->assertOk();
+        $submit();
+        $this->read($this->boss, 'pending')->assertJsonPath('ts.0.rejects', []);
+        $decide('rejected', 'Wrong machine ID');
+        $this->assertSame(['Wrong machine ID'], $notes($this->worker));
+
+        // Sent again, recalled and sent once more: still there for both.
+        $submit();
+        $this->assertSame(['Wrong machine ID'], $notes($this->worker));
+        $this->read($this->boss, 'pending')->assertJsonPath('ts.0.rejects.0.note', 'Wrong machine ID')->assertJsonPath('ts.0.rejects.0.by', 'Boss');
+        $this->send($this->worker, 'ts_recall', ['date' => $d])->assertOk();
+        $this->assertSame(['Wrong machine ID'], $notes($this->worker));
+
+        // Removing every activity deletes the timesheet, but not the comments.
+        $this->send($this->worker, 'ts_item_del', ['id' => DB::table('hr_timesheet_items')->where('ts_id', $sheet()->value('id'))->value('id')])->assertOk();
+        $this->assertFalse($sheet()->exists());
+        $this->assertSame(['Wrong machine ID'], $notes($this->worker));
+
+        // A second rejection adds to the first.
+        $this->send($this->worker, 'ts_item_save', $this->activity($d, 7))->assertOk();
+        $submit();
+        $decide('rejected', 'Hours do not match');
+        $submit();
+        $this->read($this->boss, 'pending')->assertJsonCount(2, 'ts.0.rejects');
+        $this->assertSame([], $notes($this->other));
+
+        // HR sending it back to pending keeps them; approval ends them, and they do not come back later.
+        [$y, $m] = explode('-', $d);
+        $row = fn () => collect($this->read($this->hr, 'summary', ['user_id' => $this->worker->id, 'y' => $y, 'm' => (int) $m])->assertOk()->json('rows'))->firstWhere('work_date', $d);
+        $this->send($this->hr, 'admin_ts_set', ['user_id' => $this->worker->id, 'work_date' => $d, 'status' => 'pending'])->assertOk();
+        $this->assertCount(2, $row()['rejects']);
+        $decide('approved');
+        $this->assertSame([], $notes($this->worker));
+        $this->send($this->hr, 'admin_ts_set', ['user_id' => $this->worker->id, 'work_date' => $d, 'status' => 'pending'])->assertOk();
+        $this->assertSame([], $row()['rejects']);
+        $decide('rejected', 'New reason');
+        $this->assertSame(['New reason'], $notes($this->worker));
+        $this->send($this->hr, 'admin_ts_set', ['user_id' => $this->worker->id, 'work_date' => $d, 'status' => 'approved'])->assertOk();
+        $this->assertSame([], $notes($this->worker));
+    }
+
     public function test_overtime_split(): void
     {
         $w = Hr::workTime('office');
