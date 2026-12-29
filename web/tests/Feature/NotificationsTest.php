@@ -277,10 +277,12 @@ class NotificationsTest extends TestCase
         $this->assertStringEndsWith('RM 100.00 · Invoice TIV-107', $got[0]->body);
         $this->assertStringStartsWith('Credit note CN-107 for ', $got[1]->title);
         $this->assertStringStartsWith('Backcharge for ', $got[2]->title);
-        // An issued invoice can't be deleted, so nobody is told.
+        // An issued invoice, with its number.
         $clear();
-        $this->actingAs($acc)->delete("/accounts/{$inv->id}")->assertSessionHas('error');
-        $this->assertSame([], $this->titles($acc));
+        $this->actingAs($acc)->delete("/accounts/{$inv->id}")->assertSessionHas('status');
+        $n = $all($acc)->sole();
+        $this->assertSame('Issued invoice TIV-107 for '.$m->unit_id.' deleted by '.$acc->name, $n->title);
+        $this->assertSame($job->number().' · NOTIFY TEST SDN BHD · RM 500.00 · dated '.today()->format('j M Y'), $n->body);
 
         // A job: everyone with Rental access, the sales PIC who deleted it included.
         $m2 = $this->machine();

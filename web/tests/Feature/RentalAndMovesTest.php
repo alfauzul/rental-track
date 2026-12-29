@@ -634,7 +634,7 @@ class RentalAndMovesTest extends TestCase
         $this->assertNotNull($newLine->fresh()->deleted_at);
         Billing::sync($new->fresh(['machine', 'client']), CarbonImmutable::today()->addDays(2));
         $this->assertSame(0, BillingLine::where('job_id', $new->id)->whereNull('deleted_at')->count(), 'deleted line not made again');
-        $this->actingAs($acc)->delete("/accounts/{$line->id}")->assertSessionHas('error'); // issued: cannot delete
+        $this->actingAs($acc)->delete("/accounts/{$line->id}")->assertSessionHas('status'); // issued ones too (update-158)
 
         $this->actingAs($sales)->get("/rental/{$job->id}")->assertSee('The rental continues as')->assertSee($new->number());
         $this->actingAs($sales)->get("/rental/{$new->id}")->assertSee('Replacement machine');

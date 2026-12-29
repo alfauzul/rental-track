@@ -51,6 +51,17 @@ class InvoiceLine extends Model
         return $this->invoiced ? round((float) $this->net_amount - (float) $this->paid_amount, 2) : (float) $this->amount_to_invoice;
     }
 
+    /** What the browser asks before this invoice is deleted. */
+    public function deleteQuestion(): string
+    {
+        if (! $this->invoiced) {
+            return 'Delete this invoice? It will not be made again.';
+        }
+
+        return 'Delete issued invoice '.($this->invoice_no ?: '#'.$this->id).' dated '.($this->invoice_date?->format('j M Y') ?? '–').', RM '.number_format((float) ($this->invoiced_amount ?? $this->amount_to_invoice), 2)."?\n\n"
+            .'It is deleted in this app only, and the app will not make it again. If it was only marked as issued by mistake, press Cancel, then Edit, and set Invoiced? to No.';
+    }
+
     public function payments(): HasMany
     {
         return $this->hasMany(Payment::class, 'line_id')->whereNull('deleted_at')->orderBy('payment_date')->orderBy('id');

@@ -448,4 +448,77 @@ class BillingAndAccountsTest extends TestCase
         $mail = new MonthlyInvoiceSummary(MonthlySummary::data(CarbonImmutable::parse('2027-01-01')));
         $this->assertCount(1, $mail->attachments());
     }
+
+    private function issue(Staff $by, BillingLine $line, string $no): BillingLine
+    {
+        $this->actingAs($by)->post("/accounts/{$line->id}/invoice", ['invoiced' => '1', 'invoice_no' => $no, 'invoice_date' => today()->toDateString(), 'invoiced_amount' => $line->amount_to_invoice])->assertSessionHas('status');
+
+        return $line->fresh();
+    }
+
+    public function test_an_issued_invoice_can_be_deleted_and_is_not_made_again(): void
+    {
+        $acc = $this->person('accounts');
+        $job = $this->job(['start_date' => today()->toDateString(), 'end_date' => today()->addDays(20)->toDateString(), 'rental_type' => 'weekly', 'rate' => 950]);
+        // Recorded twice, as in Glide: both lines carry the same invoice no.
+        [$one, $two] = array_map(fn ($days) => BillingLine::create(['job_id' => $job->id, 'glide_row_id' => uniqid('g'), 'due_date' => today()->addDays($days), 'amount_to_invoice' => 2035.71,
+            'invoiced' => true, 'invoiced_amount' => 2035.71, 'invoice_no' => 'TIV-DUP', 'invoice_date' => today(), 'machine_unit_id' => $job->machine->unit_id]), [0, 7]);
+
+        $sales = $this->person('sales'); // view only on accounts
+        $this->actingAs($sales)->get("/accounts/{$two->id}")->assertOk()->assertDontSee('Delete issued invoice');
+        $this->actingAs($sales)->delete("/accounts/{$two->id}")->assertForbidden();
+        $this->actingAs($acc)->get("/accounts/{$two->id}")->assertSee('Delete issued invoice TIV-DUP');
+        $this->actingAs($acc)->get("/accounts/{$two->id}/edit")->assertSee('Delete invoice');
+        $this->actingAs($acc)->followingRedirects()->delete("/accounts/{$two->id}")->assertOk()->assertSee('Issued invoice TIV-DUP')->assertSee('2,035.71');
+        $this->assertSame($acc->name, $two->fresh()->deleted_by);
+        $this->assertNull($one->fresh()->deleted_at);
+        $this->actingAs($acc)->get("/accounts/{$two->id}")->assertNotFound();
+
+        // One made by the app does not come back.
+        $app = $this->job(['start_date' => today()->toDateString(), 'end_date' => today()->addDays(20)->toDateString()]);
+        Billing::sync($app);
+        $line = $this->issue($acc, BillingLine::where('job_id', $app->id)->firstOrFail(), 'TIV-APP');
+        $this->actingAs($acc)->delete("/accounts/{$line->id}")->assertSessionHas('status');
+        $this->assertSame(0, Billing::sync($app->fresh()));
+        $this->assertSame(0, InvoiceLine::where('job_id', $app->id)->count());
+    }
+
+    public function test_an_issued_invoice_with_a_payment_or_credit_note_is_not_deleted(): void
+    {
+        $acc = $this->person('accounts');
+        $job = $this->job(['start_date' => today()->toDateString(), 'end_date' => today()->addDays(20)->toDateString()]);
+        Billing::sync($job);
+        $line = $this->issue($acc, BillingLine::where('job_id', $job->id)->firstOrFail(), 'TIV-PAID');
+        $this->actingAs($acc)->post("/accounts/{$line->id}/payments", ['payment_date' => today()->toDateString(), 'amount' => '100']);
+        $this->actingAs($acc)->post("/accounts/{$line->id}/cn", ['cn_no' => 'CN-77', 'cn_date' => today()->toDateString(), 'cn_amount' => '50']);
+        $this->actingAs($acc)->delete("/accounts/{$line->id}")->assertSessionHas('error', fn ($m) => str_contains($m, 'a payment and credit note CN-77'));
+        $this->assertNull($line->fresh()->deleted_at);
+
+        $this->actingAs($acc)->delete("/accounts/{$line->id}/payments/".Payment::where('line_id', $line->id)->value('id'));
+        $this->actingAs($acc)->delete("/accounts/{$line->id}")->assertSessionHas('error');
+        $this->actingAs($acc)->post("/accounts/{$line->id}/clear/cn");
+        // A credit note still to issue goes with its invoice.
+        $cn = BillingLine::create(['job_id' => $job->id, 'credit_for_id' => $line->id, 'due_date' => today(), 'amount_to_invoice' => -10]);
+        $this->actingAs($acc)->delete("/accounts/{$line->id}")->assertSessionHas('status');
+        $this->assertNotNull($line->fresh()->deleted_at);
+        $this->assertNotNull($cn->fresh()->deleted_at);
+    }
+
+    public function test_deleting_an_issued_invoice_keeps_the_entry_for_the_extension(): void
+    {
+        $acc = $this->person('accounts');
+        foreach (['monthly', 'daily'] as $type) {
+            $job = $this->job(['start_date' => today()->subDays(10)->toDateString(), 'end_date' => today()->subDays(3)->toDateString(), 'rental_type' => $type, 'rate' => 300]);
+            Billing::sync($job);
+            $first = $this->issue($acc, BillingLine::where('job_id', $job->id)->firstOrFail(), 'TIV-EXT-'.$type);
+            $job->update(['end_date' => today()->addDays(2)->toDateString()]);
+            Billing::sync($job->fresh());
+            $rest = BillingLine::where('job_id', $job->id)->where('invoiced', false)->whereNull('deleted_at')->firstOrFail();
+            $this->actingAs($acc)->delete("/accounts/{$first->id}")->assertSessionHas('status');
+            Billing::sync($job->fresh());
+            $this->assertNull($rest->fresh()->deleted_at, $type);
+            $this->assertSame([$rest->id], InvoiceLine::where('job_id', $job->id)->pluck('id')->all(), $type);
+            $this->assertEquals($rest->amount_to_invoice, $rest->fresh()->amount_to_invoice, $type);
+        }
+    }
 }

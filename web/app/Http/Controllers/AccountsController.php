@@ -14,6 +14,7 @@ use App\Support\JobPicker;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 
 /** Accounts: invoices, credit notes and payments lists, and recording invoice, payment and credit note on a billing line. */
@@ -376,24 +377,46 @@ class AccountsController extends Controller
     }
 
     /**
-     * Deletes a line not issued yet (e.g. the replacement machine's line after a swap, when the invoice
-     * already issued for the old machine is kept). The billing engine will not make it again.
+     * Deletes an invoice, issued or not (e.g. recorded twice; issued ones since update-158), or a credit note entry not needed.
+     * The billing engine will not make it again. An issued invoice with a payment or an issued credit note is refused until
+     * those are removed, so no money record disappears along with it.
      */
     public function destroy(Request $request, BillingLine $line)
     {
         abort_if($line->deleted_at, 404);
+        $credits = $line->invoiced ? BillingLine::where('credit_for_id', $line->id)->whereNull('deleted_at')->get() : collect();
         if ($line->invoiced) {
-            return back()->with('error', 'This invoice is already issued. Set Invoiced? to No first if it was never sent.');
+            $blocks = array_filter([
+                Payment::where('line_id', $line->id)->whereNull('deleted_at')->exists() ? 'a payment' : null,
+                $line->cn_issued ? 'credit note '.$line->cn_no : null,
+            ]);
+            if ($blocks) {
+                return redirect()->route('accounts.show', $line->id)->with('error', 'This invoice cannot be deleted yet: it has '.implode(' and ', $blocks).'. Remove '.(count($blocks) > 1 ? 'them' : 'it').' first, then delete the invoice.');
+            }
         }
-        $line->update(['deleted_at' => now(), 'deleted_by' => $request->user()->name, 'updated_by' => $request->user()->name]);
+        DB::transaction(function () use ($request, $line, $credits) {
+            // A credit note still to issue has nothing to credit without its invoice.
+            BillingLine::whereIn('id', $credits->pluck('id')->push($line->id))
+                ->update(['deleted_at' => now(), 'deleted_by' => $request->user()->name, 'updated_by' => $request->user()->name]);
+        });
         // The deleted entry has no page any more: the notification opens its rental job, or the list.
         $job = $line->job && ! $line->job->deleted_at ? $line->job : null;
-        Notify::accountsDeleted($line->credit_for_id ? 'Credit note entry' : 'To invoice entry', $line, $line->job, abs((float) $line->amount_to_invoice),
+        $what = match (true) {
+            (bool) $line->credit_for_id => 'Credit note entry',
+            $line->invoiced => trim('Issued invoice '.$line->invoice_no),
+            default => 'To invoice entry',
+        };
+        Notify::accountsDeleted($what, $line, $line->job, abs((float) ($line->invoiced ? ($line->invoiced_amount ?? $line->amount_to_invoice) : $line->amount_to_invoice)),
             $job ? route('rental.show', $job) : route($line->credit_for_id ? 'credit-notes' : 'accounts'), $request->user(),
-            $line->due_date ? 'due '.$line->due_date->format('j M Y') : null);
+            $line->invoiced ? ($line->invoice_date ? 'dated '.$line->invoice_date->format('j M Y') : null) : ($line->due_date ? 'due '.$line->due_date->format('j M Y') : null));
 
         if ($line->credit_for_id) {
             return redirect()->route('credit-notes')->with('status', 'Credit note for '.$line->machine_unit_id.' removed: no CN needed.');
+        }
+        if ($line->invoiced) {
+            // Opens on what is left for the job, so it is easy to see that the right one went.
+            return redirect()->route('accounts', ['tab' => 'all'] + ($job ? ['job' => $job->id] : []))
+                ->with('status', 'Issued invoice '.$line->invoice_no.' for '.$line->machine_unit_id.' deleted.'.($credits->isNotEmpty() ? ' Its credit note still to issue was removed too.' : ''));
         }
 
         return redirect()->route('accounts', ['flagged' => $line->flag_note && ! $line->flag_ack_at ? 1 : null, 'jobs' => $line->job?->mmhe ? 'mmhe' : null])

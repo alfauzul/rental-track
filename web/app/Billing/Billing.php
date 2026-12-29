@@ -128,7 +128,10 @@ class Billing
         $removed = BillingLine::where('job_id', $job->id)->whereNull('glide_row_id')->whereNull('credit_for_id')->where('manual', false)->whereNotNull('deleted_at')
             ->where('deleted_by', '!=', 'Billing')->pluck('period_start')->map(fn ($d) => CarbonImmutable::parse($d)->toDateString())->all();
 
-        $fixed = $lines->where('invoiced', true)->map(fn ($l) => [CarbonImmutable::parse($l->period_start), CarbonImmutable::parse($l->period_end)])->values()->all();
+        // An issued invoice deleted by a person still marks where its days end: the entry for the days after it stays its own.
+        $gone = BillingLine::where('job_id', $job->id)->whereNull('glide_row_id')->whereNull('credit_for_id')->where('manual', false)->where('invoiced', true)
+            ->whereNotNull('deleted_at')->where('deleted_by', '!=', 'Billing')->get();
+        $fixed = $lines->where('invoiced', true)->concat($gone)->filter(fn ($l) => $l->period_start && $l->period_end)->sortBy('period_start')->map(fn ($l) => [CarbonImmutable::parse($l->period_start), CarbonImmutable::parse($l->period_end)])->values()->all();
         $periods = $billable ? array_filter(self::entries($job, $from, $glideEnd, $fixed),
             fn ($p) => $p['start']->lte($today) && ! in_array($p['start']->toDateString(), $removed, true)) : [];
         $swapNote = self::swapNote($job);

@@ -14,9 +14,7 @@
   <div class="acc-page">
     <x-acc-head :title="$l->invoiced ? 'Edit Invoice' : 'Record Invoice'" :back="$view" :trail="[['Invoices', route('accounts')], [$l->invoice_no ?: $l->machine_unit_id, $view]]" />
     <x-flash />
-    @if (! $l->invoiced)
-      <form id="delete-invoice" method="post" action="{{ route('accounts.destroy', $l->id) }}" onsubmit="return confirm('Delete this invoice? It will not be made again.')">@csrf @method('DELETE')</form>
-    @endif
+    <form id="delete-invoice" method="post" action="{{ route('accounts.destroy', $l->id) }}" data-ask="{{ $l->deleteQuestion() }}" onsubmit="return confirm(this.dataset.ask)">@csrf @method('DELETE')</form>
     <form method="post" action="{{ route('accounts.invoice', $l->id) }}" class="acc-card doc" novalidate>
       @csrf
       <section class="doc-sec">
@@ -61,7 +59,7 @@
         </section>
       @endif
       <div class="form-actions plain doc-actions">
-        @if (! $l->invoiced)<button class="btn danger" type="submit" form="delete-invoice" style="margin-right:auto">Delete invoice</button>@endif
+        <button class="btn danger" type="submit" form="delete-invoice" style="margin-right:auto">Delete invoice</button>
         <a class="btn ghost" href="{{ $view }}">Cancel</a>
         <button class="btn" type="submit">Save invoice</button>
       </div>

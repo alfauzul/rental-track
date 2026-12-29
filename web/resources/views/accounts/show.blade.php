@@ -37,9 +37,10 @@
         @if ($isCredit)
           <a class="btn {{ $l->cn_no ? 'ghost' : '' }} small" href="{{ route('accounts.edit', $l->id) }}"><x-icon name="pencil" :size="16" color="currentColor" />{{ $l->cn_no ? 'Edit' : 'Record credit note' }}</a>
         @elseif (! $l->invoiced)
-          <form method="post" action="{{ route('accounts.destroy', $l->id) }}" class="inline" onsubmit="return confirm('Delete this invoice? It will not be made again.')">@csrf @method('DELETE')<button class="btn danger small" type="submit"><x-icon name="trash" :size="16" color="currentColor" />Delete</button></form>
+          <form method="post" action="{{ route('accounts.destroy', $l->id) }}" class="inline" data-ask="{{ $l->deleteQuestion() }}" onsubmit="return confirm(this.dataset.ask)">@csrf @method('DELETE')<button class="btn danger small" type="submit"><x-icon name="trash" :size="16" color="currentColor" />Delete</button></form>
           <a class="btn small" href="{{ route('accounts.edit', $l->id) }}" @if ($mmheBlocked) onclick="document.getElementById('dlg-mmhe').showModal(); return false;" @endif><x-icon name="pencil" :size="16" color="currentColor" />Record invoice</a>
         @else
+          <form method="post" action="{{ route('accounts.destroy', $l->id) }}" class="inline" data-ask="{{ $l->deleteQuestion() }}" onsubmit="return confirm(this.dataset.ask)">@csrf @method('DELETE')<button class="btn danger small" type="submit"><x-icon name="trash" :size="16" color="currentColor" />Delete</button></form>
           <a class="btn ghost small" href="{{ route('accounts.edit', $l->id) }}"><x-icon name="pencil" :size="16" color="currentColor" />Edit</a>
           @if ($balance > 0)<a class="btn small" href="{{ route('accounts.payment.new', $l->id) }}"><x-icon name="pay" :size="16" color="#fff" />Add Payment</a>@endif
         @endif
