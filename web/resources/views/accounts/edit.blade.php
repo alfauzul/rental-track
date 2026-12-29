@@ -15,7 +15,24 @@
     <x-acc-head :title="$l->invoiced ? 'Edit Invoice' : 'Record Invoice'" :back="$view" :trail="[['Invoices', route('accounts')], [$l->invoice_no ?: $l->machine_unit_id, $view]]" />
     <x-flash />
     <form id="delete-invoice" method="post" action="{{ route('accounts.destroy', $l->id) }}" data-ask="{{ $l->deleteQuestion() }}" onsubmit="return confirm(this.dataset.ask)">@csrf @method('DELETE')</form>
-    <form method="post" action="{{ route('accounts.invoice', $l->id) }}" class="acc-card doc" novalidate>
+    @if ($sameNo->isNotEmpty())
+      <dialog id="dlg-same-no" class="sheet" aria-labelledby="same-no-title">
+        <div class="form">
+          <h2 id="same-no-title">Invoice {{ old('invoice_no') }} is already used on this job</h2>
+          @foreach ($sameNo as $o)
+            <p style="margin:10px 0 0">{{ $o->invoiced ? 'Issued invoice' : 'To invoice entry' }} dated {{ $d($o->invoiced ? ($o->invoice_date ?? $o->due_date) : $o->due_date) }}, RM {{ $money($o->invoiced ? ($o->invoiced_amount ?? $o->amount_to_invoice) : $o->amount_to_invoice) }}. <a href="{{ route('accounts.show', $o->id) }}">Open it</a></p>
+          @endforeach
+          <p class="muted" style="margin:10px 0 16px">Nothing is saved yet.{{ $l->invoiced ? '' : ' If that invoice already covers this period, delete this entry instead, so it is not counted twice.' }}</p>
+          <div class="form-actions plain" style="flex-wrap:wrap">
+            <button class="btn ghost" type="button" autofocus onclick="this.closest('dialog').close()">Change no.</button>
+            <button class="btn ghost" type="submit" form="invoice-form" name="same_no_ok" value="1">Save anyway</button>
+            @if (! $l->invoiced)<button class="btn danger" type="submit" form="delete-invoice">Delete this entry</button>@endif
+          </div>
+        </div>
+      </dialog>
+      <script>document.getElementById('dlg-same-no').showModal();</script>
+    @endif
+    <form id="invoice-form" method="post" action="{{ route('accounts.invoice', $l->id) }}" class="acc-card doc" novalidate>
       @csrf
       <section class="doc-sec">
         <div><h2>Billing</h2><p>{{ $from }}</p></div>

@@ -521,4 +521,32 @@ class BillingAndAccountsTest extends TestCase
             $this->assertEquals($rest->amount_to_invoice, $rest->fresh()->amount_to_invoice, $type);
         }
     }
+
+    public function test_the_same_invoice_no_on_the_same_job_is_warned_about(): void
+    {
+        $acc = $this->person('accounts');
+        [$job, $other] = [$this->job(['start_date' => today()->toDateString(), 'end_date' => today()->toDateString()]), $this->job(['start_date' => today()->toDateString(), 'end_date' => today()->toDateString()])];
+        $make = fn ($j) => BillingLine::create(['job_id' => $j->id, 'due_date' => today(), 'amount_to_invoice' => 950, 'manual' => true]);
+        $save = fn ($l, $no, $more = []) => $this->actingAs($acc)->post("/accounts/{$l->id}/invoice", $more + ['invoiced' => '1', 'invoice_no' => $no, 'invoice_date' => today()->toDateString(), 'invoiced_amount' => '950']);
+        [$a, $b, $c] = [$make($job), $make($job), $make($other)];
+
+        $save($a, 'TIV-SAME')->assertSessionMissing('same_no');
+        $save($c, 'TIV-SAME')->assertSessionMissing('same_no'); // another job
+        $save($b, ' tiv-same')->assertRedirect("/accounts/{$b->id}/edit")->assertSessionHas('same_no', [$a->id]);
+        $this->assertFalse($b->fresh()->invoiced);
+        $save($b, 'TIV-SAME', ['invoiced' => '0'])->assertSessionHas('same_no'); // a draft too
+        $this->followingRedirects();
+        $save($b, 'TIV-SAME')->assertSee('Invoice TIV-SAME is already used on this job')->assertSee('Delete this entry')->assertSee('Save anyway');
+        $this->followRedirects = false;
+
+        $save($b, 'TIV-SAME', ['same_no_ok' => '1'])->assertSessionHas('status');
+        $this->assertTrue($b->fresh()->invoiced);
+        $save($b, 'TIV-SAME', ['remarks' => 'x'])->assertSessionMissing('same_no'); // number not changed: not asked again
+        $this->assertSame('x', $b->fresh()->remarks);
+
+        // Deleted entries do not count.
+        $d = $make($job);
+        BillingLine::whereIn('id', [$a->id, $b->id])->update(['deleted_at' => now(), 'deleted_by' => 'T']);
+        $save($d, 'TIV-SAME')->assertSessionHas('status');
+    }
 }

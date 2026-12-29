@@ -173,8 +173,9 @@ class AccountsController extends Controller
             return redirect()->route('accounts.show', $l->id)->with('mmhe_blocked', true);
         }
         $creditFor = $l->credit_for_id ? InvoiceLine::find($l->credit_for_id) : null;
+        $sameNo = InvoiceLine::whereIn('id', session('same_no', []))->orderBy('due_date')->get();
 
-        return view('accounts.edit', compact('l', 'creditFor'));
+        return view('accounts.edit', compact('l', 'creditFor', 'sameNo'));
     }
 
     /** New invoice, manually added (extra charges, a period the rules do not cover...). */
@@ -315,6 +316,18 @@ class AccountsController extends Controller
         ]);
         if (! $issued && Payment::where('line_id', $line->id)->whereNull('deleted_at')->exists()) {
             return back()->withInput()->with('error', 'A payment is recorded on this invoice. Remove the payment first.');
+        }
+
+        // The same number on another entry of this job is usually the same invoice recorded twice (zul 30 Dec, update-159).
+        // Asked once: "Save anyway" sends same_no_ok, for an invoice that really is split over entries.
+        $no = trim((string) ($data['invoice_no'] ?? ''));
+        $sameAsBefore = strcasecmp($no, trim((string) $line->invoice_no)) === 0 && ($line->invoiced || ! $issued);
+        if ($no !== '' && $line->job_id && ! $line->credit_for_id && ! $sameAsBefore && ! $request->boolean('same_no_ok')) {
+            $used = BillingLine::where('job_id', $line->job_id)->where('id', '!=', $line->id)->whereNull('deleted_at')->whereNull('credit_for_id')
+                ->whereRaw('UPPER(TRIM(invoice_no)) = ?', [mb_strtoupper($no)])->orderBy('due_date')->pluck('id');
+            if ($used->isNotEmpty()) {
+                return redirect()->route('accounts.edit', $line->id)->withInput()->with('same_no', $used->all());
+            }
         }
 
         $wasIssued = (bool) $line->invoiced;
