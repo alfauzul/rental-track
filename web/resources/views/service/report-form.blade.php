@@ -30,7 +30,14 @@
 @section('content')
   <style>#rep-customer[readonly] { background: var(--ground); color: var(--muted); cursor: not-allowed; }
     #report-form .row-start { grid-column-start: 1; } #report-form .row-all { grid-column-end: -1; } #report-form .field [hidden] { display: none; }
-    @media (min-width: 421px) { #report-form .machine-pick { grid-row: span 2; align-self: start; } }
+    /* From tablet up: search box level with the first row's boxes, dropdown level with the second row's, tick below (zul 29 Dec). */
+    @media (min-width: 421px) {
+      #report-form .machine-pick { display: contents; }
+      #report-form .machine-pick > .field { grid-area: 1 / 1 / span {{ $editing ? 1 : 2 }}; align-self: start; }
+      #report-form .machine-pick > .client-tick { grid-area: {{ $editing ? 2 : 3 }} / 1; align-self: start; }
+      #report-form .select-search + select { margin-top: 23px; }
+      #report-form .select-search-note { display: none; }
+    }
     #rep-ctype, #rep-power { align-self: flex-start; }
     #rep-power-hint { min-height: 2.5em; line-height: 1.25; } #rep-hours-hint { min-height: 1.25em; line-height: 1.25; } /* so nothing below moves */
     #rep-model:disabled, #rep-serial:disabled { opacity: 1; background: var(--ground); color: var(--muted); }
