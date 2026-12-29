@@ -23,7 +23,7 @@
       document.documentElement.dataset.theme = t;
     })();
   </script>
-  <link rel="stylesheet" href="{{ asset('css/app.css') }}?v=148">
+  <link rel="stylesheet" href="{{ asset('css/app.css') }}?v=150">
   @stack('head')
 </head>
 <body>

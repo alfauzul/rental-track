@@ -47,6 +47,8 @@ Route::middleware('auth')->group(function () {
     // Each person's own side menu: order, and which items show (update-91).
     Route::get('/menu', [HomeController::class, 'menu'])->name('menu');
     Route::post('/menu', [HomeController::class, 'saveMenu'])->name('menu.save');
+    // Each person's own columns in a table, e.g. the Fleet list (update-150).
+    Route::post('/columns/{table}', [\App\Http\Controllers\TableColumnsController::class, 'save'])->name('columns.save');
     Route::get('/profile', [\App\Http\Controllers\ProfileController::class, 'show'])->name('profile');
     Route::post('/profile', [\App\Http\Controllers\ProfileController::class, 'update'])->middleware('throttle:10,1')->name('profile.update');
     Route::get('/profile/photo', [\App\Http\Controllers\ProfileController::class, 'photo'])->name('profile.photo');

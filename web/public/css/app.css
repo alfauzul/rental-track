@@ -609,17 +609,18 @@ form.panel.form:has(.doc-field) { max-width: none; }
 .owner-toggle label:has(input:checked) { border-color: var(--brand); background: var(--brand-tint); color: var(--brand-ink); }
 
 /* Fleet list: status and hourmeter sit tight; the spare width goes to unit and model. */
-.fleet-list th:nth-child(6), .fleet-list td:nth-child(6),
+.fleet-list .st-col,
 table.fleet-list .hours-col { width: 1%; white-space: nowrap; }
-.fleet-list td:nth-child(6) small:not(.narrow-only) { display: block; }
+.fleet-list td.st-col small:not(.narrow-only) { display: block; }
 table.jobs.fleet-list .hours-col { padding-left: 24px; }
 .fleet-list .depot-cell { min-width: 130px; max-width: 260px; }
-/* The switch above the list already says which ownership is shown: the column gives way to Depot on smaller screens. */
-@media (max-width: 1800px) { .fleet-list .own-col { display: none; } table.jobs.fleet-list th, table.jobs.fleet-list td { padding-left: 8px; padding-right: 8px; } table.jobs.fleet-list small.due-text { white-space: normal; } }
+/* The switch above the list already says which ownership is shown: the column gives way to Depot on smaller screens,
+   unless the person picked their columns themselves (own-cols). */
+@media (max-width: 1800px) { .fleet-list:not(.own-cols) .own-col { display: none; } table.jobs.fleet-list th, table.jobs.fleet-list td { padding-left: 8px; padding-right: 8px; } table.jobs.fleet-list small.due-text { white-space: normal; } }
 @media (min-width: 761px) { .g-tools .btn.depots-narrow { display: none; } }
 @media (max-width: 760px) { .page-head .depots-wide { display: none; } }
-.fleet-list td:nth-child(6) small { min-width: 96px; }
-@media (max-width: 760px) { .fleet-list td:nth-child(6) { white-space: normal; } }
+.fleet-list td.st-col small { min-width: 96px; }
+@media (max-width: 760px) { .fleet-list td.st-col { white-space: normal; } }
 /* PMA expiry date already passed: yellow highlight (zul 17 Dec). */
 .pma-past { background: #fde68a; color: #713f12; padding: 2px 6px; border-radius: 4px; font-weight: 600; }
 [data-theme="dark"] .pma-past { background: #854d0e; color: #fef3c7; }
@@ -1229,3 +1230,15 @@ dialog.flash-view.reads[open] { height: calc(100dvh - 24px); }
 
 /* A name whose page this person cannot open is plain text, not a link (update-126, see Access::link). */
 a.link:not([href]), a.link-inline:not([href]), .ro-val a:not([href]), dd a:not([href]) { padding: 0; color: inherit; font-weight: inherit; text-decoration: none; cursor: default; }
+
+/* Columns button above a table (update-150, components/column-picker). On a phone the table has its own short layout. */
+.tabs-row { display: flex; align-items: center; gap: 12px; margin-top: 14px; }
+.tabs-row .seg-tabs { flex: 1; min-width: 0; }
+.cols-btn { flex-shrink: 0; }
+.cols-list { display: grid; margin: 12px 0 16px; }
+.cols-list label { display: flex; align-items: center; gap: 10px; min-height: 38px; font-size: 15px; cursor: pointer; }
+.cols-list input { width: 18px; height: 18px; margin: 0; accent-color: var(--brand); }
+.cols-list small { color: var(--muted); }
+.cols-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.cols-actions [name="standard"] { margin-right: auto; }
+@media (max-width: 760px) { .tabs-row .cols-btn { display: none; } }

@@ -10,6 +10,7 @@ use App\Support\Access;
 use App\Support\Availability;
 use App\Support\Depots;
 use App\Support\GoogleDrive;
+use App\Support\TableColumns;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -68,7 +69,9 @@ class FleetController extends Controller
             ->when($depot, fn ($c) => $c->filter(fn ($r) => $depot === ($r->state === 'rented' ? 'rental' : (string) ($r->machine->depot_id ?? 'none'))))
             ->when($q, fn ($c) => $c->filter(fn ($r) => stripos($r->machine->unit_id.' '.$r->machine->model.' '.$r->machine->category.' '.$r->machine->serial_no.' '.$r->machine->pma_no, $q) !== false));
 
-        $sort = in_array($request->query('sort'), self::SORT, true) ? $request->query('sort') : null;
+        // The sort keys are the column keys: a list is never sorted by a column the person does not see.
+        $cols = TableColumns::shown($request->user(), 'fleet');
+        $sort = in_array($request->query('sort'), array_intersect(self::SORT, $cols), true) ? $request->query('sort') : null;
         if ($sort) {
             $order = array_flip(array_keys(Availability::STATES));
             $key = fn ($r) => match ($sort) {
@@ -91,6 +94,7 @@ class FleetController extends Controller
         return view('fleet.index', [
             'rows' => $rows->values(), 'tab' => $tab, 'tabs' => $tabs, 'counts' => $counts, 'type' => $type, 'owner' => $owner, 'model' => $model, 'category' => $category, 'q' => $q,
             'depot' => $depot, 'depots' => $depots, 'models' => Availability::models(), 'categories' => Availability::categories(),
+            'cols' => $cols, 'ownCols' => TableColumns::isOwn($request->user(), 'fleet'),
         ]);
     }
 
