@@ -176,7 +176,7 @@ class AccountsController extends Controller
         return view('accounts.edit', compact('l', 'creditFor'));
     }
 
-    /** New invoice added by hand (extra charges, a period the rules do not cover...). */
+    /** New invoice, manually added (extra charges, a period the rules do not cover...). */
     public function create(Request $request)
     {
         $job = JobPicker::find($request->query('job'));

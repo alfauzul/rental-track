@@ -145,10 +145,97 @@ class BillingAndAccountsTest extends TestCase
         $this->assertSame([['2026-12-25', '2026-12-25', '240.00']], $back->map(fn ($l) => [$l->period_start->toDateString(), $l->period_end->toDateString(), $l->amount_to_invoice])->all());
         $this->assertStringContainsString('TIV-9', $back[0]->flag_note);
         // Invoiced by hand meanwhile, or an entry deleted by accounts: back, to check.
-        $this->assertStringContainsString('by hand for this job (TIV-10)', $make(['manual' => true, 'invoiced' => true, 'invoice_no' => 'TIV-10', 'invoiced_amount' => 720])[0]->flag_note);
+        $this->assertStringContainsString('manually added for this job (TIV-10)', $make(['manual' => true, 'invoiced' => true, 'invoice_no' => 'TIV-10', 'invoiced_amount' => 700])[0]->flag_note);
         $this->assertStringContainsString('Yenne deleted', $make(['deleted_at' => '2026-12-26 10:00', 'deleted_by' => 'Yenne'])[0]->flag_note);
         // The very entry deleted by accounts stays deleted.
         $this->assertCount(0, $make(['period_start' => '2026-12-25', 'due_date' => '2026-12-25', 'deleted_at' => '2026-12-26 10:00', 'deleted_by' => 'Yenne']));
+    }
+
+    /** Live entries the engine made, as [first day, last day, amount]. */
+    private function entries(RentalJob $job): array
+    {
+        return BillingLine::where('job_id', $job->id)->whereNull('deleted_at')->whereNull('credit_for_id')->where('manual', false)->orderBy('period_start')->get()
+            ->map(fn ($l) => [$l->period_start->toDateString(), $l->period_end->toDateString(), (float) $l->amount_to_invoice])->all();
+    }
+
+    private function glideJob(string $start, string $end, array $attrs = []): RentalJob
+    {
+        return $this->job($attrs + ['start_date' => $start, 'end_date' => $end, 'glide_row_id' => 'g'.uniqid(), 'last_alert_date' => '2026-12-24', 'glide_end_date' => $end]);
+    }
+
+    public function test_extending_an_imported_rental_adds_its_entry(): void
+    {
+        // As RJ-03252: ended 22 Dec in Glide, extended on 28 Dec to 22 Jan.
+        $this->travelTo('2026-12-28 08:40');
+        $sales = $this->person('sales');
+        $job = $this->glideJob('2026-10-23', '2026-12-22', ['rate' => 2000, 'sales_pic' => $sales->name]);
+        Billing::sync($job);
+        $this->assertSame([], $this->entries($job), 'nothing extra while the end date is the one Glide billed');
+        $this->actingAs($sales)->post("/rental/{$job->id}/dates", ['field' => 'end', 'date' => '2027-01-22'])
+            ->assertSessionHas('status', 'End date changed to 22 Jan 2027. 1 new entry added to To invoice.');
+        $this->assertSame([['2026-12-23', '2027-01-22', 2000.0]], $this->entries($job));
+        $this->actingAs($this->person('accounts'))->get('/accounts?q='.$job->machine->unit_id)->assertSee('2,000.00');
+
+        // Ended inside a month: Glide billed 23 Dec - 5 Jan, the app bills the rest of the month from 6 Jan.
+        $job = $this->glideJob('2026-10-23', '2027-01-05', ['rate' => 3000]);
+        $job->update(['end_date' => '2027-02-10']);
+        Billing::sync($job->fresh());
+        $this->assertSame([], $this->entries($job), 'the extra days have not started');
+        Billing::sync($job->fresh(), CarbonImmutable::parse('2027-01-23'));
+        $this->assertSame([['2027-01-06', '2027-01-22', 1600.0], ['2027-01-23', '2027-02-10', 1900.0]], $this->entries($job));
+
+        // Weekly and daily.
+        $weekly = $this->glideJob('2026-12-16', '2026-12-22', ['rental_type' => 'weekly', 'rate' => 700]);
+        $daily = $this->glideJob('2026-12-20', '2026-12-22', ['rental_type' => 'daily', 'rate' => 100]);
+        foreach ([$weekly, $daily] as $j) {
+            $j->update(['end_date' => '2026-12-27']);
+            Billing::sync($j->fresh());
+            $this->assertSame([['2026-12-23', '2026-12-27', 500.0]], $this->entries($j));
+        }
+    }
+
+    public function test_an_extension_already_invoiced_manually_gets_no_second_entry(): void
+    {
+        $this->travelTo('2026-12-29 09:00');
+        $make = function (array $line) {
+            $job = $this->glideJob('2026-10-23', '2026-12-22', ['rate' => 2000]);
+            $job->update(['end_date' => '2027-01-22']);
+            BillingLine::create($line + ['job_id' => $job->id, 'manual' => true, 'invoiced' => true, 'invoice_no' => 'TIV1226/060', 'due_date' => '2026-12-23',
+                'period_start' => '2026-12-23', 'period_end' => '2027-01-22', 'amount_to_invoice' => 2000, 'invoiced_amount' => 2000]);
+            Billing::sync($job->fresh());
+            Billing::sync($job->fresh());
+
+            return $job;
+        };
+        $job = $make([]);
+        $this->assertSame([], $this->entries($job));
+        $this->actingAs($this->person('admin'))->get("/rental/{$job->id}")->assertSee('manually added')->assertDontSee('added by hand');
+        // Another amount, or no period: could be something else (transport), so the entry is made, to check.
+        foreach ([['amount_to_invoice' => 350, 'invoiced_amount' => 350], ['period_start' => null, 'period_end' => null]] as $line) {
+            $job = $make($line);
+            $this->assertSame([['2026-12-23', '2027-01-22', 2000.0]], $this->entries($job));
+            $this->assertStringContainsString('TIV1226/060', BillingLine::where('job_id', $job->id)->where('manual', false)->value('flag_note'));
+        }
+    }
+
+    public function test_extending_after_a_short_last_period_was_invoiced_bills_the_rest(): void
+    {
+        $job = $this->job(['start_date' => '2027-03-01', 'end_date' => '2027-03-10']);
+        Billing::sync($job, CarbonImmutable::parse('2027-03-01'));
+        $issue = fn () => BillingLine::where('job_id', $job->id)->whereNull('deleted_at')->where('invoiced', false)->get()->each(fn ($l) => $l->update(['invoiced' => true, 'invoice_no' => 'T'.$l->id, 'invoiced_amount' => $l->amount_to_invoice]));
+        $issue();
+        $job->update(['end_date' => '2027-03-20']);
+        Billing::sync($job->fresh(), CarbonImmutable::parse('2027-03-11'));
+        $this->assertSame([['2027-03-01', '2027-03-10', 1000.0], ['2027-03-11', '2027-03-20', 1000.0]], $this->entries($job));
+        // Extended again before that entry is issued: the entry grows. A whole month never costs more than the rate.
+        $job->update(['end_date' => '2027-04-05']);
+        Billing::sync($job->fresh(), CarbonImmutable::parse('2027-04-01'));
+        $this->assertSame([['2027-03-01', '2027-03-10', 1000.0], ['2027-03-11', '2027-03-31', 2000.0], ['2027-04-01', '2027-04-05', 500.0]], $this->entries($job));
+        $issue();
+        // Ended early: the credit for the extra days counts from the first day of the month.
+        $job->update(['end_date' => '2027-03-20']);
+        $credits = Billing::creditEarlyEnd($job->fresh(), CarbonImmutable::parse('2027-04-05'), CarbonImmutable::parse('2027-03-20'), 'T');
+        $this->assertSame([-1000.0, -500.0], array_map(fn ($c) => (float) $c->amount_to_invoice, $credits));
     }
 
     public function test_accounts_record_invoice_payment_and_credit_note(): void

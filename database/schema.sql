@@ -201,6 +201,7 @@ CREATE TABLE rental_jobs (
   mmhe_project     VARCHAR(255),
   replaced_job_id  BIGINT UNSIGNED,          -- machine swap: the job (broken-down machine) this job replaces
   last_alert_date  DATE,                    -- last billing line created (was "Recent Alert Invoice")
+  glide_end_date   DATE,                    -- end date Glide billed up to: days after it (extended in the app) are billed here (update-134)
   created_by       VARCHAR(255),
   created_at       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_by       VARCHAR(255),

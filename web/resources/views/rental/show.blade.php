@@ -148,7 +148,7 @@
             <a class="row" href="{{ $l->credit_for_id ? route('credit-notes.show', $l->id) : route('accounts.show', $l->id) }}">
               <div>
                 <strong>{{ $l->credit_for_id ? 'Credit note' : $l->due_date->format('j M Y') }}</strong>
-                <small>{{ $l->period_start?->format('j M') }}@if ($l->period_end) – {{ $l->period_end->format('j M') }}@endif @if ($l->invoice_no) · {{ $l->invoice_no }}@endif @if ($l->manual) · added by hand @endif</small>
+                <small>{{ $l->period_start?->format('j M') }}@if ($l->period_end) – {{ $l->period_end->format('j M') }}@endif @if ($l->invoice_no) · {{ $l->invoice_no }}@endif @if ($l->manual) · manually added @endif</small>
               </div>
               <div class="right">
                 <strong>RM {{ number_format($l->amount(), 2) }}</strong>

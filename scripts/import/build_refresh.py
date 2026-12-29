@@ -156,6 +156,8 @@ def main():
     cur.execute("UPDATE rental_jobs SET created_at = LEAST(start_date, %s), updated_at = updated_at WHERE created_at >= %s", (a.export_date, started))
     # Glide has billed up to the day of the export, so the app's own billing starts the day after.
     cur.execute("UPDATE rental_jobs SET last_alert_date = GREATEST(COALESCE(last_alert_date, %s), %s)", (a.export_date, a.export_date))
+    # Days added to a rental after the export (extensions) are for the app to bill, whenever they start.
+    cur.execute("UPDATE rental_jobs SET glide_end_date = end_date WHERE glide_row_id IS NOT NULL")
 
     hr = import_hr.HrImport(a.hr)
     hr.store(cur)

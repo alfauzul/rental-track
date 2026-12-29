@@ -18,7 +18,9 @@ use Illuminate\Support\Facades\DB;
  * (rate x days, zul's choice), or one line per day when DAILY_ONE_LINE is false.
  *
  * Lines that came from Glide are never touched: for an imported job, the engine starts after the
- * last period Glide alerted (rental_jobs.last_alert_date). Engine lines not yet invoiced follow the
+ * last period Glide alerted (rental_jobs.last_alert_date), or after the end date Glide knew
+ * (rental_jobs.glide_end_date) when the rental was extended in this app. An extension that starts inside a
+ * period already invoiced adds an entry for the extra days only (update-134). Engine lines not yet invoiced follow the
  * job when it changes (new dates or rate, cancelled); invoiced ones are left for accounts.
  */
 class Billing
@@ -104,23 +106,22 @@ class Billing
     public static function sync(RentalJob $job, ?CarbonImmutable $today = null): int
     {
         $today ??= CarbonImmutable::today();
-        // Lines from Glide, credit lines and lines added by hand are not the engine's to change.
+        // Lines from Glide, credit lines and manually added lines are not the engine's to change.
         $lines = BillingLine::where('job_id', $job->id)->whereNull('glide_row_id')->whereNull('credit_for_id')->where('manual', false)->whereNull('deleted_at')->orderBy('period_start')->get();
         $billable = $job->status === 'confirmed' && ! $job->deleted_at;
 
         // Imported job: Glide made its lines up to its last alert, and its data is messy (start dates
         // moved after alerting), so the engine only bills periods that start on or after the switch-over
         // day (config billing.start_date) and after Glide's last alert.
+        // Days after the end date Glide knew (extended here) were never billed by Glide, whenever they start.
         $from = null;
+        $glideEnd = null;
         if ($job->glide_row_id) {
             $from = self::switchOverDay();
             if ($job->last_alert_date && CarbonImmutable::parse($job->last_alert_date)->gte($from)) {
                 $from = CarbonImmutable::parse($job->last_alert_date)->addDay();
             }
-            if ($job->rental_type !== 'daily' || ! self::DAILY_ONE_LINE) {
-                $from = collect(self::periods($job))->first(fn ($p) => $p['start']->gte($from))['start']
-                    ?? CarbonImmutable::parse($job->end_date)->addDay();
-            }
+            $glideEnd = $job->glide_end_date ? CarbonImmutable::parse($job->glide_end_date)->startOfDay() : null;
         }
 
         // Periods accounts deleted on purpose (e.g. after a machine swap, to keep one invoice) are not made again.
@@ -128,13 +129,14 @@ class Billing
             ->where('deleted_by', '!=', 'Billing')->pluck('period_start')->map(fn ($d) => CarbonImmutable::parse($d)->toDateString())->all();
 
         $fixed = $lines->where('invoiced', true)->map(fn ($l) => [CarbonImmutable::parse($l->period_start), CarbonImmutable::parse($l->period_end)])->values()->all();
-        $periods = $billable ? array_filter(self::periods($job, $from, $fixed),
+        $periods = $billable ? array_filter(self::entries($job, $from, $glideEnd, $fixed),
             fn ($p) => $p['start']->lte($today) && ! in_array($p['start']->toDateString(), $removed, true)) : [];
         $swapNote = self::swapNote($job);
+        $manual = $periods ? BillingLine::where('job_id', $job->id)->where('manual', true)->whereNull('credit_for_id')->whereNull('deleted_at')->get() : collect();
 
         $added = 0;
         $keep = [];
-        DB::transaction(function () use ($job, $lines, $periods, $swapNote, $today, &$added, &$keep) {
+        DB::transaction(function () use ($job, $lines, $periods, $swapNote, $today, $manual, &$added, &$keep) {
             foreach ($periods as $p) {
                 $line = $lines->first(fn ($l) => $l->period_start->equalTo($p['start']));
                 $values = [
@@ -142,7 +144,12 @@ class Billing
                     'amount_to_invoice' => $p['amount'], 'machine_unit_id' => $job->machine?->unit_id, 'client_name' => $job->client?->name,
                 ];
                 if (! $line) {
-                    $check = $p['start']->lt($today) ? self::lateNote($job, $p['start'], $p['end']) : null;
+                    // Accounts already added this very invoice manually (same days, same amount): no second one.
+                    if ($manual->contains(fn ($l) => self::overlaps($l, $p) && $l->period_start->lte($p['start']) && $l->period_end->gte($p['end'])
+                        && in_array($p['amount'], [round((float) $l->amount_to_invoice, 2), round((float) $l->invoiced_amount, 2)], true))) {
+                        continue;
+                    }
+                    $check = $p['start']->lt($today) || $manual->contains(fn ($l) => self::overlaps($l, $p)) ? self::lateNote($job, $p['start'], $p['end']) : null;
                     $line = BillingLine::create($values + [
                         'job_id' => $job->id, 'period_start' => $p['start']->toDateString(), 'due_date' => $p['start']->toDateString(),
                         'payment_term_days' => $job->payment_term_days ?? $job->client?->payment_term_days, 'updated_by' => 'Billing',
@@ -171,6 +178,55 @@ class Billing
     }
 
     /**
+     * The entries the engine should have for a job: its billing periods, less what Glide billed, with a period
+     * split where only its first days are invoiced (the rental was extended after that invoice). The rest of
+     * such a period is charged what the whole period costs less what the invoiced days cost.
+     *
+     * @param  list<array{0: CarbonImmutable, 1: CarbonImmutable}>  $fixed  first and last day of each issued invoice
+     * @return list<array{start: CarbonImmutable, end: CarbonImmutable, amount: float}>
+     */
+    private static function entries(RentalJob $job, ?CarbonImmutable $from, ?CarbonImmutable $glideEnd, array $fixed): array
+    {
+        if ($job->rental_type === 'daily' && (self::DAILY_ONE_LINE || $job->batch_daily_billing)) {
+            return self::periods($job, $from && $glideEnd && $glideEnd->lt($from) ? $glideEnd->addDay() : $from, $fixed);
+        }
+        $per = ['monthly' => 30, 'weekly' => 7][$job->rental_type] ?? 1;
+        $out = [];
+        foreach (self::periods($job) as $p) {
+            $cost = fn (CarbonImmutable $to) => $to->gte($p['end']) ? $p['amount']
+                : min($p['amount'], round((float) $job->rate * ($p['start']->diffInDays($to) + 1) / $per, 2));
+            $cursor = $p['start'];
+            if ($from && $p['start']->lt($from) && ! ($glideEnd && $p['start']->gt($glideEnd))) {
+                if (! $glideEnd || $glideEnd->gte($p['end'])) {
+                    continue; // billed by Glide
+                }
+                $cursor = $glideEnd->addDay(); // Glide billed this period up to the end date it knew
+            }
+            $add = function (CarbonImmutable $to) use (&$out, &$cursor, $p, $cost) {
+                $amount = round($cost($to) - ($cursor->gt($p['start']) ? $cost($cursor->subDay()) : 0), 2);
+                if ($amount > 0) {
+                    $out[] = ['start' => $cursor, 'end' => $to, 'amount' => $amount];
+                }
+                $cursor = $to->addDay();
+            };
+            foreach ($fixed as [$fs, $fe]) {
+                if ($fs->equalTo($cursor) && $fe->gte($cursor) && $fe->lt($p['end'])) {
+                    $add($fe);
+                }
+            }
+            $add($p['end']);
+        }
+
+        return $out;
+    }
+
+    /** Whether an invoice line with a billing period shares a day with the given period. */
+    private static function overlaps(BillingLine $l, array $p): bool
+    {
+        return $l->period_start && $l->period_end && $l->period_start->lte($p['end']) && $l->period_end->gte($p['start']);
+    }
+
+    /**
      * For a replacement job (machine swap): the swap note and the last day already covered by an issued
      * invoice of the broken-down machine. New lines up to that day are flagged for accounts to decide on.
      *
@@ -196,17 +252,19 @@ class Billing
     private static function lateNote(RentalJob $job, CarbonImmutable $from, CarbonImmutable $to): ?string
     {
         $others = BillingLine::where('job_id', $job->id)->whereNull('glide_row_id')->whereNull('credit_for_id')->where('due_date', '>=', $from->toDateString())->get();
-        $byHand = $others->first(fn ($l) => $l->manual && ! $l->deleted_at);
+        $byHand = $others->first(fn ($l) => $l->manual && ! $l->deleted_at)
+            ?? BillingLine::where('job_id', $job->id)->where('manual', true)->whereNull('deleted_at')
+                ->where('period_start', '<=', $to->toDateString())->where('period_end', '>=', $from->toDateString())->first();
         $issued = $job->rental_type === 'daily' ? $others->first(fn ($l) => ! $l->manual && $l->invoiced && ! $l->deleted_at) : null;
         $deleted = $others->first(fn ($l) => ! $l->manual && $l->deleted_at && $l->deleted_by !== 'Billing' && $l->period_start?->lte($to));
         $why = match (true) {
-            (bool) $byHand => 'an invoice was also added by hand for this job'.($byHand->invoice_no ? ' ('.$byHand->invoice_no.')' : ''),
+            (bool) $byHand => 'an invoice was also manually added for this job'.($byHand->invoice_no ? ' ('.$byHand->invoice_no.')' : ''),
             (bool) $issued => 'other days of this job are already invoiced'.($issued->invoice_no ? ' ('.$issued->invoice_no.')' : ''),
             (bool) $deleted => $deleted->deleted_by.' deleted an entry for part of these days',
             default => null,
         };
 
-        return $why ? 'This entry was added late, and '.$why.'. Check that '.$from->format('j M').' – '.$to->format('j M Y').' is not invoiced already: delete this entry if it is.' : null;
+        return $why ? ($from->lt(today()) ? 'This entry was added late, and ' : 'For this entry, ').$why.'. Check that '.$from->format('j M').' – '.$to->format('j M Y').' is not invoiced already: delete this entry if it is.' : null;
     }
 
     /** What the rules charge for one stretch of days of a job (the sum of its periods). */
@@ -246,12 +304,19 @@ class Billing
                 $ps = CarbonImmutable::parse($line->period_start);
                 $pe = CarbonImmutable::parse($line->period_end);
             }
+            // An entry for the extra days of an extension starts inside a period: count from that period's first day.
+            $anchor = $ps;
+            if (! $line->glide_row_id && ! $line->manual && $job->rental_type !== 'daily') {
+                $whole = (clone $job)->forceFill(['end_date' => $oldEnd->toDateString()]);
+                $anchor = collect(self::periods($whole))->last(fn ($p) => $p['start']->lte($ps))['start'] ?? $ps;
+            }
+            $before = $anchor->lt($ps) ? self::amountFor($job, $anchor, $ps->subDay()) : 0.0;
             $pe = $pe->min($oldEnd);
             if ($pe->lte($newEnd)) {
                 continue;
             }
-            $full = self::amountFor($job, $ps, $pe);
-            $kept = $ps->gt($newEnd) ? 0.0 : self::amountFor($job, $ps, $newEnd);
+            $full = self::amountFor($job, $anchor, $pe) - $before;
+            $kept = $ps->gt($newEnd) ? 0.0 : self::amountFor($job, $anchor, $newEnd) - $before;
             $paid = (float) ($line->invoiced_amount ?? $line->amount_to_invoice);
             $refund = round(min($paid, max(0, $full - $kept)), 2);
             if ($refund <= 0) {
@@ -290,10 +355,10 @@ class Billing
         return $added;
     }
 
-    /** Cache key of the day's run. "2": the first page opened after update-108 runs it again and puts the removed entries back. */
+    /** Cache key of the day's run. "3": the first page opened after update-134 runs it again and adds the entries of rentals already extended. */
     public static function dayKey(): string
     {
-        return 'billing-sync-2:'.today()->toDateString();
+        return 'billing-sync-3:'.today()->toDateString();
     }
 
     /** Runs syncAll at most once a day, for screens opened before the morning cron has run. */

@@ -3,7 +3,7 @@
 @section('content')
   @php $back = $job && Gate::allows('module', 'rental') ? route('rental.show', $job) : route('accounts'); @endphp
   <div class="acc-page">
-    <x-acc-head title="New Invoice" :back="$back" :trail="[['Invoices', route('accounts')]]" desc="An invoice added by hand, e.g. an extra charge or a period the billing rules do not cover." />
+    <x-acc-head title="New Invoice" :back="$back" :trail="[['Invoices', route('accounts')]]" desc="A manually added invoice, e.g. an extra charge or a period the billing rules do not cover." />
     <x-flash />
     <form method="post" action="{{ route('accounts.store') }}" class="acc-card doc" novalidate>
       @csrf
