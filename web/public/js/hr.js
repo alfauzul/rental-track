@@ -577,7 +577,8 @@ SUB.opts=async()=>{
   <p class="err" id="e" role="alert"></p>`;
 };
 SUB.sum=async()=>{
-  st.users=await api('users_list');if(!st.suid||!st.users.some(u=>u.id==st.suid))st.suid=me.id;
+  st.users=(await api('users_list')).filter(u=>+u.active); // the Name list: active staff only (zul, 29 Dec 2026)
+  if(!st.suid||!st.users.some(u=>u.id==st.suid))st.suid=me.id;
   const d=await api(`summary&user_id=${st.suid}&y=${st.sy}&m=${st.sm}`);st.sumd=d;
   const c=(l,v,u)=>`<div class="card stat"><small>${l}</small><b>${n1(v)}</b><small>${u}</small></div>`,fromOff=n=>n?`Days, ${n} from time off`:'Days';
   return `<div class="hr-filters"><label>Name<select data-chg="suid">${st.users.map(u=>`<option value="${u.id}" ${u.id==st.suid?'selected':''}>${esc(u.name)}</option>`).join('')}</select></label>${ymSel()}</div>

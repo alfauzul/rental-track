@@ -971,7 +971,7 @@ class HrApiController extends Controller
     {
         Hr::syncPeople();
         if (! in_array('staff', Hr::adminTabs($this->me), true)) { // only the name list of Monthly summary, not the Staff tab's details
-            return Hr::rows('SELECT id,name,needs_timesheet FROM hr_people ORDER BY name');
+            return Hr::rows('SELECT id,name,needs_timesheet,active FROM hr_people WHERE active=1 ORDER BY name');
         }
 
         $rows = self::photos(Hr::rows('SELECT u.id,u.id AS pid,u.emp_no,u.full_name,u.name,u.photo,u.email,u.role,p.role AS base_role,u.hr_admin,u.work_type,u.supervisor_id,u.join_date,u.active,u.in_hr,u.needs_timesheet,u.can_sign_in,s.name AS supervisor

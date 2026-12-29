@@ -438,7 +438,16 @@ class HrTest extends TestCase
             $this->send($viewer, $a, ['id' => $viewer->id, 'ym' => '2026-01', 'lock' => 1])->assertForbidden();
         }
         $this->read($viewer, 'me')->assertJsonPath('admin_tabs', ['sum', 'rep', 'end', 'audit']);
-        $this->assertSame(['id', 'name', 'needs_timesheet'], array_keys($this->read($viewer, 'users_list')->json(0)));
+        // Monthly summary's Name list: active staff only (update-155). The Staff tab still gets everyone.
+        $left = $this->person('Lee Left', 'staff');
+        $left->forceFill(['active' => false])->save();
+        $outside = $this->person('Olly Outside', 'staff');
+        DB::table('hr_profiles')->where('staff_id', $outside->id)->update(['in_hr' => 0]);
+        $list = collect($this->read($viewer, 'users_list')->json());
+        $this->assertSame(['id', 'name', 'needs_timesheet', 'active'], array_keys($list[0]));
+        $this->assertContains($viewer->id, $list->pluck('id'));
+        $this->assertEmpty($list->pluck('id')->intersect([$left->id, $outside->id]));
+        $this->assertCount(2, collect($this->read($this->hr, 'users_list')->json())->whereIn('id', [$left->id, $outside->id])->where('active', 0));
         $this->read($viewer, 'pending')->assertForbidden();
         $id = DB::table('hr_leaves')->insertGetId(['user_id' => $this->other->id, 'type' => 'medical', 'start_date' => '2026-02-02', 'end_date' => '2026-02-02', 'days' => 1, 'attachment' => 'local:x.jpg']);
         $this->get(route('hr.attachment', $id))->assertForbidden();
