@@ -106,15 +106,15 @@ class ClockFileTest extends TestCase
         $this->get('/attendance-clock')->assertOk()->assertSee('Matched to a timesheet (1)')->assertSee('2 days with attendance, 1 without')
             ->assertSeeInOrder(['Submit timesheets, but not in the file', 'Clock Boss', 'In the file, but not used (2)', 'Office Person', 'Does not submit timesheets', 'Wan Clock', 'No staff member with this full name']);
 
-        $this->assertSame(['in' => '08:31', 'out' => '17:46', 'min' => 555], $this->day($this->worker, '2026-12-07')['rec']);
-        $this->assertSame(['in' => '08:28', 'out' => null, 'min' => null], $this->day($this->worker, '2026-12-08')['rec']);
+        $this->assertSame(['in' => '08:31', 'out' => '17:46', 'min' => 495, 'brk' => true], $this->day($this->worker, '2026-12-07')['rec']);
+        $this->assertSame(['in' => '08:28', 'out' => null, 'min' => null, 'brk' => false], $this->day($this->worker, '2026-12-08')['rec']);
         $this->assertNull($this->day($this->worker, '2026-12-09')['rec']);
         $this->assertNull($this->day($this->worker, '2026-12-10')['rec']);
         $this->assertSame(0, DB::table('hr_clock_days')->where('user_id', $office->id)->count());
 
         // The month list, and the supervisor's approval, show it next to the hours claimed.
         DB::table('hr_timesheets')->insert(['user_id' => $this->worker->id, 'work_date' => '2026-12-07', 'status' => 'pending', 'hours' => 8]);
-        $this->assertSame(555, $this->getJson(route('hr.api', ['action' => 'sheets', 'y' => 2026, 'm' => 12]))->json('rows.0.rec.min'));
+        $this->assertSame(495, $this->getJson(route('hr.api', ['action' => 'sheets', 'y' => 2026, 'm' => 12]))->json('rows.0.rec.min'));
         $ts = collect($this->actingAs($this->boss)->getJson(route('hr.api', 'pending'))->assertOk()->json('ts'))->firstWhere('user_id', $this->worker->id);
         $this->assertSame('17:46', $ts['rec']['out']);
     }
@@ -124,9 +124,19 @@ class ClockFileTest extends TestCase
         $n = 'Wan Clock Bin Worker';
         $this->upload($this->boss, $this->xlsx([[$n, '07/12/2026', '08:30:00', '17:30:00'], [$n, '08/12/2026', '08:30:00', null], [$n, '09/12/2026', '08:30:00', null]]));
         $this->upload($this->boss, $this->xlsx([[$n, '08/12/2026', '08:30:00', '17:00:00'], [$n, '09/12/2026', null, null]]))->assertSessionHasNoErrors();
-        $this->assertSame(540, $this->day($this->worker, '2026-12-07')['rec']['min']);
-        $this->assertSame(510, $this->day($this->worker, '2026-12-08')['rec']['min']);
+        $this->assertSame(480, $this->day($this->worker, '2026-12-07')['rec']['min']);
+        $this->assertSame(450, $this->day($this->worker, '2026-12-08')['rec']['min']);
         $this->assertNull($this->day($this->worker, '2026-12-09')['rec']);
+    }
+
+    public function test_one_hour_break_comes_off_longer_stays_only(): void
+    {
+        $n = 'Wan Clock Bin Worker';
+        $this->upload($this->admin, $this->xlsx([[$n, '10/12/2026', '08:30:00', '17:30:00'], [$n, '11/12/2026', '08:30:00', '13:31:00'], [$n, '12/12/2026', '08:30:00', '12:30:00'], [$n, '13/12/2026', '20:00:00', '04:00:00']]));
+        foreach (['2026-12-10' => [480, true], '2026-12-11' => [241, true], '2026-12-12' => [240, false], '2026-12-13' => [420, true]] as $d => [$min, $brk]) {
+            $rec = $this->day($this->worker, $d)['rec'];
+            $this->assertSame([$min, $brk], [$rec['min'], $rec['brk']], $d);
+        }
     }
 
     public function test_no_day_is_kept_twice(): void
@@ -137,7 +147,7 @@ class ClockFileTest extends TestCase
         $this->upload($this->admin, $this->xlsx($rows))->assertSessionHasNoErrors(); // the same file again
         $this->upload($this->boss, $this->xlsx([[$n, '08/12/2026', '08:30:00', '17:00:00'], [$n, '09/12/2026', '08:30:00', '17:00:00']]))->assertSessionHasNoErrors(); // dates overlap
         $this->assertSame(['2026-12-07', '2026-12-08', '2026-12-09'], DB::table('hr_clock_days')->where('user_id', $this->worker->id)->orderBy('work_date')->pluck('work_date')->all());
-        $this->assertSame(['in' => '08:30', 'out' => '17:00', 'min' => 510], $this->day($this->worker, '2026-12-08')['rec']);
+        $this->assertSame(['in' => '08:30', 'out' => '17:00', 'min' => 450, 'brk' => true], $this->day($this->worker, '2026-12-08')['rec']);
     }
 
     public function test_wrong_files_are_refused_and_save_nothing(): void
