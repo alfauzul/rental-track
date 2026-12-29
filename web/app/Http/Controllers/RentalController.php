@@ -52,11 +52,13 @@ class RentalController extends Controller
         $today = today()->toDateString();
         // Ended without a DEMOB done: stay in On rent, highlighted and on top, so sales update the end date (zul 25 Dec).
         $late = RentalJob::awaitingDemobIds();
+        $out = RentalJob::onRentNow()->pluck('id');
 
-        $jobs = RentalJob::live()->with(['machine.serviceDue', 'client'])
-            ->when($tab === 'on_rent', fn ($w) => $w->onRentNow())
+        $jobs = RentalJob::live()->with(['machine.serviceDue', 'client', 'movements'])
+            ->when($tab === 'on_rent', fn ($w) => $w->whereIn('id', $out))
             ->when($tab === 'upcoming', fn ($w) => $w->where('status', 'confirmed')->where('start_date', '>', $today))
-            ->when($tab === 'ended', fn ($w) => $w->where('status', 'confirmed')->where('end_date', '<', $today)->whereNotIn('id', $late))
+            // Started and no longer out: past the end date, or the DEMOB is done before it (update-147).
+            ->when($tab === 'ended', fn ($w) => $w->where('status', 'confirmed')->where('start_date', '<=', $today)->whereNotIn('id', $out))
             ->when($tab === 'tentative', fn ($w) => $w->where('status', 'tentative'))
             ->when($q !== '', function ($w) use ($q) {
                 $like = '%'.str_replace(['%', '_'], ['\%', '\_'], $q).'%';
@@ -72,7 +74,7 @@ class RentalController extends Controller
             ->paginate(30)->withQueryString();
 
         $counts = [
-            'on_rent' => RentalJob::onRentNow()->count(),
+            'on_rent' => $out->count(),
             'upcoming' => RentalJob::live()->where('status', 'confirmed')->where('start_date', '>', $today)->count(),
             'tentative' => RentalJob::live()->where('status', 'tentative')->count(),
         ];
@@ -277,8 +279,9 @@ class RentalController extends Controller
             return back()->with('error', 'The new end date is earlier than the current end date. For early DEMOB, a CN will be generated. Choose the date again and confirm.');
         }
         if ($job->status === 'confirmed') {
-            $clash = RentalJob::live()->with('client')->where('machine_id', $job->machine_id)->where('status', 'confirmed')->where('id', '!=', $job->id)
-                ->where('start_date', '<=', $end->toDateString())->where('end_date', '>=', $start->toDateString())->first();
+            // Already back (DEMOB done): only the days the machine was out count against its other bookings.
+            $until = ($back = $job->backOn()) ? $end->min($back->subDay())->max($start) : $end;
+            $clash = RentalJob::holding($start, $until)->with('client')->where('machine_id', $job->machine_id)->where('id', '!=', $job->id)->first();
             if ($clash) {
                 return back()->with('error', 'The machine is booked from '.$clash->start_date->format('j M').' to '.$clash->end_date->format('j M Y').' ('.($clash->client->name ?? 'another job').', '.$clash->number().').');
             }
@@ -429,10 +432,10 @@ class RentalController extends Controller
         }
 
         // PM due or overdue doesn't stop a booking (PM can be done at site); the job is highlighted instead.
-        if ($data['status'] === 'confirmed') {
-            $clash = RentalJob::live()->with('client')->where('machine_id', $data['machine_id'])->where('status', 'confirmed')
-                ->where('id', '!=', $job->id ?? 0)
-                ->where('start_date', '<=', $data['end_date'])->where('end_date', '>=', $data['start_date'])->first();
+        // A job already back keeps its dates while the machine may be out on its next job: nothing to check when only its details change.
+        if ($data['status'] === 'confirmed' && ($creating || $job->status !== 'confirmed' || ! $job->backOn())) {
+            $clash = RentalJob::holding($data['start_date'], $data['end_date'])->with('client')->where('machine_id', $data['machine_id'])
+                ->where('id', '!=', $job->id ?? 0)->first();
             if ($clash) {
                 throw ValidationException::withMessages(['machine_id' => 'This machine is already booked from '.$clash->start_date->format('j M').' to '.$clash->end_date->format('j M Y').' ('.($clash->client->name ?? 'another job').', '.$clash->number().').']);
             }
@@ -619,8 +622,7 @@ class RentalController extends Controller
     /** Machines for the rest of the job: active, not held by open work (Settings > Service), free from the swap date to the end date. PM due is allowed. */
     private function readyMachines(RentalJob $job, \DateTimeInterface $from)
     {
-        $busy = RentalJob::live()->where('status', 'confirmed')->where('id', '!=', $job->id)
-            ->where('start_date', '<=', $job->end_date->toDateString())->where('end_date', '>=', $from->format('Y-m-d'))
+        $busy = RentalJob::holding($from, $job->end_date)->where('id', '!=', $job->id)
             ->pluck('machine_id')
             ->merge(ReadyRules::on('demob') ? RentalJob::awaitingDemob()->pluck('machine_id') : []); // ended, but still out
 

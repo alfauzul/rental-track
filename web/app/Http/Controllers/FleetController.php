@@ -111,7 +111,7 @@ class FleetController extends Controller
         $machine->load('serviceDue');
         $today = CarbonImmutable::today();
         $status = Availability::check($today, $today, null)->first(fn ($r) => $r->machine->id === $machine->id);
-        $jobs = RentalJob::live()->with('client')->where('machine_id', $machine->id)->orderByDesc('start_date')->limit(10)->get();
+        $jobs = RentalJob::live()->with('client', 'movements')->where('machine_id', $machine->id)->orderByDesc('start_date')->limit(10)->get();
         $next = $jobs->where('status', 'confirmed')->filter(fn ($j) => $j->start_date->gt($today))->sortBy('start_date')->first();
         $tasks = DB::table('service_tasks')->where('machine_id', $machine->id)->whereNull('deleted_at')
             ->orderBy('done')->orderByDesc('added_at')->limit(8)->get();

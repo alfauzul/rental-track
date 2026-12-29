@@ -55,6 +55,17 @@
       </p>
     @endif
 
+    @if ($job->backBeforeEnd())
+      <p class="notice warn">The DEMOB was done on {{ $job->backOn()->format('j M Y') }}, before the end date {{ $job->end_date->format('j M Y') }}. The machine is no longer On rental. Invoices still follow the rental period up to the end date.
+        If the client stopped early,
+        @if ($canDates && Gate::allows('module', ['rental', 'edit']))
+          <a class="link-inline" href="{{ route('rental.edit', $job) }}">change the end date</a>.
+        @else
+          the sales PIC ({{ $job->sales_pic ?? 'not set' }}) has to change the end date.
+        @endif
+      </p>
+    @endif
+
     @php $next = \App\Models\RentalJob::nextJobsSoon([$job])[$job->id] ?? null; @endphp
     @if ($next)
       @php $nextIn = (int) today()->diffInDays($next->start_date); @endphp

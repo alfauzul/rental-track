@@ -183,6 +183,11 @@ class MovementController extends Controller
             $movement->machine?->syncHourmeter();
         });
 
-        return back()->with('status', $label.' for '.$movement->machine?->unit_id.' is back to planned.');
+        // Back out on this job: say so when the machine was given to another job in the meantime.
+        $job = $movement->kind === 'demob' && $movement->job?->status === 'confirmed' ? $movement->job : null;
+        $other = $job ? RentalJob::holding(max($job->start_date, today()), max($job->end_date, today()))->with('client')->where('machine_id', $movement->machine_id)->where('id', '!=', $job->id)->orderBy('start_date')->first() : null;
+
+        return back()->with('status', $label.' for '.$movement->machine?->unit_id.' is back to planned.'
+            .($other ? ' Check the bookings: the machine is also booked from '.$other->start_date->format('j M').' to '.$other->end_date->format('j M Y').' ('.($other->client->name ?? 'another job').', '.$other->number().').' : ''));
     }
 }

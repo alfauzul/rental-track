@@ -37,6 +37,7 @@
               $left !== null && $left <= 7 ? ['', $left === 0 ? 'Ends today' : 'Ends in '.$left.'d'] : null,
               $phase === 'tentative' ? ['grey', 'Tentative'] : null,
               $phase === 'cancelled' ? ['grey', 'Cancelled'] : null,
+              $job->backBeforeEnd() ? ['orange', 'Back before end date'] : null,
               $phase === 'ended' && ! $late && ($showEnded ?? false) ? ['grey', 'Ended'] : null,
           ]);
         @endphp

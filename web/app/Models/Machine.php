@@ -96,8 +96,9 @@ class Machine extends Model
     {
         $count = fn (int $n, string $one, string $many) => $n ? $n.' '.($n === 1 ? $one : $many) : null;
         $out = RentalJob::onRentNow()->where('machine_id', $this->id)->pluck('id');
-        $coming = RentalJob::live()->where('machine_id', $this->id)->whereIn('status', ['confirmed', 'tentative'])
-            ->where('end_date', '>=', today()->toDateString())->whereNotIn('id', $out)->count();
+        $coming = RentalJob::live()->with('movements')->where('machine_id', $this->id)->whereIn('status', ['confirmed', 'tentative'])
+            ->where('end_date', '>=', today()->toDateString())->whereNotIn('id', $out)->get()
+            ->reject(fn ($j) => $j->phase() === 'ended')->count(); // back before the end date
 
         return array_values(array_filter([
             $out->isNotEmpty() ? 'it is on rental now ('.RentalJob::find($out->first())->number().')' : null,

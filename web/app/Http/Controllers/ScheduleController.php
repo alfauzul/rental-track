@@ -60,7 +60,7 @@ class ScheduleController extends Controller
         }
         $ids = $machines->pluck('id');
 
-        $jobs = RentalJob::live()->with('client')->whereIn('status', ['confirmed', 'tentative'])->whereIn('machine_id', $ids)
+        $jobs = RentalJob::live()->with('client', 'movements')->whereIn('status', ['confirmed', 'tentative'])->whereIn('machine_id', $ids)
             ->where('start_date', '<=', $to->toDateString())->where('end_date', '>=', $from->toDateString())
             ->orderBy('start_date')->get()->groupBy('machine_id');
         $openService = DB::table('service_tasks')->whereIn('machine_id', $ids)->whereNull('deleted_at')->where('done', false)

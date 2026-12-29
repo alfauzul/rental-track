@@ -45,8 +45,7 @@ class MachineCorrection
             return collect();
         }
 
-        return RentalJob::live()->with('client')->where('status', 'confirmed')->where('id', '!=', $job->id)
-            ->where('start_date', '<=', $job->end_date->toDateString())->where('end_date', '>=', $job->start_date->toDateString())
+        return RentalJob::holding($job->start_date, $job->outUntil())->with('client')->where('id', '!=', $job->id)
             ->orderBy('start_date')->get()->keyBy('machine_id');
     }
 

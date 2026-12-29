@@ -43,7 +43,7 @@
         @forelse ($rows as $r)
           @php
             $m = $r->machine;
-            $busy = $r->jobs->where('status', 'confirmed')->map(fn ($j) => [$j->start_date->toDateString(), $j->end_date->toDateString()])
+            $busy = $r->jobs->where('status', 'confirmed')->map(fn ($j) => [$j->start_date->toDateString(), ($j->outUntil()->lt($j->end_date) ? $j->outUntil()->subDay() : $j->end_date)->toDateString()])
                 ->when($r->late, fn ($c) => $c->push([$r->late->start_date->toDateString(), $today->toDateString()]))->values();
             $pmFrom = $r->pmDue && $r->pmDue->lte($to) ? max(0, $col($r->pmDue)) : null;
           @endphp
@@ -61,14 +61,16 @@
                 <span class="g-pma" style="left: calc(var(--w) * {{ $pma }}); width: var(--w)" title="PMA expires {{ $m->pma_expiry->format('j M Y') }}"></span>
               @endif
               @foreach ($r->jobs as $j)
+                @continue($j->outUntil()->lt($from))
                 @php
                   $s = max(0, $col($j->start_date));
-                  $e = min($days - 1, $col($j->end_date));
+                  $out = $j->outUntil(); // the bar stops on the day the DEMOB was done
+                  $e = min($days - 1, $col($out));
                 @endphp
-                <a class="g-bar {{ $j->status }} @if ($col($j->start_date) < 0) cut-l @endif @if ($col($j->end_date) > $days - 1) cut-r @endif"
+                <a class="g-bar {{ $j->status }} @if ($col($j->start_date) < 0) cut-l @endif @if ($col($out) > $days - 1) cut-r @endif"
                    style="left: calc(var(--w) * {{ $s }}); width: calc(var(--w) * {{ $e - $s + 1 }})"
                    href="{{ route('rental.show', $j) }}"
-                   title="{{ $j->number() }} · {{ $j->client->name ?? '–' }} · {{ $j->start_date->format('j M') }} – {{ $j->end_date->format('j M Y') }}{{ $j->status === 'tentative' ? ' (tentative)' : '' }}">{{ $j->client->name ?? $j->number() }}</a>
+                   title="{{ $j->number() }} · {{ $j->client->name ?? '–' }} · {{ $j->start_date->format('j M') }} – {{ $j->end_date->format('j M Y') }}{{ $j->status === 'tentative' ? ' (tentative)' : '' }}{{ $out->lt($j->end_date) ? ', back '.$out->format('j M Y') : '' }}">{{ $j->client->name ?? $j->number() }}</a>
               @endforeach
               @if ($r->late)
                 @php $s = max(0, $col($r->late->end_date) + 1); $e = min($days - 1, $col($today)); @endphp

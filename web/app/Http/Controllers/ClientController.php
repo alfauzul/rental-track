@@ -72,7 +72,7 @@ class ClientController extends Controller
     public function show(Request $request, Client $client)
     {
         abort_if($client->deleted_at, 404);
-        $jobs = $client->jobs()->with(['machine.serviceDue', 'client'])->orderByDesc('start_date')->paginate(50);
+        $jobs = $client->jobs()->with(['machine.serviceDue', 'client', 'movements'])->orderByDesc('start_date')->paginate(50);
         $stats = $client->jobs()->where('status', 'confirmed')
             ->selectRaw('COUNT(*) n, MIN(start_date) first_start')->first();
         $stats->on_rent = RentalJob::onRentNow()->where('client_id', $client->id)->count();

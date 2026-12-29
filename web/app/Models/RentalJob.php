@@ -137,13 +137,37 @@ class RentalJob extends Model
                     AND s.status = 'done' AND s.deleted_at IS NULL), rental_jobs.end_date)"));
     }
 
-    /** Confirmed jobs with the machine out today: today is in the rental period, or awaitingDemob. */
+    /** The DEMOB of the job is marked done. */
+    private static function demobDone($w, string $sql = '', array $values = []): void
+    {
+        $w->selectRaw('1')->from('movements as d')->whereColumn('d.job_id', 'rental_jobs.id')
+            ->where('d.kind', 'demob')->where('d.status', 'done')->whereNull('d.deleted_at')
+            ->when($sql !== '', fn ($q) => $q->whereRaw($sql, $values));
+    }
+
+    /**
+     * Confirmed jobs that keep the machine busy in a period. Once its DEMOB is done a job lets the machine go from that
+     * day on, also before its end date (update-147): it follows RI and PDI and can take a new job. Billing still goes
+     * by the rental dates.
+     */
+    public function scopeHolding(Builder $q, \DateTimeInterface|string $from, \DateTimeInterface|string $to): Builder
+    {
+        [$from, $to] = array_map(fn ($d) => \Carbon\CarbonImmutable::parse($d)->toDateString(), [$from, $to]);
+        // A job that has not started yet keeps its booking, whatever is marked done on it.
+        return $q->whereNull('rental_jobs.deleted_at')->where('rental_jobs.status', 'confirmed')
+            ->where('rental_jobs.start_date', '<=', $to)->where('rental_jobs.end_date', '>=', $from)
+            ->where(fn ($w) => $w->where('rental_jobs.start_date', '>', today()->toDateString())
+                ->orWhereNotExists(fn ($d) => $from >= today()->toDateString() ? self::demobDone($d)
+                    : self::demobDone($d, 'DATE(COALESCE(d.done_at, d.planned_date)) <= ?', [$from])));
+    }
+
+    /** Confirmed jobs with the machine out today: today is in the rental period and the DEMOB is not done, or awaitingDemob. */
     public function scopeOnRentNow(Builder $q): Builder
     {
         $today = today()->toDateString();
 
         return $q->whereNull('rental_jobs.deleted_at')->where('rental_jobs.status', 'confirmed')
-            ->where(fn ($w) => $w->where(fn ($p) => $p->where('rental_jobs.start_date', '<=', $today)->where('rental_jobs.end_date', '>=', $today))
+            ->where(fn ($w) => $w->where(fn ($p) => $p->holding($today, $today))
                 ->orWhereIn('rental_jobs.id', self::awaitingDemobIds()));
     }
 
@@ -153,7 +177,31 @@ class RentalJob extends Model
         return self::awaitingDemob()->pluck('rental_jobs.id');
     }
 
-    /** on_rent, upcoming, ended, tentative or cancelled: what the lists and chips show. */
+    /** The day the machine came back: its DEMOB is done. Null while it is out (or for a job that is not confirmed). */
+    public function backOn(): ?\Carbon\CarbonImmutable
+    {
+        $demob = $this->status === 'confirmed' ? $this->movements->where('kind', 'demob')->where('status', 'done')->last() : null;
+        $day = $demob?->done_at ?? $demob?->planned_date;
+
+        return $day ? \Carbon\CarbonImmutable::parse($day)->startOfDay() : null;
+    }
+
+    /** Started and back, with an end date that has not passed: the machine is free, the invoices still run to the end date. */
+    public function backBeforeEnd(): bool
+    {
+        return $this->end_date->gte(today()) && $this->start_date->lte(today()) && ($this->backOn()?->lt($this->end_date) ?? false);
+    }
+
+    /** Last day the machine was or will be out on this job, for the schedule. */
+    public function outUntil(): \Carbon\CarbonImmutable
+    {
+        $end = \Carbon\CarbonImmutable::parse($this->end_date)->startOfDay();
+        $back = $this->start_date->lte(today()) ? $this->backOn() : null;
+
+        return $back ? $end->min($back)->max($this->start_date) : $end;
+    }
+
+    /** on_rent, upcoming, ended (also when the DEMOB is done before the end date), tentative or cancelled: what the lists and chips show. */
     public function phase(): string
     {
         if ($this->status !== 'confirmed') {
@@ -163,7 +211,7 @@ class RentalJob extends Model
             return 'upcoming';
         }
 
-        return $this->end_date->lt(today()) ? 'ended' : 'on_rent';
+        return $this->end_date->lt(today()) || $this->backOn() ? 'ended' : 'on_rent';
     }
 
     public function rateText(): string

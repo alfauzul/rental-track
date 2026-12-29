@@ -342,8 +342,7 @@ class ServiceController extends Controller
     {
         $day = \Carbon\Carbon::parse($at)->toDateString();
 
-        return RentalJob::live()->where('machine_id', $machineId)->where('status', 'confirmed')
-            ->where('start_date', '<=', $day)->where('end_date', '>=', $day)->orderByDesc('start_date')->value('id');
+        return RentalJob::holding($day, $day)->where('machine_id', $machineId)->orderByDesc('start_date')->value('id');
     }
 
     private function callLists(?ServiceCall $call = null): array

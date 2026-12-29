@@ -99,7 +99,7 @@ class SearchController extends Controller
 
     private function jobs(array $words, string $q): Builder
     {
-        $j = RentalJob::live()->with(['machine.serviceDue', 'client']);
+        $j = RentalJob::live()->with(['machine.serviceDue', 'client', 'movements']);
         foreach ($words as $word) {
             $like = self::like($word);
             $j->where(fn ($w) => $w->where('site_name', 'like', $like)

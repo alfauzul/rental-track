@@ -12,6 +12,7 @@ use Illuminate\Support\Collection;
  * (open workshop task, or between DEMOB and a fresh PDI: see Readiness), then on rental (booked on a confirmed job in the period),
  * each with the bookings that block it and the day it is free again.
  * Which of these hold a machine back is set in Settings > Service (ReadyRules).
+ * A machine whose DEMOB is done is back, also before the end date of its rental (RentalJob::holding).
  * A machine whose rental ended without a DEMOB done is still On rental today (RentalJob::awaitingDemob).
  */
 class Availability
@@ -53,16 +54,14 @@ class Availability
             ->orderBy('unit_id')->get();
         $ids = $machines->pluck('id');
 
-        $jobs = RentalJob::live()->with('client')->where('status', 'confirmed')->whereIn('machine_id', $ids)
-            ->where('start_date', '<=', $end->toDateString())->where('end_date', '>=', $start->toDateString())
+        // Not the ones whose DEMOB is done: that machine is back, also before the end date (update-147).
+        $jobs = RentalJob::holding($start, $end)->with('client')->whereIn('machine_id', $ids)
             ->orderBy('start_date')->get()->groupBy('machine_id');
         $openWork = Readiness::openWork();
         // DEMOB -> RI -> PDI -> ready (zul 20 Dec): machines between those steps are In service (still bookable).
         $stages = Readiness::stages($ids);
         // A machine on rent today but back before the new start date is still ready for the period; say so.
-        $onRentNow = RentalJob::live()->where('status', 'confirmed')->whereIn('machine_id', $ids)
-            ->where('start_date', '<=', today()->toDateString())->where('end_date', '>=', today()->toDateString())
-            ->get()->keyBy('machine_id');
+        $onRentNow = RentalJob::holding(today(), today())->whereIn('machine_id', $ids)->get()->keyBy('machine_id');
 
         // The next booking after the period: a machine is still ready for a gap before it.
         $next = RentalJob::live()->where('status', 'confirmed')->whereIn('machine_id', $ids)
