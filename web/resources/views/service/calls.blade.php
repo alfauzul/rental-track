@@ -3,7 +3,7 @@
 
 @section('content')
   <x-page-header title="Service calls" :sub="$counts['open'].' open'" :back="route('home')">
-    @can('module', ['service', 'edit'])<a href="{{ route('service.calls.create') }}" class="btn white">+ Service call</a>@endcan
+    <a href="{{ route('service.calls.create') }}" class="btn white">+ Service call</a>
   </x-page-header>
   <div class="section lift">
     <form method="get" action="{{ route('service.calls') }}" class="panel g-tools">

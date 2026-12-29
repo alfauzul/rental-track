@@ -46,11 +46,75 @@ class ServiceTest extends TestCase
         if ($r) {
             $this->actingAs($svc)->get("/service/reports/{$r->id}")->assertOk()->assertSee($r->report_no);
         }
-        // View only: can look, can't log.
+        // View only: can look and log a call, not work on it.
         $view = $this->person('view_only');
         DB::table('staff_access')->insert(['staff_id' => $view->id, 'module' => 'service', 'level' => 'view']);
-        $this->actingAs($view)->get('/service/calls')->assertOk()->assertDontSee('+ Service call');
-        $this->actingAs($view)->get('/service/calls/new')->assertForbidden();
+        $this->actingAs($view)->get('/service/calls')->assertOk()->assertSee('+ Service call');
+        $this->actingAs($view)->get('/service/calls/new')->assertOk();
+    }
+
+    /** zul 29 Dec (update-135): everyone can add a service call. Everything after that still needs Service access. */
+    public function test_anyone_can_add_a_service_call(): void
+    {
+        $m = $this->machine();
+        $job = RentalJob::forceCreate(['machine_id' => $m->id, 'client_id' => DB::table('clients')->value('id'), 'status' => 'confirmed', 'rental_type' => 'monthly', 'rate' => 1000,
+            'start_date' => today()->subDays(5), 'end_date' => today()->addDays(20), 'created_at' => now()]);
+        $other = ServiceCall::create(['job_id' => $job->id, 'machine_id' => $m->id, 'reported_at' => now(), 'issue' => 'Someone else reported this', 'closed' => false]);
+        $person = function (array $levels) {
+            $s = $this->person('view_only');
+            foreach (['rental', 'move', 'service', 'accounts', 'back_charge', 'master', 'reports'] as $mod) {
+                DB::table('staff_access')->insert(['staff_id' => $s->id, 'module' => $mod, 'level' => $levels[$mod] ?? 'none']);
+            }
+
+            return $s;
+        };
+        $log = function (Staff $who, string $issue) use ($m) {
+            $this->flushSession();
+            $res = $this->actingAs($who)->post('/service/calls', ['machine_id' => $m->id, 'reported_at' => now()->format('Y-m-d\TH:i'), 'issue' => $issue]);
+
+            return [$res, ServiceCall::latest('id')->first()];
+        };
+
+        // Service View: opens the call, may add photos of the problem to the call just logged, and nothing more.
+        $view = $person(['service' => 'view']);
+        [$res, $call] = $log($view, 'Viewer call');
+        $res->assertRedirect("/service/calls/{$call->id}");
+        $this->assertSame([$job->id, $view->name], [$call->job_id, $call->reported_by]);
+        $this->get("/service/calls/{$call->id}")->assertOk()->assertSee('data-photo-box="before"  data-url=', false)->assertDontSee('data-photo-box="after"  data-url=', false)->assertDontSee('Close call');
+        $photo = fn ($c, $slot) => $this->postJson("/service/calls/{$c->id}/photos", ['slot' => $slot, 'photo' => \Illuminate\Http\UploadedFile::fake()->image('p.jpg')]);
+        $this->assertNotSame(403, $photo($call, 'before')->status());
+        $photo($call, 'after')->assertForbidden();
+        $photo($other, 'before')->assertForbidden();
+        $this->get("/service/calls/{$other->id}")->assertOk()->assertDontSee('data-url=', false);
+        $this->post("/service/calls/{$call->id}/close")->assertForbidden();
+        $this->get("/service/calls/{$call->id}/edit")->assertForbidden();
+        $call->update(['closed' => true]);
+        $photo($call, 'before')->assertForbidden();
+
+        // No Service access: back to the job, the machine, or a fresh form. The calls themselves stay closed.
+        $sales = $person(['rental' => 'view']);
+        $this->actingAs($sales)->get("/rental/{$job->id}")->assertOk()->assertSee('+ Service call')->assertDontSee('Someone else reported this');
+        $this->get('/service/calls/new?job='.$job->id)->assertOk()->assertSee('value="'.$m->id.'" selected', false);
+        [$res, $call] = $log($sales, 'Sales call');
+        $res->assertRedirect("/rental/{$job->id}");
+        $this->get("/rental/{$job->id}")->assertSee($call->number().' logged.');
+        $this->get("/service/calls/{$call->id}")->assertForbidden();
+        $photo($call, 'before')->assertForbidden();
+        $log($person(['master' => 'view']), 'Fleet call')[0]->assertRedirect("/fleet/{$m->id}");
+
+        $none = $person([]);
+        $this->actingAs($none)->get('/services')->assertOk()->assertSee('Add Service Call')->assertDontSee('PM due');
+        [$res, $call] = $log($none, 'Call from nobody');
+        $res->assertRedirect('/service/calls/new');
+        $this->get('/service/calls/new')->assertOk()->assertSee($call->number().' logged.');
+        $this->assertSame('Call from nobody', $call->issue);
+        $this->get('/service/calls')->assertForbidden();
+    }
+
+    public function test_guest_cannot_add_a_service_call(): void
+    {
+        $this->get('/service/calls/new')->assertRedirect('/login');
+        $this->post('/service/calls', ['issue' => 'x'])->assertRedirect('/login');
     }
 
     public function test_service_home_has_one_reports_tile(): void

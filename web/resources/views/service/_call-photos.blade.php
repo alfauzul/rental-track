@@ -2,9 +2,10 @@
 @php
   use App\Models\ServiceCall;
   $label = ServiceCall::PHOTO_SLOTS[$slot];
+  $canAdd = in_array($slot, $photoSlots, true); // Service Edit, or the person who just logged the call
   $list = $call->photos->where('slot', $slot);
 @endphp
-<div class="call-photos" data-photo-box="{{ $slot }}" @if ($canEdit) data-url="{{ route('service.calls.photos.store', $call) }}" data-can-remove="{{ $call->closed ? 0 : 1 }}" @endif>
+<div class="call-photos" data-photo-box="{{ $slot }}" @if ($canAdd) data-url="{{ route('service.calls.photos.store', $call) }}" data-can-remove="{{ $call->closed ? 0 : 1 }}" @endif>
   <h2>{{ $label }}</h2>
   <div class="slot-grid" data-photos>
     @if ($old)
@@ -16,14 +17,14 @@
     @foreach ($list as $ph)
       <div class="slot">
         <a class="slot-img" href="{{ $ph->url() }}" target="_blank" rel="noopener"><img src="{{ $ph->url() }}" alt="{{ $label }} photo" loading="lazy"></a>
-        @if ($canEdit && ! $call->closed)<button type="button" class="btn ghost small photo-remove" data-url="{{ route('service.calls.photos.destroy', [$call, $ph]) }}">Remove</button>@endif
+        @if ($canAdd && ! $call->closed)<button type="button" class="btn ghost small photo-remove" data-url="{{ route('service.calls.photos.destroy', [$call, $ph]) }}">Remove</button>@endif
       </div>
     @endforeach
   </div>
-  @if ($canEdit && $drive)
+  @if ($canAdd && $drive)
     <x-photo-buttons :multiple="true" />
     <p class="hint" data-photo-msg role="status"></p>
-  @elseif ($canEdit)
+  @elseif ($canAdd)
     <p class="hint">Google Drive is not connected, so photos can't be saved yet. An admin can connect it under Settings &gt; Google Drive.</p>
   @elseif (! $old && $list->isEmpty())
     <p class="muted" style="margin:0">No photos.</p>

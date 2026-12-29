@@ -31,6 +31,7 @@ class Shortcuts
         ],
         'Service' => [
             'service' => ['Service', 'service', 'service'],
+            'new_call' => ['Add Service Call', 'add', 'service.calls.create'], // open to everyone (update-135)
             'service_call' => ['Service Call', 'call', 'service.calls'],
             'pm_reports' => ['PM Reports', 'report', ['service.reports', ['kind' => 'all']]],
             'pm_due' => ['PM due', 'pm', 'service.due'],

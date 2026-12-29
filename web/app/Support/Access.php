@@ -17,7 +17,7 @@ class Access
     public const MODULES = [
         'rental' => ['name' => 'Rental jobs', 'hint' => 'Jobs, dates, sites, remarks'],
         'move' => ['name' => 'MOB and DEMOB', 'hint' => 'Transport, hourmeter. Anyone with Service can also mark done or undo'],
-        'service' => ['name' => 'Service', 'hint' => 'Service calls, PM, PMA, and marking MOB/DEMOB done'],
+        'service' => ['name' => 'Service', 'hint' => 'Service calls, PM, PMA, and marking MOB/DEMOB done. Anyone can add a service call'],
         'accounts' => ['name' => 'Accounts', 'hint' => 'Invoice, payment, CN. Also needed to see any rate or amount in the app'],
         'back_charge' => ['name' => 'Back charge', 'hint' => 'Charges to clients (amounts need Accounts)'],
         'master' => ['name' => 'Master data', 'hint' => 'Fleet, clients, drivers'],

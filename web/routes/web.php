@@ -188,12 +188,14 @@ Route::middleware('auth')->group(function () {
         });
     });
 
+    // Anyone signed in can log a service call, whatever their access (update-135). Working on it still needs Service Edit.
+    Route::get('/service/calls/new', [\App\Http\Controllers\ServiceController::class, 'createCall'])->name('service.calls.create');
+    Route::post('/service/calls', [\App\Http\Controllers\ServiceController::class, 'storeCall'])->name('service.calls.store');
+
     // Phase 4 screens; Glide stays in use for these until they are built.
     Route::middleware('module:service')->group(function () {
         Route::get('/service', [\App\Http\Controllers\ServiceController::class, 'index'])->name('service');
         Route::get('/service/calls', [\App\Http\Controllers\ServiceController::class, 'calls'])->name('service.calls');
-        Route::get('/service/calls/new', [\App\Http\Controllers\ServiceController::class, 'createCall'])->middleware('module:service,edit')->name('service.calls.create');
-        Route::post('/service/calls', [\App\Http\Controllers\ServiceController::class, 'storeCall'])->middleware('module:service,edit')->name('service.calls.store');
         Route::get('/service/calls/{call}', [\App\Http\Controllers\ServiceController::class, 'showCall'])->whereNumber('call')->name('service.calls.show');
         Route::get('/service/calls/{call}/edit', [\App\Http\Controllers\ServiceController::class, 'editCall'])->middleware('module:service,edit')->name('service.calls.edit');
         Route::put('/service/calls/{call}', [\App\Http\Controllers\ServiceController::class, 'updateCall'])->middleware('module:service,edit')->name('service.calls.update');
@@ -202,8 +204,8 @@ Route::middleware('auth')->group(function () {
         Route::delete('/service/calls/{call}/visits/{visit}', [\App\Http\Controllers\ServiceController::class, 'destroyVisit'])->middleware('module:service,edit')->name('service.calls.visits.destroy');
         Route::post('/service/calls/{call}/close', [\App\Http\Controllers\ServiceController::class, 'close'])->middleware('module:service,edit')->name('service.calls.close');
         Route::post('/service/calls/{call}/reopen', [\App\Http\Controllers\ServiceController::class, 'reopen'])->middleware('module:service,edit')->name('service.calls.reopen');
-        Route::post('/service/calls/{call}/photos', [\App\Http\Controllers\ServiceController::class, 'addCallPhoto'])->middleware('module:service,edit')->name('service.calls.photos.store');
-        Route::delete('/service/calls/{call}/photos/{photo}', [\App\Http\Controllers\ServiceController::class, 'deleteCallPhoto'])->middleware('module:service,edit')->name('service.calls.photos.destroy');
+        Route::post('/service/calls/{call}/photos', [\App\Http\Controllers\ServiceController::class, 'addCallPhoto'])->name('service.calls.photos.store');
+        Route::delete('/service/calls/{call}/photos/{photo}', [\App\Http\Controllers\ServiceController::class, 'deleteCallPhoto'])->name('service.calls.photos.destroy');
         Route::get('/service/tasks', [\App\Http\Controllers\ServiceController::class, 'tasks'])->name('service.tasks');
         Route::get('/service/tasks/new', [\App\Http\Controllers\ServiceController::class, 'createTask'])->middleware('module:service,edit')->name('service.tasks.create');
         Route::post('/service/tasks', [\App\Http\Controllers\ServiceController::class, 'storeTask'])->middleware('module:service,edit')->name('service.tasks.store');

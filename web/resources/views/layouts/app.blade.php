@@ -45,7 +45,7 @@
     </main>
 
     {{-- Phone: bottom bar with Home raised in the middle. Inside Service it switches to the service bar (zul 19 Dec). --}}
-    @if (request()->routeIs('service', 'service.*'))
+    @if (request()->routeIs('service', 'service.*') && \App\Support\Access::opens(auth()->user(), 'service'))
       @php $kind = request('kind'); @endphp
       <nav class="tabs" aria-label="Service" @unless (\App\Support\Access::opens(auth()->user(), 'service.new')) style="grid-template-columns: repeat(4, minmax(0, 1fr))" @endunless>
         <a href="{{ route('service.calls') }}" @class(['on' => request()->routeIs('service.calls*')])><x-icon name="call" :size="24" color="currentColor" />Service Call</a>

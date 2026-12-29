@@ -124,5 +124,5 @@
       </div>
     </div>
   </div>
-  @if ($canEdit)<script src="{{ asset('js/photo-upload.js') }}?v=65"></script>@endif
+  @if ($photoSlots)<script src="{{ asset('js/photo-upload.js') }}?v=65"></script>@endif
 @endsection

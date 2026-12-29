@@ -18,7 +18,7 @@
     @can('module', ['master', 'edit'])<form method="post" action="{{ route('fleet.restore', $machine) }}">@csrf<button class="btn white" type="submit">Restore</button></form>@endcan
    @else
     @can('module', ['rental', 'edit'])@if ($state === 'ready')<a href="{{ route('rental.create', ['unit' => $machine->unit_id]) }}" class="btn white ghostish">Book</a>@endif @endcan
-    @can('module', ['service', 'edit'])<a href="{{ route('service.calls.create', ['machine' => $machine->id]) }}" class="btn white ghostish">+ Service call</a>@endcan
+    <a href="{{ route('service.calls.create', ['machine' => $machine->id]) }}" class="btn white ghostish">+ Service call</a>
     @can('module', ['master', 'edit'])<a href="{{ route('fleet.edit', $machine) }}" class="btn white">Edit</a>@endcan
    @endif
   </x-page-header>

@@ -1,10 +1,11 @@
 @extends('layouts.app', ['title' => $call->exists ? 'Edit '.$call->number() : 'New service call'])
 @php
   $v = fn ($f, $d = null) => old($f, $call->{$f} instanceof \DateTimeInterface ? $call->{$f}->format('Y-m-d\TH:i') : ($call->{$f} ?? $d));
+  $list = route(\App\Support\Access::opens(auth()->user(), 'service.calls') ? 'service.calls' : 'home');
 @endphp
 
 @section('content')
-  <x-page-header :title="$call->exists ? 'Edit '.$call->number() : 'New service call'" :back="$call->exists ? route('service.calls.show', $call) : route('service.calls')" />
+  <x-page-header :title="$call->exists ? 'Edit '.$call->number() : 'New service call'" :back="$call->exists ? route('service.calls.show', $call) : $list" />
   <div class="section lift">
     <form method="post" action="{{ $call->exists ? route('service.calls.update', $call) : route('service.calls.store') }}" class="panel form" novalidate>
       @csrf @if ($call->exists) @method('PUT') @endif
@@ -34,7 +35,7 @@
       <label class="field">Issue<textarea name="issue" rows="4" required placeholder="What is wrong with the machine?">{{ old('issue', \App\Support\Money::text($call->issue)) }}</textarea></label>
       <label class="check"><input type="checkbox" name="in_house" value="1" @checked($v('in_house'))><span>In-house (machine in our workshop, not at a client)</span></label>
       <div class="form-actions">
-        <a class="btn ghost" href="{{ $call->exists ? route('service.calls.show', $call) : route('service.calls') }}">Cancel</a>
+        <a class="btn ghost" href="{{ $call->exists ? route('service.calls.show', $call) : $list }}">Cancel</a>
         <button class="btn" type="submit">{{ $call->exists ? 'Save changes' : 'Log call' }}</button>
       </div>
     </form>

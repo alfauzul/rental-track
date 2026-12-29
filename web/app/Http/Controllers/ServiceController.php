@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Hr\AutoEntries;
+use App\Support\Access;
 use App\Support\Money;
 use App\Support\Notify;
 use App\Support\ReadyRules;
@@ -28,6 +29,9 @@ use Throwable;
 class ServiceController extends Controller
 {
     use KeepsPhotos, ListFilters;
+
+    /** Session list of the calls this person logged since signing in. */
+    private const LOGGED = 'logged_calls';
 
     public const CALL_TABS = ['open' => 'Open', 'closed' => 'Closed', 'stale' => 'Not closed in Glide', 'all' => 'All'];
 
@@ -119,15 +123,34 @@ class ServiceController extends Controller
         Notify::send('service_call_new', 'Service call '.$call->number().' for '.($call->machine->unit_id ?? 'a machine').' created by '.$request->user()->name,
             self::callSummary($call), route('service.calls.show', $call), $request->user());
 
-        return redirect()->route('service.calls.show', $call)->with('status', $call->number().' logged. You can add photos of the problem below.');
+        // Whoever logs a call can add photos of the problem to it, also without Service Edit, until they sign out (update-135).
+        $request->session()->push(self::LOGGED, $call->id);
+        // Without Service access the call itself stays closed: go to the job or machine it is about.
+        [$page, $record] = match (true) {
+            Access::opens($request->user(), 'service.calls.show') => ['service.calls.show', $call],
+            $call->job !== null && Access::opens($request->user(), 'rental.show') => ['rental.show', $call->job],
+            Access::opens($request->user(), 'fleet.show') => ['fleet.show', $call->machine],
+            default => ['service.calls.create', []],
+        };
+
+        return redirect()->route($page, $record)->with('status', $call->number().' logged. '
+            .($page === 'service.calls.show' ? 'You can add photos of the problem below.' : 'The service team can see it now.'));
     }
 
-    public function showCall(ServiceCall $call)
+    /** Photos: Service Edit, or the "before" photos of an open call this person just logged. */
+    private function canPhoto(Request $request, ServiceCall $call, string $slot): bool
+    {
+        return Access::allows($request->user(), 'service', 'edit')
+            || ($slot === 'before' && ! $call->closed && in_array($call->id, $request->session()->get(self::LOGGED, []), true));
+    }
+
+    public function showCall(Request $request, ServiceCall $call)
     {
         abort_if($call->deleted_at, 404);
         $call->load('machine', 'job.client', 'photos', 'visits');
 
-        return view('service.call', ['call' => $call, 'team' => Staff::serviceTeam($call->visits->pluck('helpers')->flatten()->filter()->all()), 'drive' => GoogleDrive::connected()]);
+        return view('service.call', ['call' => $call, 'team' => Staff::serviceTeam($call->visits->pluck('helpers')->flatten()->filter()->all()), 'drive' => GoogleDrive::connected(),
+            'photoSlots' => array_values(array_filter(array_keys(ServiceCall::PHOTO_SLOTS), fn ($s) => $this->canPhoto($request, $call, $s)))]);
     }
 
     public function editCall(ServiceCall $call)
@@ -277,6 +300,7 @@ class ServiceController extends Controller
     {
         abort_if($call->deleted_at, 404);
         $data = $this->validatePhoto($request, ['slot' => ['required', Rule::in(array_keys(ServiceCall::PHOTO_SLOTS))]]);
+        abort_unless($this->canPhoto($request, $call, $data['slot']), 403);
         if ($call->photos()->where('slot', $data['slot'])->count() >= ServiceCall::MAX_PHOTOS) {
             return response()->json(['message' => 'Up to '.ServiceCall::MAX_PHOTOS.' photos each for before and after. Remove one first.'], 422);
         }
@@ -291,10 +315,10 @@ class ServiceController extends Controller
     }
 
     /** Open calls only: a closed call keeps its photos (reopen it to remove one). */
-    public function deleteCallPhoto(ServiceCall $call, Photo $photo)
+    public function deleteCallPhoto(Request $request, ServiceCall $call, Photo $photo)
     {
         abort_if($call->deleted_at || (int) $photo->service_call_id !== (int) $call->id, 404);
-        abort_if($call->closed, 403);
+        abort_if($call->closed || ! $this->canPhoto($request, $call, (string) $photo->slot), 403);
         $this->dropPhoto($photo);
 
         return response()->json(['ok' => true]);

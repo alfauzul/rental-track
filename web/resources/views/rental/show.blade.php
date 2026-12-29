@@ -179,11 +179,11 @@
       </div>
     @endif
 
-    @can('module', ['service'])
-      @php $calls = \App\Models\ServiceCall::live()->where('job_id', $job->id)->latest('reported_at')->get(); @endphp
+    {{-- Anyone can log a call (update-135); the calls themselves need Service access. --}}
+      @php $seesCalls = Gate::allows('module', ['service']); $calls = ! $seesCalls ? [] : \App\Models\ServiceCall::live()->where('job_id', $job->id)->latest('reported_at')->get(); @endphp
       <div class="panel">
         <div class="row" style="border-top:0;padding:0"><h2>Service calls</h2>
-          @can('module', ['service', 'edit'])<a class="btn ghost small" href="{{ route('service.calls.create', ['job' => $job->id]) }}">+ Service call</a>@endcan</div>
+          <a class="btn ghost small" href="{{ route('service.calls.create', ['job' => $job->id]) }}">+ Service call</a></div>
         @forelse ($calls as $c)
           @php [$sl, $sc] = \App\Models\ServiceCall::STATES[$c->state()]; @endphp
           <a class="row" href="{{ route('service.calls.show', $c) }}">
@@ -191,10 +191,9 @@
             <div class="right"><small>{{ $c->reported_at?->format('j M Y') }}</small></div>
           </a>
         @empty
-          <p class="muted" style="margin:0">No service calls for this job.</p>
+          <p class="muted" style="margin:0">{{ $seesCalls ? 'No service calls for this job.' : 'Report a problem with this machine to the service team.' }}</p>
         @endforelse
       </div>
-    @endcan
 
     <div class="panel">
       <h2>Remarks</h2>
