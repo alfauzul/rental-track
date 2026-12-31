@@ -15,7 +15,7 @@ Artisan::command('inspire', function () {
 })->purpose('Display an inspiring quote');
 
 // Every morning (Plesk scheduled task at 8:00 AM): make the day's billing lines, the PMA expiry alerts, then the emails
-// that Settings > Email notifications has switched on: the PMA list, the daily summary, and on the 1st the monthly summary.
+// that Settings > Email notifications has switched on: the PMA list, the To invoice email if there are new entries, and on the 1st the monthly summary.
 // Then the backup to Google Drive, if the one at midnight did not work: see backup:daily below.
 Artisan::command('billing:daily {--no-email : Only make the billing lines} {--monthly : Send the monthly summary today too}', function () {
     try {
@@ -27,13 +27,15 @@ Artisan::command('billing:daily {--no-email : Only make the billing lines} {--mo
         \App\Support\Notify::flush();
         $this->info("PMA expiry alerts: $pma machine(s)");
         if ($this->option('no-email')) {
+            DailySummary::skip();
+
             return 0;
         }
         if ($pma) { // 0 when the alerts already went out today, so the email goes once a day too
             $this->info('PMA expiry email sent to '.\App\Support\EmailNotices::pmaExpiring().' people.');
         }
-        $sent = DailySummary::send();
-        $this->info($sent ? "Invoice summary sent to $sent people." : 'No daily summary sent (switched off, nothing to invoice, or nobody to send to).');
+        $sent = DailySummary::sendNew();
+        $this->info($sent ? "To invoice email sent to $sent people." : 'No To invoice email sent (switched off, no new entries, or nobody to send to).');
         if (today()->day === 1 || $this->option('monthly')) {
             $sent = MonthlySummary::send();
             $this->info($sent ? "Monthly summary sent to $sent people." : 'No monthly summary sent (switched off or no addresses).');

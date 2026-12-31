@@ -41,7 +41,7 @@ Make sure `rentaltrack/storage` and `rentaltrack/bootstrap/cache` are writable (
 ## 5. Scheduled jobs (from Phase 3)
 
 Two tasks: `billing:daily` at 8:00 AM and `backup:daily` at 12 midnight (Malaysia time). The first makes the day's billing lines, then emails
-the "To invoice" list to accounts.
+the "To invoice" list to accounts if there are new entries (an entry made earlier, e.g. with a new job, is emailed at once).
 
 Plesk: **Websites & Domains > Scheduled Tasks > Add Task**
 - Task type: **Run a PHP script**
@@ -56,8 +56,8 @@ Command form (cPanel cron, or if the panel asks for a command):
 php /home/boom-lift.com.my/rentaltrack/artisan billing:daily
 ```
 
-If the task has not run yet, opening Home or Invoices as an accounts person makes the day's lines anyway;
-only the email needs the task.
+If the task has not run yet, opening Home or Invoices as an accounts person makes the day's lines and sends the To invoice email anyway;
+the other 8 AM emails need the task.
 
 Add a second task the same way, arguments `backup:daily`, daily at 00:00. It saves the backup to Google Drive (folder Rental Track / Backups, 3 newest days): the whole
 database as .sql.gz and Excel files per part of the business. The 8 AM task tries again if there is no backup of that day yet. Settings > Backup shows the last one. To restore, import the

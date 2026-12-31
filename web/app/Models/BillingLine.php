@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Billing\DailySummary;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -17,6 +18,12 @@ class BillingLine extends Model
 
     // No column filter: a value for a column the database lacks (an update SQL not run yet) fails loudly instead of being dropped.
     protected $guarded = [];
+
+    /** Any new entry, from the billing rules or manually added, can go out in the "To invoice" email. */
+    protected static function booted(): void
+    {
+        static::created(fn () => DailySummary::entryAdded());
+    }
 
     protected function casts(): array
     {

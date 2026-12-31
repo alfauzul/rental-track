@@ -64,7 +64,7 @@
         <div class="mail-row"><input type="checkbox" checked disabled aria-label="Set or reset password, always on">
           <div class="mail-fixed"><strong>Set or reset password</strong><small>Always on, to the person who asks for it. Without it nobody could get back in.</small></div></div>
       </section>
-      <p class="muted" style="margin:0;font-size:13px">People reached by a default recipient can switch a kind off for themselves in Profile › Notifications, except the two invoice summaries. The 8 AM emails need the scheduled task on the server.</p>
+      <p class="muted" style="margin:0;font-size:13px">People reached by a default recipient can switch a kind off for themselves in Profile › Notifications, except To invoice and the monthly invoice summary. The 8 AM emails need the scheduled task on the server.</p>
       <div class="form-actions"><button class="btn" type="submit">Save</button></div>
     </form>
     <datalist id="mail-staff">

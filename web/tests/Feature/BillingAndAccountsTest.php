@@ -404,6 +404,7 @@ class BillingAndAccountsTest extends TestCase
         $this->actingAs($sales)->get("/rental/{$job->id}")->assertSee('RM 700.00')->assertSee('To invoice');
 
         $this->assertSame(['accounts@equip-inc.com'], DailySummary::recipients());
+        Mail::assertSent(InvoiceSummary::class, 1); // as soon as the new job is saved
         $this->artisan('billing:daily')->assertSuccessful();
         Mail::assertSent(Mailable::class, fn ($mail) => $mail->hasTo('accounts@equip-inc.com'));
     }
@@ -425,7 +426,7 @@ class BillingAndAccountsTest extends TestCase
         $mmhe = $job('MMHE CLIENT', 0, ['mmhe' => true, 'mmhe_project' => 'P']);
         $job('MMHE CLIENT 2', 1, ['mmhe' => true, 'mmhe_project' => 'P']);
         $future = BillingLine::create(['client_name' => 'FUTURE CLIENT', 'due_date' => today()->addDay(), 'amount_to_invoice' => 5, 'manual' => true]);
-        $this->assertSame(1, DailySummary::send($me->email));
+        DailySummary::send($me->email);
 
         Mail::assertSent(InvoiceSummary::class, function ($m) use ($now, $late, $future) {
             $html = $m->render();
@@ -441,6 +442,59 @@ class BillingAndAccountsTest extends TestCase
         });
         $this->actingAs($me)->get('/accounts?jobs=non_mmhe&tab=to_be_invoiced')->assertOk()
             ->assertSee($now->machine->unit_id)->assertSee($late->machine->unit_id)->assertDontSee($mmhe->machine->unit_id);
+    }
+
+    public function test_to_invoice_email_goes_out_when_an_entry_appears_and_once(): void
+    {
+        DB::table('staff')->update(['active' => false]);
+        DB::table('app_settings')->where('name', 'like', 'invoice_%')->delete();
+        DB::table('invoice_lines')->update(['deleted_at' => now(), 'deleted_by' => 'x']);
+        Settings::flush();
+        $acc = $this->person('accounts');
+        $box = Mail::mailer('array')->getSymfonyTransport();
+        $box->flush();
+        $sent = function () use ($box) {
+            $out = $box->messages()->map(fn ($m) => [$m->getOriginalMessage()->getSubject(), $m->getOriginalMessage()->getHtmlBody()])->all();
+            $box->flush();
+
+            return $out;
+        };
+        $renewal = $this->job(['start_date' => today()->subDay()->toDateString(), 'end_date' => today()->addDays(9)->toDateString(), 'rental_type' => 'weekly', 'rate' => 700]);
+        $mmhe = $this->job(['start_date' => today()->toDateString(), 'end_date' => today()->addDays(9)->toDateString(), 'mmhe' => true, 'mmhe_project' => 'P']);
+
+        // The first page of the day makes the entry and emails it; the second does not again.
+        $this->actingAs($acc)->get('/accounts')->assertOk();
+        $mail = $sent();
+        $this->assertCount(1, $mail);
+        $this->assertSame('To invoice: '.$renewal->machine->unit_id, $mail[0][0]);
+        $this->assertStringContainsString('there is <strong>1</strong> invoice to be issued', $mail[0][1]);
+        $this->assertStringNotContainsString('>New<', $mail[0][1]);
+        $this->get('/accounts')->assertOk();
+        $this->artisan('billing:daily')->assertSuccessful();
+        $this->assertSame([], $sent());
+
+        // A manually added entry: at once, and only it is marked New.
+        $form = ['job' => $renewal->number(), 'due_date' => today()->toDateString(), 'amount' => '88', 'remarks' => 'Transport'];
+        $this->post('/accounts', $form)->assertSessionHasNoErrors();
+        $this->assertNotNull($hand = BillingLine::where('manual', true)->whereNull('deleted_at')->latest('id')->first());
+        $mail = $sent();
+        $this->assertCount(1, $mail);
+        $this->assertStringContainsString('Amount: RM 88.00', $mail[0][1]);
+        $this->assertSame(1, substr_count($mail[0][1], '>New<'));
+
+        // Invoiced, then set back: not new. An MMHE entry alone sends nothing.
+        $hand->update(['invoiced' => true]);
+        $this->artisan('billing:daily');
+        $hand->update(['invoiced' => false]);
+        BillingLine::create(['job_id' => $mmhe->id, 'due_date' => today(), 'amount_to_invoice' => 5, 'manual' => true]);
+        $this->artisan('billing:daily');
+        $this->assertSame([], $sent());
+
+        // Switched off: nothing goes out.
+        Settings::set('invoice_daily_enabled', '0', 'x');
+        BillingLine::create(['client_name' => 'C', 'due_date' => today(), 'amount_to_invoice' => 5, 'manual' => true]);
+        $this->artisan('billing:daily');
+        $this->assertSame([], $sent());
     }
 
     public function test_monthly_summary_counts_last_month(): void
