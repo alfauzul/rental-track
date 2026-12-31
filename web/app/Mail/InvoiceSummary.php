@@ -7,13 +7,14 @@ use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Envelope;
 use Illuminate\Support\Collection;
 
+/** The daily "To invoice" email: see DailySummary. */
 class InvoiceSummary extends Mailable
 {
-    public function __construct(public Collection $lines, public int $earlier) {}
+    public function __construct(public Collection $today, public Collection $late, public int $mmhe) {}
 
     public function envelope(): Envelope
     {
-        return new Envelope(subject: 'Invoice Summary for Today, '.today()->format('j M Y').' ('.$this->lines->count().')');
+        return new Envelope(subject: 'To invoice, '.today()->format('j M Y').': '.$this->today->count().' due today'.($this->late->isNotEmpty() ? ', '.$this->late->count().' late' : ''));
     }
 
     public function content(): Content

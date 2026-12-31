@@ -42,7 +42,7 @@ class EmailNotices
         'timeoff_decision' => ['HR', 'Time off approved or rejected', 'When a time off request is decided.', ['requester', 'none'], true],
         'timesheet_request' => ['HR', 'Timesheet submission', 'When someone submits a day of their timesheet.', ['approver', 'hr_admins', 'none'], true],
         'timesheet_decision' => ['HR', 'Timesheet approved or rejected', 'When a submitted timesheet is decided.', ['requester', 'none'], true],
-        'invoice_daily' => ['Accounts', 'To invoice summary', 'Every morning at 8 AM: the billing lines due to invoice that day, with a link to each.', ['accounts_edit', 'admins', 'none'], true],
+        'invoice_daily' => ['Accounts', 'To invoice', 'Every morning at 8 AM: the Non-MMHE invoices to issue that day, the late ones, and how many MMHE invoices are to be issued.', ['accounts_edit', 'admins', 'none'], true],
         'invoice_monthly' => ['Accounts', 'Monthly invoice summary', 'On the 1st at 8 AM, for the month just ended: invoiced, paid, credit notes, what is still open, and the largest overdue clients.', ['none', 'accounts_edit', 'admins'], false],
         'accounts' => ['Accounts', 'Invoice, credit note, backcharge or payment', 'Each time one is issued, or a payment is recorded.', ['admins', 'accounts', 'none'], false],
         'accounts_deleted' => ['Accounts', 'Invoice, credit note, backcharge or payment deleted', 'Each time one is deleted.', ['admins', 'accounts', 'none'], false],

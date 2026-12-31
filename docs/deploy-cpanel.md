@@ -41,7 +41,7 @@ Make sure `rentaltrack/storage` and `rentaltrack/bootstrap/cache` are writable (
 ## 5. Scheduled jobs (from Phase 3)
 
 Two tasks: `billing:daily` at 8:00 AM and `backup:daily` at 12 midnight (Malaysia time). The first makes the day's billing lines, then emails
-"Invoice Summary for Today" to accounts.
+the "To invoice" list to accounts.
 
 Plesk: **Websites & Domains > Scheduled Tasks > Add Task**
 - Task type: **Run a PHP script**

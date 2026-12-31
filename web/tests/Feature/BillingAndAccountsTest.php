@@ -408,6 +408,41 @@ class BillingAndAccountsTest extends TestCase
         Mail::assertSent(Mailable::class, fn ($mail) => $mail->hasTo('accounts@equip-inc.com'));
     }
 
+    public function test_daily_to_invoice_email_matches_the_non_mmhe_list(): void
+    {
+        Mail::fake();
+        $this->travelTo(today()->setTime(11, 52));
+        DB::table('invoice_lines')->update(['deleted_at' => now(), 'deleted_by' => 'x']);
+        $me = $this->person('accounts');
+        $job = function (string $client, int $daysAgo, array $more = []) {
+            $id = DB::table('clients')->insertGetId(['name' => $client]);
+
+            return $this->job($more + ['client_id' => $id, 'start_date' => today()->subDays($daysAgo)->toDateString(), 'end_date' => today()->addDays(3)->toDateString(), 'rental_type' => 'daily', 'rate' => 100]);
+        };
+        // Nothing opened the app today: the email makes the day's entries itself (it said 0 on 31 Dec 2026).
+        $now = $job('OXXIE & CO', 0);
+        $late = $job('LATE CLIENT', 2);
+        $mmhe = $job('MMHE CLIENT', 0, ['mmhe' => true, 'mmhe_project' => 'P']);
+        $job('MMHE CLIENT 2', 1, ['mmhe' => true, 'mmhe_project' => 'P']);
+        $future = BillingLine::create(['client_name' => 'FUTURE CLIENT', 'due_date' => today()->addDay(), 'amount_to_invoice' => 5, 'manual' => true]);
+        $this->assertSame(1, DailySummary::send($me->email));
+
+        Mail::assertSent(InvoiceSummary::class, function ($m) use ($now, $late, $future) {
+            $html = $m->render();
+            $this->assertSame('To invoice, '.today()->format('j M Y').': 1 due today, 1 late', $m->envelope()->subject);
+            $this->assertStringContainsString('Client: OXXIE &amp; CO, Machine: '.$now->machine->unit_id.', Amount: RM 400.00</li>', $html);
+            $this->assertStringContainsString('Client: LATE CLIENT, Machine: '.$late->machine->unit_id.', Amount: RM 600.00 (due '.today()->subDays(2)->format('j M Y').')', $html);
+            $this->assertStringNotContainsString('MMHE CLIENT', $html);
+            $this->assertStringNotContainsString($future->client_name, $html);
+            $this->assertStringContainsString('there are <strong>2</strong> invoices to be issued', $html);
+            $this->assertStringContainsString('/accounts?jobs=non_mmhe&amp;tab=to_be_invoiced', $html);
+
+            return true;
+        });
+        $this->actingAs($me)->get('/accounts?jobs=non_mmhe&tab=to_be_invoiced')->assertOk()
+            ->assertSee($now->machine->unit_id)->assertSee($late->machine->unit_id)->assertDontSee($mmhe->machine->unit_id);
+    }
+
     public function test_monthly_summary_counts_last_month(): void
     {
         $job = $this->job(['start_date' => '2027-01-05', 'end_date' => '2027-03-04']);
