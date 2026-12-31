@@ -1,7 +1,7 @@
 @php
   $item = fn ($l) => 'Client: '.($l->client_name ?: '–').', Machine: '.($l->machine_unit_id ?: '–').', Amount: '
       .($l->amount_to_invoice === null ? 'not set' : 'RM '.number_format((float) $l->amount_to_invoice, 2));
-  // "New" is shown only when some of the entries were emailed before.
+  // "New" is shown only when there are other entries too.
   $tag = $new->count() < $today->count() + $late->count() ? $new->pluck('id')->all() : [];
   $list = route('accounts', ['jobs' => 'non_mmhe', 'tab' => 'to_be_invoiced']);
 @endphp
@@ -33,5 +33,5 @@
   <p style="margin:0 0 16px">For MMHE jobs, there {{ $mmhe === 1 ? 'is' : 'are' }} <strong>{{ $mmhe ?: 'no' }}</strong> {{ Str::plural('invoice', $mmhe) }} to be issued as of today.</p>
 
   <p style="margin:0">Open the To invoice list (Non-MMHE):<br><a href="{{ $list }}" style="color:#1f5bc8">{{ $list }}</a></p>
-  <p style="margin:24px 0 0;color:#8a93a3;font-size:12px">Sent by Rental Track when a new entry appears in To invoice (Non-MMHE). Amounts follow the billing rules; enter the actual invoice amount in the app.</p>
+  <p style="margin:24px 0 0;color:#8a93a3;font-size:12px">Sent by Rental Track every morning, and when a new entry is added. Amounts follow the billing rules; enter the actual invoice amount in the app.</p>
 </body></html>

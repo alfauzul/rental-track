@@ -340,20 +340,33 @@ class Billing
         return $made;
     }
 
+    private static bool $dailyRun = false;
+
+    /** Whether the entries being made are those of syncAll (the next periods of running rentals). */
+    public static function inDailyRun(): bool
+    {
+        return self::$dailyRun;
+    }
+
     /** Runs the engine for every job that can still have lines to make or change. */
     public static function syncAll(?CarbonImmutable $today = null): int
     {
         $today ??= CarbonImmutable::today();
         $added = 0;
-        RentalJob::with(['machine', 'client'])
-            ->where('start_date', '<=', $today->toDateString())
-            ->where(function ($q) use ($today) {
-                $q->where(fn ($q) => $q->where('status', 'confirmed')->whereNull('deleted_at')->where('end_date', '>=', $today->subDays(62)->toDateString()))
-                    ->orWhereIn('id', BillingLine::select('job_id')->whereNull('glide_row_id')->whereNull('deleted_at')->where('invoiced', false));
-            })
-            ->orderBy('id')->each(function (RentalJob $job) use ($today, &$added) {
-                $added += self::sync($job, $today);
-            });
+        self::$dailyRun = true;
+        try {
+            RentalJob::with(['machine', 'client'])
+                ->where('start_date', '<=', $today->toDateString())
+                ->where(function ($q) use ($today) {
+                    $q->where(fn ($q) => $q->where('status', 'confirmed')->whereNull('deleted_at')->where('end_date', '>=', $today->subDays(62)->toDateString()))
+                        ->orWhereIn('id', BillingLine::select('job_id')->whereNull('glide_row_id')->whereNull('deleted_at')->where('invoiced', false));
+                })
+                ->orderBy('id')->each(function (RentalJob $job) use ($today, &$added) {
+                    $added += self::sync($job, $today);
+                });
+        } finally {
+            self::$dailyRun = false;
+        }
 
         return $added;
     }
@@ -372,5 +385,6 @@ class Billing
 
             return true;
         });
+        DailySummary::opened();
     }
 }

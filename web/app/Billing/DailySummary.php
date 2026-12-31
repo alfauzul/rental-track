@@ -6,23 +6,24 @@ use App\Mail\InvoiceSummary;
 use App\Models\InvoiceLine;
 use App\Support\EmailNotices;
 use App\Support\Settings;
-use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 
 /**
  * The "To invoice" email to accounts: the Non-MMHE entries due today and the late ones, listed as on Invoices > To invoice,
- * and how many MMHE invoices are to be issued. Sent as soon as new Non-MMHE entries appear there (zul 31 Dec 2026, update-161),
- * once per entry: a new BillingLine asks for the check (see BillingLine::booted), and billing:daily checks too.
+ * and how many MMHE invoices are to be issued. Sent two ways (zul 31 Dec 2026, update-162):
+ * - every morning at 8 by billing:daily, which covers the next periods of running rentals; when that task did not run,
+ *   by the first person with Accounts access who opens Home or Invoices from 8:15;
+ * - at once when a Non-MMHE entry is added by a new job, an extension or by hand (see BillingLine::booted).
  */
 class DailySummary
 {
-    /** app_settings name: ids of the entries already emailed. */
-    private const EMAILED = 'invoice_daily_emailed';
+    /** app_settings name: the day the morning list was last sent. */
+    private const SENT_ON = 'invoice_daily_sent_on';
 
-    private static bool $pending = false;
+    /** Entries added on this page. @var list<int> */
+    private static array $added = [];
 
     private static ?int $hookedApp = null;
 
@@ -42,76 +43,96 @@ class DailySummary
     }
 
     /** An entry was added: once the page has been sent to the browser, email it. All entries of one page go in one email. */
-    public static function entryAdded(): void
+    public static function entryAdded(int $id): void
     {
-        self::$pending = true;
+        self::$added[] = $id;
+        self::hook();
+    }
+
+    /** Someone opened Home or Invoices: send the morning list if the 8 AM task did not. */
+    public static function opened(): void
+    {
+        if (now()->format('H:i') >= '08:15' && self::morningDue()) {
+            self::hook();
+        }
+    }
+
+    private static function hook(): void
+    {
         if (self::$hookedApp === spl_object_id(app())) {
             return;
         }
         self::$hookedApp = spl_object_id(app());
         app()->terminating(function () {
             self::$hookedApp = null;
-            if (! self::$pending) {
-                return;
-            }
             try {
-                self::sendNew();
-            } catch (\Throwable $e) { // Not marked as emailed, so the next check tries again.
+                // After a failed try the next one waits 10 minutes, so not every page tries.
+                if (now()->format('H:i') >= '08:15' && self::morningDue() && Cache::add('to-invoice-morning-try', true, 600)) {
+                    self::sendMorning();
+                }
+                self::sendAdded();
+            } catch (\Throwable $e) {
                 Log::error('To invoice email failed: '.$e->getMessage());
             }
         });
     }
 
-    /** Forget the entries just added (billing:daily --no-email). The next check still finds them. */
-    public static function skip(): void
+    private static function morningDue(): bool
     {
-        self::$pending = false;
+        return self::enabled() && Settings::get(self::SENT_ON) !== today()->toDateString() && self::recipients();
     }
 
-    /** Emails the list if there are entries on it that were not emailed before. Returns the number of people it went to. */
-    public static function sendNew(): int
+    /** The morning list, once a day, unless there is nothing to invoice. Returns the number of people it went to. */
+    public static function sendMorning(): int
     {
-        self::$pending = false;
-        if (! self::enabled() || ! ($to = self::recipients())) {
-            return 0;
-        }
-
-        // One at a time, so two people opening the app together do not send the same entries twice.
-        return Cache::lock('to-invoice-email', 60)->block(10, function () use ($to) {
-            Billing::syncAllOncePerDay();
-            self::$pending = false;
+        // One at a time, so the task and a person opening the app do not both send it.
+        return Cache::lock('to-invoice-email', 60)->block(10, function () {
             Settings::flush();
-            $emailed = json_decode((string) Settings::get(self::EMAILED), true) ?: [];
-            $lines = self::due()->mmhe(false)->orderBy('due_date')->orderBy('id')->get();
-            $new = $lines->whereNotIn('id', $emailed);
-            if ($new->isEmpty()) {
+            if (! self::morningDue()) {
                 return 0;
             }
-            Mail::to($to)->send(self::mail($lines, $new));
-            // Entries still open, and the latest others: one that is deleted and restored, or set back to not invoiced, is not new.
-            $keep = $lines->pluck('id')->concat(collect($emailed)->sortDesc()->take(500))->unique()->values()->all();
-            Settings::set(self::EMAILED, json_encode($keep), 'Billing');
+            Billing::syncAllOncePerDay();
+            $to = self::recipients();
+            $mail = self::mail();
+            $any = $mail->today->isNotEmpty() || $mail->late->isNotEmpty() || $mail->mmhe > 0;
+            if ($any) {
+                Mail::to($to)->send($mail);
+            }
+            Settings::set(self::SENT_ON, today()->toDateString(), 'Billing');
+            self::$added = []; // they were on that list
 
-            return count($to);
+            return $any ? count($to) : 0;
         });
+    }
+
+    /** The list again with the entries just added marked New; nothing when they are MMHE, issued already or not due yet. */
+    private static function sendAdded(): void
+    {
+        [$ids, self::$added] = [self::$added, []];
+        if (! $ids || ! self::enabled() || ! ($to = self::recipients())) {
+            return;
+        }
+        Billing::syncAllOncePerDay();
+        $mail = self::mail($ids);
+        if ($mail->new->isNotEmpty()) {
+            Mail::to($to)->send($mail);
+        }
     }
 
     /** Settings > Email notifications > Send a test to me: the list as it is now. */
     public static function send(string $to): void
     {
         Billing::syncAllOncePerDay(); // The day's entries must exist first, as on the Invoices page.
-        Mail::to($to)->send(self::mail(self::due()->mmhe(false)->orderBy('due_date')->orderBy('id')->get()));
+        Mail::to($to)->send(self::mail());
     }
 
-    private static function due(): Builder
+    /** @param  list<int>  $added */
+    private static function mail(array $added = []): InvoiceSummary
     {
-        return InvoiceLine::atStage('to_be_invoiced')->whereDate('due_date', '<=', today());
-    }
-
-    private static function mail(Collection $lines, ?Collection $new = null): InvoiceSummary
-    {
+        $due = InvoiceLine::atStage('to_be_invoiced')->whereDate('due_date', '<=', today());
+        $lines = (clone $due)->mmhe(false)->orderBy('due_date')->orderBy('id')->get();
         [$today, $late] = $lines->partition(fn (InvoiceLine $l) => $l->due_date->isToday());
 
-        return new InvoiceSummary($today, $late, self::due()->mmhe(true)->count(), $new ?? collect());
+        return new InvoiceSummary($today, $late, (clone $due)->mmhe(true)->count(), $lines->whereIn('id', $added));
     }
 }

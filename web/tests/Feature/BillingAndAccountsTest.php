@@ -444,7 +444,7 @@ class BillingAndAccountsTest extends TestCase
             ->assertSee($now->machine->unit_id)->assertSee($late->machine->unit_id)->assertDontSee($mmhe->machine->unit_id);
     }
 
-    public function test_to_invoice_email_goes_out_when_an_entry_appears_and_once(): void
+    public function test_to_invoice_email_every_morning_and_when_an_entry_is_added(): void
     {
         DB::table('staff')->update(['active' => false]);
         DB::table('app_settings')->where('name', 'like', 'invoice_%')->delete();
@@ -459,41 +459,54 @@ class BillingAndAccountsTest extends TestCase
 
             return $out;
         };
-        $renewal = $this->job(['start_date' => today()->subDay()->toDateString(), 'end_date' => today()->addDays(9)->toDateString(), 'rental_type' => 'weekly', 'rate' => 700]);
-        $mmhe = $this->job(['start_date' => today()->toDateString(), 'end_date' => today()->addDays(9)->toDateString(), 'mmhe' => true, 'mmhe_project' => 'P']);
+        $day = today()->format('j M Y');
+        $renewal = $this->job(['start_date' => today()->toDateString(), 'end_date' => today()->addDays(20)->toDateString(), 'rental_type' => 'weekly', 'rate' => 700]);
+        $mmhe = $this->job(['start_date' => today()->toDateString(), 'end_date' => today()->addDays(20)->toDateString(), 'mmhe' => true, 'mmhe_project' => 'P']);
+        $add = fn (string $amount, RentalJob $job, int $days = 0) => $this->actingAs($acc)->post('/accounts', ['job' => $job->number(), 'due_date' => today()->addDays($days)->toDateString(), 'amount' => $amount, 'remarks' => 'Transport'])->assertSessionHasNoErrors();
 
-        // The first page of the day makes the entry and emails it; the second does not again.
-        $this->actingAs($acc)->get('/accounts')->assertOk();
+        // Opened after midnight: the next period is there, its email waits for the morning.
+        $this->travelTo(today()->setTime(0, 30));
+        $this->actingAs($acc)->get('/accounts')->assertOk()->assertSee($renewal->machine->unit_id);
+        $this->assertSame([], $sent());
+        // An invoice added before 8 goes out at once, and only it is marked New.
+        $add('88', $renewal);
         $mail = $sent();
         $this->assertCount(1, $mail);
         $this->assertSame('To invoice: '.$renewal->machine->unit_id, $mail[0][0]);
-        $this->assertStringContainsString('there is <strong>1</strong> invoice to be issued', $mail[0][1]);
-        $this->assertStringNotContainsString('>New<', $mail[0][1]);
-        $this->get('/accounts')->assertOk();
-        $this->artisan('billing:daily')->assertSuccessful();
-        $this->assertSame([], $sent());
-
-        // A manually added entry: at once, and only it is marked New.
-        $form = ['job' => $renewal->number(), 'due_date' => today()->toDateString(), 'amount' => '88', 'remarks' => 'Transport'];
-        $this->post('/accounts', $form)->assertSessionHasNoErrors();
-        $this->assertNotNull($hand = BillingLine::where('manual', true)->whereNull('deleted_at')->latest('id')->first());
-        $mail = $sent();
-        $this->assertCount(1, $mail);
-        $this->assertStringContainsString('Amount: RM 88.00', $mail[0][1]);
+        $this->assertStringContainsString('Amount: RM 700.00', $mail[0][1]);
+        $this->assertMatchesRegularExpression('/>New<[^\n]*RM 88\.00/', $mail[0][1]);
         $this->assertSame(1, substr_count($mail[0][1], '>New<'));
 
-        // Invoiced, then set back: not new. An MMHE entry alone sends nothing.
-        $hand->update(['invoiced' => true]);
-        $this->artisan('billing:daily');
-        $hand->update(['invoiced' => false]);
-        BillingLine::create(['job_id' => $mmhe->id, 'due_date' => today(), 'amount_to_invoice' => 5, 'manual' => true]);
-        $this->artisan('billing:daily');
+        // 8 AM: the whole list, once.
+        $this->travelTo(today()->setTime(8, 0));
+        $this->artisan('billing:daily')->assertSuccessful();
+        $mail = $sent();
+        $this->assertCount(1, $mail);
+        $this->assertSame("To invoice, $day: 2 due today", $mail[0][0]);
+        $this->assertStringContainsString('there is <strong>1</strong> invoice to be issued', $mail[0][1]);
+        $this->assertStringNotContainsString('>New<', $mail[0][1]);
+        $this->travelTo(today()->setTime(9, 0));
+        $this->artisan('billing:daily')->assertSuccessful();
+        $this->get('/accounts')->assertOk();
+        // MMHE, or not due yet: no email of its own.
+        $add('5', $mmhe);
+        $add('6', $renewal, 1);
         $this->assertSame([], $sent());
+
+        // The next day the 8 AM task does not run: the first page from 8:15 sends the list, late ones included, once.
+        $this->travelTo(today()->addDay()->setTime(8, 5));
+        $this->get('/accounts')->assertOk();
+        $this->assertSame([], $sent());
+        $this->travelTo(today()->setTime(8, 20));
+        $this->get('/accounts')->assertOk();
+        $this->get('/accounts')->assertOk();
+        $this->assertSame(['To invoice, '.today()->format('j M Y').': 1 due today, 2 late'], array_column($sent(), 0));
 
         // Switched off: nothing goes out.
         Settings::set('invoice_daily_enabled', '0', 'x');
-        BillingLine::create(['client_name' => 'C', 'due_date' => today(), 'amount_to_invoice' => 5, 'manual' => true]);
-        $this->artisan('billing:daily');
+        $this->travelTo(today()->addDay()->setTime(9, 0));
+        $add('7', $renewal);
+        $this->artisan('billing:daily')->assertSuccessful();
         $this->assertSame([], $sent());
     }
 
